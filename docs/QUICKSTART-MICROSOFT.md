@@ -136,10 +136,9 @@ https://login.aitm.test/?l=AbC123xyz
 
 **Two gotchas, both real:**
 
-- It has **no port**. Your listener is on 8443, so paste it and add `:8443`
-  before opening: `https://login.aitm.test:8443/?l=AbC123xyz`
-- The `?l=` is the thing that gets you past the referrer gate. Opening
-  `https://login.aitm.test:8443/` directly gives a **404 decoy** — that is
+- Older builds omitted the port from the copied URL - if yours lacks :8443, update the app; current builds include it.
+- The ?l= is the thing that gets you past the referrer gate. Opening
+  https://login.bobelocks.com:8443/ directly gives a **404 decoy** - that is
   correct behaviour, not a fault.
 
 ## Step 5 — open the lure in a browser
@@ -210,12 +209,13 @@ text.
 
 ```powershell
 node scripts\check-real-microsoft.cjs   # spins its own instance + fresh lure
-node scripts\check-live-page.cjs "https://login.bobelocks.com:8443/?l=<token>"
+node scripts\check-live-page.cjs microsoft   # audits the page for unreachable hosts / missing ports
 ```
 
-The first proves the chain works; the second audits the *live* app's page and
-reports any referenced host that would not resolve — which is exactly the
-failure mode behind a page stuck on "Redirecting".
+The first proves the chain works; the second mints a fresh lure against your
+configured domain and prints every referenced host with LOCAL/public/MISSING-PORT
+status — the exact failure mode behind a page stuck on "Redirecting" — and ends
+with a clickable URL.
 
 ## Troubleshooting
 
@@ -227,7 +227,7 @@ failure mode behind a page stuck on "Redirecting".
 | `curl` gets 404 but the browser works | `curl/8.x` is on the UA deny list | Use a browser UA |
 | Works once, then every host 404s | The session hit the challenge 3× (curl without a cookie jar) | Use a real browser, or pass `-c/-b` |
 | Page loads but images/CSS are missing | A subresource host is not in `hosts`, or drift mapped a host with a doubled prefix (fixed; see `test/drift.test.js`) | Re-run Step 2; hard-refresh with Ctrl+F5 |
-| Stuck on "Redirecting" forever | An asset host in the page does not resolve | `node scripts\check-live-page.cjs "<lure url>"` names the offender |
+| Stuck on "Redirecting" forever | An asset host unresolved, or URLs missing the proxy port | New build fixes the port; verify with `node scripts\check-live-page.cjs microsoft` |
 | Login loops back to sign-in | CA untrusted, so `__Host-` cookies are dropped | Step 1, hard-refresh |
 | Stuck on "Checking your browser…" | JS disabled, or the `/.aitm/fp` POST blocked | Check the console; ensure no extension is stripping it |
 

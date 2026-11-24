@@ -80,10 +80,10 @@ class Engine extends EventEmitter {
     this.loader = new PhishletLoader({
       dir: this.phishletDir,
       baseDomain: this.baseDomain,
-      // The wizard's domain is authoritative: this closure re-reads
-      // this.baseDomain on every (re)load, so a domain change in completeSetup
-      // renames the hosts without touching YAML.
-      compile: (doc) => compilePhishlet(doc, { baseDomain: this.baseDomain }),
+      // The wizard's domain and port are authoritative: this closure re-reads
+      // both on every (re)load, so a change in completeSetup renames hosts and
+      // re-ports rewritten URLs without touching YAML.
+      compile: (doc) => compilePhishlet(doc, { baseDomain: this.baseDomain, httpsPort: this.httpsPort }),
       onChange: (change) => this.onPhishletChange(change),
       onError: (err) => this.emit('log', { type: 'phishlet-error', ...err })
     });
@@ -517,6 +517,9 @@ class Engine extends EventEmitter {
       this.proxy.httpPort = this.httpPort;
       this.proxy.phishlets.forEach((p) => this.proxy.ca.leafFor(p.baseDomain));
       await this.proxy.start();
+      // Rewritten URLs embed the port via the host map, so recompile now that
+      // this.httpsPort has changed.
+      this.loader.loadAll();
     }
 
     return { ok: true, status: this.status(), setup: this.setup.get() };

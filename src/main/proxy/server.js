@@ -1072,6 +1072,11 @@ function compilePhishlet(doc, options = {}) {
     rewrite_policy: h.rewrite_policy || {}
   }));
   const hostMap = buildHostMap(hosts, baseDomain);
+  // The app's HTTPS port rides on the map so every rewritten URL to one of our
+  // hosts carries it. Without this, absolute redirects/links come back as
+  // `https://<host>/...`, the browser dials 443, and - when the proxy is on a
+  // nonstandard port - the connection is refused.
+  hostMap.port = Number.isFinite(options.httpsPort) ? Number(options.httpsPort) : undefined;
   const policy = Object.assign({
     strip_integrity: true,
     rewrite_js: true,

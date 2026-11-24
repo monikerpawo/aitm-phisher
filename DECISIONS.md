@@ -245,3 +245,16 @@ had no way to see it. The YAML value remains the documented default for a bare
 Relatedly, `createLure` now appends the real port unless it is 443, so the
 copied URL is openable as-is - which removes the "paste it and add :8443" gotcha
 from the quickstart for everyone running on non-443 ports.
+## D28 - Rewritten URLs to our own hosts carry the proxy port
+
+On a nonstandard port (the default 8443), every absolute URL pointing at one of
+our hosts - Location headers, src/href/action attributes, JS-built strings, and
+Google continue= query values - must include the port. Without it the browser
+dials 443, nothing listens there, and it reports ERR_CONNECTION_REFUSED while
+the proxy logs a perfectly healthy session. compilePhishlet now accepts
+options.httpsPort and stamps it on the host map; rewriteUrl and the textual
+mapper append it to mapped hosts (never to foreign ones, never doubling an
+existing port, only on https). Maps built without a port keep the historical
+output, so tests and scripts are unaffected. This class of bug was invisible to
+smoke tests, which follow Location headers internally on a fixed port - only a
+real browser surfaces it.
