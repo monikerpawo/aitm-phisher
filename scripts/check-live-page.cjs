@@ -89,7 +89,7 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
   if (!final) { console.error('no final page'); await engine.stop(); process.exit(1); }
 
   const html = final.res.body;
-  console.log(`page ${final.status}  ${(html.length / 1024).toFixed(0)}KB\n`);
+  console.log(`page ${final.res.status}  ${(html.length / 1024).toFixed(0)}KB\n`);
 
   const refs = new Set();
   for (const m of html.matchAll(/(?:src|href|action)\s*=\s*"((?:https?:)?\/\/[^"]+)"/g)) {
