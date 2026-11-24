@@ -322,6 +322,13 @@ class HtmlRewriter {
     const attrs = [];
     let typeAttr = null;
 
+    // A document that opens with <html> but omits a doctype gets one now, at
+    // the start where it belongs. Appending it later would be ignored.
+    if (tag === 'html' && !this.doctypeEmitted && !this.sawHtml) {
+      this.doctypeEmitted = true;
+      this.write('<!DOCTYPE html>');
+    }
+
     for (const a of tok.attrs || []) {
       const name = (a.name || '').toLowerCase();
       if (!name) continue;
@@ -461,7 +468,6 @@ class HtmlRewriter {
   }
 
   finish() {
-    if (!this.doctypeEmitted && this.sawHtml) this.write('<!DOCTYPE html>');
     this.maybeInjectJs();
     if (!this.injectedCss && this.injectCss) {
       this.write(`<style data-aitm="1">${this.injectCss}</style>`);
