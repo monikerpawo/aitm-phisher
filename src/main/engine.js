@@ -14,6 +14,7 @@ const { PhishletLoader, loadFile } = require('./phishlets/loader');
 const { ProxyServer, compilePhishlet } = require('./proxy/server');
 const { Cloak, LureStore } = require('./proxy/cloak');
 const { CookieJar, JarStore } = require('./proxy/cookies');
+const { AcmeManager, STAGING, PRODUCTION } = require('./certs/acme');
 const {
   buildJsonExport, buildCookiesTxt, buildCurl, LiveSessionStore
 } = require('./export');
@@ -87,6 +88,11 @@ class Engine extends EventEmitter {
     this.live = new LiveSessionStore({ port: 0, host: '127.0.0.1' });
     await this.live.start();
 
+    this.acme = new AcmeManager({
+      dir: this.certDir,
+      log: (type, detail) => this.emit('log', { type, ...detail })
+    });
+
     await this.proxy.start();
     this.started = true;
     this.emit('started', this.status());
@@ -115,7 +121,8 @@ class Engine extends EventEmitter {
       phishlets: this.loader ? this.loader.names() : [],
       sessions: this.db ? this.db.count() : 0,
       certs: this.proxy ? this.proxy.ca.list() : [],
-      caFingerprint: this.proxy ? this.proxy.ca.fingerprint() : null
+      caFingerprint: this.proxy ? this.proxy.ca.fingerprint() : null,
+      certReport: this.started ? this.certReport() : []
     };
   }
 
@@ -305,6 +312,37 @@ class Engine extends EventEmitter {
 
   requestLog(limit = 200) {
     return this.db.requestLog(limit);
+  }
+
+  // ------------------------------------------------------------------- ACME
+
+  // Issue (or renew) a certificate for a phishlet's base domain. HTTP-01 uses
+  // the proxy's own plain-HTTP listener, so nothing else has to be running.
+  async issueCert({ domain, challenge = 'http-01', staging = false, email = '', altNames = null } = {}) {
+    const target = domain || this.baseDomain;
+    if (!target) throw new Error('issueCert: domain required');
+    if (!this.acme) throw new Error('engine not started');
+
+    this.acme.directoryUrl = staging ? STAGING : PRODUCTION;
+    const cert = await this.acme.issueAndInstall({
+      ca: this.proxy.ca,
+      domain: target,
+      altNames,
+      challenge,
+      tokens: this.proxy.acmeTokens,
+      email: email || `admin@${target}`
+    });
+    this.emit('cert', cert);
+    return { ...cert, certs: this.certReport() };
+  }
+
+  certReport() {
+    if (!this.acme) return [];
+    return this.acme.inspect(this.proxy.ca);
+  }
+
+  caPem() {
+    return this.proxy ? this.proxy.ca.caPem() : null;
   }
 
   recentRequests() {

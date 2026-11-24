@@ -34,6 +34,12 @@ contextBridge.exposeInMainWorld('api', {
     openLive: (id) => ipcRenderer.invoke('sessions:openLive', id)
   },
 
+  certs: {
+    list: () => ipcRenderer.invoke('certs:list'),
+    ca: () => ipcRenderer.invoke('certs:ca'),
+    issue: (spec) => ipcRenderer.invoke('certs:issue', spec)
+  },
+
   log: {
     tail: (limit) => ipcRenderer.invoke('log:tail', limit),
     recent: () => ipcRenderer.invoke('log:recent')

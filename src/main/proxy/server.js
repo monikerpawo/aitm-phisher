@@ -100,6 +100,7 @@ class ProxyServer {
     });
     this.timeout = options.timeout || 25000;
     this.hostOverrides = new Map();
+    this.acmeTokens = new Map();
     this.httpServer = null;
     this.httpsServer = null;
     this.requests = 0;
@@ -245,13 +246,32 @@ class ProxyServer {
     res.on('finish', finish);
 
     if (!secure) {
-      // Plain HTTP: redirect to the TLS port. If we are on 443/80 the port is
-      // implicit; otherwise it has to be spelled out.
       const hostHeader = stripPort(req.headers.host);
       if (!hostHeader) {
         res.writeHead(400, { 'content-type': 'text/plain' });
         return res.end('bad host');
       }
+
+      // ACME HTTP-01 lives on plain HTTP by definition, so it is answered
+      // before the redirect, on whichever port the listener owns.
+      if (url.startsWith('/.well-known/acme-challenge/')) {
+        const token = url.slice('/.well-known/acme-challenge/'.length).split('?')[0];
+        const keyAuth = this.acmeTokens.get(token);
+        record.status = keyAuth ? 200 : 404;
+        if (!keyAuth) {
+          res.writeHead(404, { 'content-type': 'text/plain', 'content-length': 9 });
+          return res.end('not found');
+        }
+        res.writeHead(200, {
+          'content-type': 'text/plain',
+          'content-length': Buffer.byteLength(keyAuth),
+          'cache-control': 'no-store'
+        });
+        return res.end(keyAuth);
+      }
+
+      // Plain HTTP: redirect to the TLS port. If we are on 443/80 the port is
+      // implicit; otherwise it has to be spelled out.
       const suffix = this.httpsPort === 443 ? '' : `:${this.httpsPort}`;
       const target = `https://${hostHeader}${suffix}${url}`;
       record.status = 301;

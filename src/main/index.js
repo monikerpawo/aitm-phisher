@@ -151,6 +151,10 @@ function registerIpc() {
 
   ipcMain.handle('sessions:openLive', (_e, id) => engine.openLiveSession(id));
 
+  ipcMain.handle('certs:list', () => (engine ? engine.certReport() : []));
+  ipcMain.handle('certs:ca', () => (engine ? engine.caPem() : null));
+  ipcMain.handle('certs:issue', (_e, spec) => engine.issueCert(spec || {}));
+
   ipcMain.handle('log:tail', (_e, limit = 200) => (engine ? engine.requestLog(limit) : []));
   ipcMain.handle('log:recent', () => (engine ? engine.recentRequests() : []));
 
