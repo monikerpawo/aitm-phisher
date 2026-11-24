@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <title>Sign in - Google Accounts</title>
+  <link rel="stylesheet" href="https://ssl.gstatic.com/accounts/ui/1.0/style.css" integrity="sha384-stripme">
+  <script src="https://ssl.gstatic.com/accounts/ui/app.js"></script>
+</head>
+<body>
+  <div id="gb"><a href="https://accounts.google.com/signin/v2/identifier?continue=https%3A%2F%2Fmyaccount.google.com">Sign in</a></div>
+  <a href="https://accounts.youtube.com/accounts/SetSID?ssdc=1">YouTube</a>
+  <a href="https://www.gstatic.com/images/branding/googlelogo/1x/logo.png">logo</a>
+  <form action="https://accounts.google.com/signin/v2/challenge/pwd" method="post">
+    <input type="email" name="identifier" id="identifierId">
+    <input type="password" name="password" id="password">
+  </form>
+  <script nonce="abc">
+    window.WIZ_global_data = {"FdrFJe":"x","host":"accounts.google.com","cdnHost":"ssl.gstatic.com"};
+    var u = 'https://accounts.google.com/o/oauth2/iframerpc?action=checkOrigin';
+  </script>
+  <style>
+    .logo { background-image: url(https://www.gstatic.com/logo.png); }
+  </style>
+</body>
+</html>

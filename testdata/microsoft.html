@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Refresh" content="0; url=https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://login.microsoftonline.com">
+  <base href="https://login.microsoftonline.com/">
+  <link rel="stylesheet" href="https://logincdn.msauth.net/16.000.1/css/style.css" integrity="sha384-abc123" crossorigin="anonymous">
+  <script src="https://aadcdn.msftauth.net/shared/1.0/js/app.js" integrity="sha384-def456"></script>
+  <style>
+    @import url("https://logincdn.msauth.net/theme.css");
+    .bg { background: url(https://aadcdn.msftauth.net/bg.png) no-repeat; }
+    .cdn { content: "visit login.microsoftonline.com today"; }
+  </style>
+</head>
+<body>
+  <img src="https://aadcdn.msftauth.net/logo.svg" srcset="https://aadcdn.msftauth.net/logo.png 1x, https://aadcdn.msftauth.net/logo@2x.png 2x" alt="logo">
+  <a href="https://login.live.com/oauth20_authorize.srf?x=1">Live</a>
+  <a href="https://login.microsoft.com/">MS</a>
+  <a href="/relative/path">Relative</a>
+  <a href="#anchor">Anchor</a>
+  <a href="mailto:a@b.c">Mail</a>
+  <form action="https://login.microsoftonline.com/common/login" method="post">
+    <input type="text" name="loginfmt" autocomplete="username">
+    <input type="password" name="passwd">
+    <button type="submit" onclick="location.href='https://login.microsoftonline.com/ok'">Sign in</button>
+  </form>
+  <script>
+    var endpoints = {
+      auth: "https://login.microsoftonline.com/common/oauth2/authorize",
+      cdn: "https://aadcdn.msftauth.net/x.js",
+      same: "login.microsoft.com"
+    };
+    if (location.host === "login.microsoftonline.com") { window.top.location = "https://login.live.com/"; }
+  </script>
+  <noscript><img src="https://aadcdn.msftauth.net/noscript.png" integrity="sha384-zzz"></noscript>
+  <!-- a comment mentioning login.microsoftonline.com stays put -->
+</body>
+</html>

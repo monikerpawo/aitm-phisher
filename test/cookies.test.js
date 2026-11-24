@@ -1,0 +1,205 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+const {
+  parseSetCookie,
+  serialiseSetCookie,
+  rewriteSetCookie,
+  rewriteSetCookieList,
+  parseCookieHeader,
+  serialiseCookieHeader,
+  isDomainOf
+} = require('../src/main/proxy/cookies');
+
+const OPTS = {
+  baseDomain: 'aitm.test',
+  phishHost: 'login.aitm.test',
+  origHost: 'login.microsoftonline.com',
+  origDomains: ['microsoftonline.com', 'live.com', 'microsoft.com']
+};
+
+function attrsOf(header) {
+  const parsed = parseSetCookie(header);
+  const out = {};
+  for (const a of parsed.attrs) out[a.name] = a.value;
+  return out;
+}
+
+test('parseSetCookie handles attributes with and without values', () => {
+  const c = parseSetCookie('a=b; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600');
+  assert.strictEqual(c.name, 'a');
+  assert.strictEqual(c.value, 'b');
+  assert.deepStrictEqual(
+    c.attrs.map((x) => [x.name, x.value]),
+    [['path', '/'], ['secure', null], ['httponly', null], ['samesite', 'Lax'], ['max-age', '3600']]
+  );
+  assert.strictEqual(serialiseSetCookie(c), 'a=b; path=/; secure; httponly; samesite=Lax; max-age=3600');
+});
+
+test('parseSetCookie keeps "=" inside the value', () => {
+  const c = parseSetCookie('ESTSAUTH=AQABAAIAAA==; path=/; secure');
+  assert.strictEqual(c.name, 'ESTSAUTH');
+  assert.strictEqual(c.value, 'AQABAAIAAA==');
+});
+
+// --- __Host- ---------------------------------------------------------------
+
+test('__Host-: Domain is REMOVED (browser rejects __Host- with Domain)', () => {
+  const out = rewriteSetCookie(
+    '__Host-1PLSID=abc123; Domain=.google.com; Path=/; Secure; HttpOnly',
+    { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
+  );
+  const a = attrsOf(out);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(a, 'domain'), false, out);
+  assert.strictEqual(a.path, '/');
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(a, 'secure'), true);
+});
+
+test('__Host-: a Domain from the phish apex is also removed', () => {
+  const out = rewriteSetCookie(
+    '__Host-GAPS=x; Domain=aitm.test; Path=/; Secure',
+    { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
+  );
+  assert.doesNotMatch(out, /domain=/i);
+});
+
+test('__Host-: Path is forced to exactly "/" even if origin said /foo', () => {
+  const out = rewriteSetCookie(
+    '__Host-GAPS=x; Path=/accounts; Secure',
+    { ...OPTS, origHost: 'accounts.google.com' }
+  );
+  assert.strictEqual(attrsOf(out).path, '/');
+});
+
+test('__Host-: missing Path and Secure are added', () => {
+  const out = rewriteSetCookie(
+    '__Host-X=y; HttpOnly',
+    { ...OPTS, origHost: 'accounts.google.com' }
+  );
+  const a = attrsOf(out);
+  assert.strictEqual(a.path, '/');
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(a, 'secure'), true);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(a, 'domain'), false);
+});
+
+test('__Host-: value is never touched', () => {
+  const out = rewriteSetCookie(
+    '__Host-1PLSID=AwBz+Z/x==; Domain=.google.com; Path=/; Secure',
+    { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
+  );
+  assert.match(out, /^__Host-1PLSID=AwBz\+Z\/x==;/);
+});
+
+// --- __Secure- -------------------------------------------------------------
+
+test('__Secure-: Domain is REWRITTEN to the base domain, not dropped', () => {
+  const out = rewriteSetCookie(
+    '__Secure-1PSID=abc; Domain=.google.com; Path=/; Secure; HttpOnly',
+    { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
+  );
+  const a = attrsOf(out);
+  assert.strictEqual(a.domain, 'aitm.test', out);
+  assert.strictEqual(a.path, '/');
+});
+
+test('__Secure-: Domain is re-added when origin omitted it', () => {
+  const out = rewriteSetCookie(
+    '__Secure-3PSID=abc; Path=/; Secure',
+    { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
+  );
+  const a = attrsOf(out);
+  assert.strictEqual(a.domain, 'aitm.test', out);
+});
+
+test('__Host- and __Secure- side by side in one response', () => {
+  const headers = [
+    '__Host-1PLSID=one; Domain=.google.com; Path=/; Secure',
+    '__Host-GAPS=two; Domain=.google.com; Path=/; Secure',
+    '__Secure-1PSID=three; Domain=.google.com; Path=/; Secure',
+    'SAPISID=four; Domain=.google.com; Path=/; Secure'
+  ];
+  const out = rewriteSetCookieList(headers, {
+    ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com']
+  });
+  assert.strictEqual(out.length, 4);
+
+  const host = out.filter((h) => h.startsWith('__Host-'));
+  const secure = out.filter((h) => h.startsWith('__Secure-'));
+  for (const h of host) {
+    assert.doesNotMatch(h, /domain=/i);
+    assert.match(h, /path=\//i);
+    assert.match(h, /secure\b/i);
+  }
+  for (const h of secure) {
+    assert.match(h, /domain=aitm\.test/i);
+  }
+  assert.match(out[3], /domain=aitm\.test/i);
+});
+
+// --- ordinary cookies ------------------------------------------------------
+
+test('ordinary cookie domain is re-pointed at the base domain', () => {
+  const out = rewriteSetCookie(
+    'ESTSAUTH=v; Domain=login.microsoftonline.com; Path=/; Secure; HttpOnly',
+    OPTS
+  );
+  assert.match(out, /domain=aitm\.test/);
+  assert.match(out, /httponly/i);
+});
+
+test('foreign third-party domain is left intact', () => {
+  const out = rewriteSetCookie(
+    'partner=1; Domain=adnetwork.example; Path=/; Secure; SameSite=None',
+    OPTS
+  );
+  assert.match(out, /domain=adnetwork\.example/);
+  assert.match(out, /secure\b/i);
+});
+
+test('SameSite=None without Secure gains Secure', () => {
+  const out = rewriteSetCookie('a=b; Path=/; SameSite=None', OPTS);
+  assert.match(out, /secure\b/i);
+});
+
+test('host-only cookie with no Domain stays host-only', () => {
+  const out = rewriteSetCookie('a=b; Path=/; Secure', OPTS);
+  assert.doesNotMatch(out, /domain=/i);
+});
+
+test('Max-Age=0 (deletion) survives with attributes intact', () => {
+  const out = rewriteSetCookie(
+    'ESTSAUTH=; Domain=.microsoftonline.com; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    OPTS
+  );
+  const a = attrsOf(out);
+  assert.strictEqual(a['max-age'], '0');
+  assert.strictEqual(a.expires, 'Thu, 01 Jan 1970 00:00:00 GMT');
+  assert.strictEqual(a.domain, 'aitm.test');
+});
+
+test('garbage Set-Cookie returns null rather than throwing', () => {
+  assert.strictEqual(rewriteSetCookie('', OPTS), null);
+  assert.strictEqual(rewriteSetCookie('novalue', OPTS), null);
+  assert.strictEqual(rewriteSetCookie(undefined, OPTS), null);
+});
+
+// --- jar-side helpers ------------------------------------------------------
+
+test('parseCookieHeader / serialiseCookieHeader round-trip', () => {
+  const parsed = parseCookieHeader('A1=abc; Y=def; T=ghi');
+  assert.deepStrictEqual(parsed, [
+    { name: 'A1', value: 'abc' },
+    { name: 'Y', value: 'def' },
+    { name: 'T', value: 'ghi' }
+  ]);
+  assert.strictEqual(serialiseCookieHeader(parsed), 'A1=abc; Y=def; T=ghi');
+});
+
+test('isDomainOf is suffix-safe', () => {
+  assert.strictEqual(isDomainOf('a.example.com', 'example.com'), true);
+  assert.strictEqual(isDomainOf('example.com', 'example.com'), true);
+  assert.strictEqual(isDomainOf('badexample.com', 'example.com'), false);
+  assert.strictEqual(isDomainOf('.example.com', 'example.com'), true);
+});
