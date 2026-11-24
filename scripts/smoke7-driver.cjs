@@ -244,21 +244,20 @@ app.whenReady().then(async () => {
       const phishletRows = document.querySelectorAll('#wz-phishlets li').length;
       const next = document.getElementById('wz-next');
       const label = next.textContent;
-      // Walk to the last step. Each click runs an async validation + save, so
-      // wait for the visible page to change; retry if a click landed while the
-      // handler was mid-flight and was dropped.
-      const visiblePage = () => {
-        const p = Array.from(document.querySelectorAll('.wizard-page')).find((x) => !x.hidden);
-        return p ? p.dataset.page : null;
-      };
+      // Walk to the last step. Each Next click runs an async validation +
+      // IPC save, and the handler ignores clicks while busy. So: wait for the
+      // button to be enabled, click, then wait for the wizard's own step
+      // counter to increase. Retry only if the click was genuinely dropped.
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const currentStep = () => window.__aitmRenderer.wizard.step;
       const advance = async () => {
-        const before = visiblePage();
-        for (let attempt = 0; attempt < 6; attempt++) {
-          for (let t = 0; t < 80 && document.getElementById('wz-next').disabled; t++) await sleep(50);
+        const target = currentStep() + 1;
+        for (let attempt = 0; attempt < 8; attempt++) {
+          for (let t = 0; t < 100 && document.getElementById('wz-next').disabled; t++) await sleep(50);
+          if (currentStep() >= target) return true;
           document.getElementById('wz-next').click();
-          for (let t = 0; t < 80 && visiblePage() === before; t++) await sleep(50);
-          if (visiblePage() !== before) return true;
+          for (let t = 0; t < 100 && currentStep() < target; t++) await sleep(50);
+          if (currentStep() >= target) return true;
         }
         return false;
       };

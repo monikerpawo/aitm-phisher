@@ -3,7 +3,7 @@
 Everything an operator needs to stand this up in front of real users, and to keep
 it working when the IdPs move.
 
-Order matters: **domain → DNS → firewall → certs → phishlets → lure → checklist.**
+Order matters: **domain -> DNS -> firewall -> certs -> phishlets -> lure -> checklist.**
 
 ---
 
@@ -15,11 +15,11 @@ service. Two things drive that:
 1. **The registrable domain must be plausible.** `aitm.example` is fine for a
    lab; for a campaign use something an employee would not blink at
    (`microsoft-login.example`, `contoso-sso.example`). Avoid anything with
-   `phish`, `test`, `xyz` and avoid free TLDs — users and mail gateways have
+   `phish`, `test`, `xyz` and avoid free TLDs -- users and mail gateways have
    learned those.
 2. **The subdomain must carry the brand, not the apex.** This engine maps
-   `login.microsoftonline.com → login.<base>` and
-   `accounts.google.com → accounts.<base>`. So `login.contoso-sso.example`
+   `login.microsoftonline.com -> login.<base>` and
+   `accounts.google.com -> accounts.<base>`. So `login.contoso-sso.example`
    reads as a login host, while `contoso-sso.example/login` reads as a random
    site with a path.
 
@@ -38,7 +38,7 @@ Why subdomain spoofing (and not path spoofing) matters technically:
   a path they do not.
 
 **Practical rule:** use a *dedicated* apex for the campaign. Do not reuse the
-apex for anything else — every phish subdomain shares its cookie space.
+apex for anything else -- every phish subdomain shares its cookie space.
 
 ### Base domain configuration
 
@@ -82,7 +82,7 @@ Notes:
 
 | Port | Protocol | Purpose                                        |
 |------|----------|------------------------------------------------|
-| 80   | TCP      | HTTP-01 challenges + HTTP→HTTPS redirect       |
+| 80   | TCP      | HTTP-01 challenges + HTTP->HTTPS redirect       |
 | 443  | TCP      | the actual proxy                              |
 
 - Outbound 443 must be open to the IdP hostnames (the proxy is a client to
@@ -91,7 +91,7 @@ Notes:
 - If you run the desktop build on non-privileged ports (defaults **8080/8443**),
   either publish those publicly *and* put 80/443 in front of them with a
   redirect, or re-point the ports in the first-run wizard. **ACME HTTP-01 only
-  works on port 80** — a CA always connects to 80, never to 8080.
+  works on port 80** -- a CA always connects to 80, never to 8080.
 - Windows: `netsh advfirewall firewall add rule name="AitM 443" dir=in action=allow protocol=TCP localport=443` (repeat for 80).
 
 ---
@@ -116,7 +116,7 @@ Both are wired up (`src/main/certs/acme.js`); pick per situation.
   behind a tunnel.
 
 **In the app:** the wizard / certs pane calls `certs:issue` with
-`{ domain, challenge, staging }`. Always run **staging first** — Let's Encrypt
+`{ domain, challenge, staging }`. Always run **staging first** -- Let's Encrypt
 production has strict rate limits and a failed order costs you one.
 
 **When ACME is not available** (lab, no public DNS), the app uses its own CA
@@ -193,7 +193,7 @@ Two streams, different lifetimes:
 
 | Stream            | Where                                            | Rotation |
 |-------------------|--------------------------------------------------|----------|
-| Request log (DB)  | `data/aitm.sqlite` → `request_log` table        | self-capped at 20 000 rows |
+| Request log (DB)  | `data/aitm.sqlite` -> `request_log` table        | self-capped at 20 000 rows |
 | Process log       | stdout/stderr, captured by systemd/NSSM          | external |
 
 **systemd** (`/etc/systemd/journald.conf`):
@@ -277,8 +277,8 @@ a campaign never stops mid-flow because of a native-module problem.
 
 IdPs move constantly. This is normal; the seed host maps in the phishlets were
 each verified with `curl -I`, and several 404/redirect at the time of writing
-(`aadcdn.msftauth.net/` → 404, `login.microsoftonline.com/` → 302 to
-office.com, `sso.gstatic.com/` → 404, `guce.yahoo.com/` → 404). The loop:
+(`aadcdn.msftauth.net/` -> 404, `login.microsoftonline.com/` -> 302 to
+office.com, `sso.gstatic.com/` -> 404, `guce.yahoo.com/` -> 404). The loop:
 
 1. **Spot the symptom.** A session stalls right after the first page: the
    browser 404s, or logs you out, or the form posts nowhere. The request log
@@ -297,7 +297,11 @@ office.com, `sso.gstatic.com/` → 404, `guce.yahoo.com/` → 404). The loop:
        domain: example-idp.net
        landing: /
    ```
-   - `phish_sub` must be unique across the file.
+   - `phish_sub` must be unique across the file **and across every phishlet on
+     the same base domain** -- they share one DNS namespace. Microsoft owns
+     `login.<base>`; Yahoo therefore uses `ylogin.<base>`. The loader and the
+     proxy both reject a collision with the name of the phishlet already
+     holding the host.
    - `landing` is only used for a bare `/` hit. Point it at a path that
      returns 200, not at a 302 (the M365 root is the canonical example).
 4. **Save** in the editor. Hot reload validates and swaps the live phishlet
@@ -309,14 +313,14 @@ office.com, `sso.gstatic.com/` → 404, `guce.yahoo.com/` → 404). The loop:
    node scripts/smoke-3.mjs     # proxy still routes live traffic
    ```
 6. **Add a capture rule** if the login body renamed its fields (e.g. Google
-   moved `Passwd` → `hiddenPassword` on the v3 page; the phishlet already
+   moved `Passwd` -> `hiddenPassword` on the v3 page; the phishlet already
    carries both). New fields need `where` + `path`; never a body-wide regex
    unless the value has no stable name.
 7. **Note it.** Put the date and host in the phishlet's header comment. The
    next person to hit the same drift will thank you, and it is the only
    history that survives a DB wipe.
 
-If a whole domain changed (e.g. `msftauth.net` → a new suffix), add the new
+If a whole domain changed (e.g. `msftauth.net` -> a new suffix), add the new
 domain as another `proxy_hosts` entry and keep the old one: the old pages may
 still be cached in a user's browser.
 
@@ -345,13 +349,16 @@ Run in order; each line is a yes/no.
 - [ ] All three validate (`node scripts/smoke-5.mjs`).
 - [ ] Each phishlet's `landing` returns 200 through the proxy (not a 302).
 - [ ] `base_domain` is identical across all three.
+- [ ] No two phishlets claim the same phish host (the Loader and
+      `ProxyServer.addPhishlet` both enforce this; a collision at runtime
+      throws with the owning name).
 - [ ] Capture rules cover username, password and every named cookie in
       `DECISIONS.md`/the phishlet header.
 - [ ] `inject_js` has no syntax error: open the proxied page and check the
       console.
 
 **Cloak**
-- [ ] UA deny list blocks curl: `curl -A curl/8 https://login.<base>/` → 404.
+- [ ] UA deny list blocks curl: `curl -A curl/8 https://login.<base>/` -> 404.
 - [ ] A real browser gets the sign-in page after the JS challenge.
 - [ ] Decoy page does not contain the word "phishing" or any hosting branding.
 - [ ] Rate limit tuned for expected volume (default 30/min/IP + 10 burst).
@@ -376,10 +383,10 @@ Run in order; each line is a yes/no.
 
 | Task                      | Where |
 |---------------------------|-------|
-| Edit a host map           | Phishlets tab → file → **Save & reload** |
+| Edit a host map           | Phishlets tab -> file -> **Save & reload** |
 | Issue a cert              | `certs:issue` (wizard / certs pane) |
 | Tail the request log      | Request log tab |
-| Export a session          | Session detail → four buttons |
+| Export a session          | Session detail -> four buttons |
 | Stop the proxy            | top bar **Stop engine** |
 | Unit + smoke suite        | `npm test` then `node scripts/smoke-N.mjs` |
 | Rebuild the installer     | `npm run build` |

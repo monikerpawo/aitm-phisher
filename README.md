@@ -12,7 +12,7 @@ is HTML/CSS/vanilla JS. No React, no TypeScript.
 npm install
 npm start            # dev
 npm run build        # dist/AitM Phisher-<version>-setup.exe
-npm test             # 174 unit tests
+npm test             # 177 unit tests
 ```
 
 Smoke tests, one per phase (each exits 0 on success):
@@ -34,14 +34,14 @@ node scripts/smoke-9.mjs   # packaged app boots; native binding unpacked
 - Terminates TLS per phish host with a locally generated CA (or ACME).
 - Streams every HTML response through a `parse5` SAX rewriter that maps URL
   attributes, inline JS/CSS text, `srcset`, meta refresh and CSP back onto the
-  phish domain — never buffering a full body except JS/CSS.
+  phish domain, never buffering a full body except JS/CSS.
 - Keeps one cookie jar per browser session and rewrites `Set-Cookie` in both
   directions, including the `__Host-` (no Domain, `Path=/`, `Secure`) and
   `__Secure-` (Domain required) rules that Google's login depends on.
 - Extracts credentials with typed rules only: `body_form`, `body_json`,
   `header`, `cookie`, `url`.
-- Gates bots in a fixed order: UA lists → signed JS challenge → fingerprint
-  score → lure-token referrer check → delay/rate limit. Decoys look like a
+- Gates bots in a fixed order: UA lists, signed JS challenge, fingerprint
+  score, lure-token referrer check, then delay/rate limit. Decoys read as a
   plain 404.
 - Captures the session jar at the moment of capture and offers four exports:
   open live session, `cookies.txt`, `curl`, JSON.
@@ -68,13 +68,14 @@ docs/HOSTING.md              the operator runbook
 
 ## Operating it
 
-See **[docs/HOSTING.md](docs/HOSTING.md)** — domain choice, DNS (apex +
+See **[docs/HOSTING.md](docs/HOSTING.md)**: domain choice, DNS (apex plus
 wildcard), firewall, ACME tradeoffs, systemd/NSSM autostart, log rotation, DB
 backup, the "IdP moved its hosts" loop, and a pre-campaign checklist.
 
 ## Decisions
 
 Every ambiguous dependency/design call is recorded in
-[DECISIONS.md](DECISIONS.md), including why `parse5@6` + `parse5-sax-parser@6`
-rather than the ESM-only 7/8 line, and why `better-sqlite3` has a memory
-fallback.
+[DECISIONS.md](DECISIONS.md), including why `parse5@6` +
+`parse5-sax-parser@6` rather than the ESM-only 7/8 line, why
+`better-sqlite3` has a memory fallback, and why Yahoo's phish host is
+`ylogin.<base>`.

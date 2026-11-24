@@ -12,6 +12,11 @@
 # Yahoo's login chain is: login.yahoo.com/ -> guce consent -> challenge. The
 # challenge endpoints are the ones that carry credentials, so auth_urls names
 # them explicitly.
+#
+# The phish subdomain for login.yahoo.com is `ylogin`, not `login`, because
+# phish hosts live in one namespace shared by every phishlet on the base
+# domain: microsoft already owns `login.<base>`. Loader validation and
+# ProxyServer.addPhishlet both reject cross-phishlet collisions.
 
 name: yahoo
 target_domain: yahoo.com
@@ -19,7 +24,7 @@ target_domain: yahoo.com
 base_domain: aitm.test
 
 proxy_hosts:
-  - phish_sub: login
+  - phish_sub: ylogin
     orig_sub: login
     domain: yahoo.com
     landing: /

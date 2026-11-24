@@ -171,6 +171,53 @@ test('validateDocument rejects a list at the root', () => {
   assert.throws(() => validateDocument([], 'f.yaml'), /expected a mapping/);
 });
 
+test('no two shipped phishlets claim the same phish host', () => {
+  // Phish hosts share one namespace on the base domain. Two phishlets claiming
+  // `login.<base>` would silently make one target unreachable.
+  const seen = new Map();
+  for (const name of ['microsoft', 'google', 'yahoo']) {
+    const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', `${name}.yaml`));
+    const compiled = compilePhishlet(doc);
+    for (const h of compiled.hosts) {
+      const host = h.phish_sub ? `${h.phish_sub}.${compiled.baseDomain}` : compiled.baseDomain;
+      assert.ok(!seen.has(host), `${name} claims ${host}, already used by ${seen.get(host)}`);
+      seen.set(host, name);
+    }
+  }
+});
+
+test('ProxyServer.addPhishlet rejects a cross-phishlet host collision', () => {
+  const { ProxyServer } = require('../src/main/proxy/server');
+  const server = new ProxyServer({ phishlets: [] });
+  server.addPhishlet(compilePhishlet({
+    name: 'a',
+    base_domain: 'aitm.test',
+    proxy_hosts: [{ orig_sub: 'login', domain: 'microsoftonline.com', phish_sub: 'login', landing: '/' }]
+  }));
+  assert.throws(
+    () => server.addPhishlet(compilePhishlet({
+      name: 'b',
+      base_domain: 'aitm.test',
+      proxy_hosts: [{ orig_sub: 'login', domain: 'yahoo.com', phish_sub: 'login', landing: '/' }]
+    })),
+    /already used by "a"/
+  );
+});
+
+test('replacing a phishlet under the same name is allowed', () => {
+  const { ProxyServer } = require('../src/main/proxy/server');
+  const server = new ProxyServer({ phishlets: [] });
+  const doc = {
+    name: 'a',
+    base_domain: 'aitm.test',
+    proxy_hosts: [{ orig_sub: 'login', domain: 'microsoftonline.com', phish_sub: 'login', landing: '/' }]
+  };
+  server.addPhishlet(compilePhishlet(doc));
+  server.addPhishlet(compilePhishlet({ ...doc, auth_urls: ['/x'] }));
+  assert.strictEqual(server.phishlets.length, 1);
+  assert.deepStrictEqual(server.phishlets[0].authUrls, ['/x']);
+});
+
 test('phishlet host maps rewrite their own origins', () => {
   const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'google.yaml'));
   const p = compilePhishlet(doc);

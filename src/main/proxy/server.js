@@ -166,6 +166,23 @@ class ProxyServer {
 
   addPhishlet(phishlet) {
     const existing = this.phishlets.findIndex((p) => p.name === phishlet.name);
+
+    // Phish hosts share one DNS namespace per base domain, so two phishlets
+    // claiming `login.<base>` means one of them is unreachable. Reject the
+    // newcomer loudly rather than letting it shadow an existing target.
+    const mine = new Set(phishlet.hosts.map((h) => h.phish_sub ? `${h.phish_sub}.${phishlet.baseDomain}` : phishlet.baseDomain));
+    for (const other of this.phishlets) {
+      if (other.name === phishlet.name) continue;
+      for (const h of other.hosts) {
+        const theirs = h.phish_sub ? `${h.phish_sub}.${other.baseDomain}` : other.baseDomain;
+        if (mine.has(theirs)) {
+          throw new Error(
+            `phishlet "${phishlet.name}" claims ${theirs}, already used by "${other.name}"`
+          );
+        }
+      }
+    }
+
     if (existing > -1) this.phishlets[existing] = phishlet;
     else this.phishlets.push(phishlet);
     // Make sure every host has a cert before the first request.

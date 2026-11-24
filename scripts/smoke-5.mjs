@@ -61,6 +61,7 @@ const expectations = {
 };
 
 const summary = [];
+const hostOwners = new Map();
 for (const [name, spec] of Object.entries(expectations)) {
   const p = loader.get(name);
   if (!p) fail(`${name} did not compile`);
@@ -91,6 +92,16 @@ for (const [name, spec] of Object.entries(expectations)) {
   // inject_js references the field names it mirrors
   for (const needle of spec.injectMust) {
     if (!p.injectJs.includes(needle)) fail(`${name}: inject_js does not reference ${needle}`);
+  }
+
+  // Phish hosts must not collide across phishlets: they share one namespace.
+  const loginSub = { microsoft: 'login', yahoo: 'ylogin', google: 'accounts' }[name];
+  const expectedHost = `${loginSub}.${p.baseDomain}`;
+  const phishHosts = p.hosts.map((h) => (h.phish_sub ? `${h.phish_sub}.${p.baseDomain}` : p.baseDomain));
+  if (!phishHosts.includes(expectedHost)) fail(`${name}: expected a phish host at ${expectedHost}`);
+  for (const host of phishHosts) {
+    if (hostOwners.has(host)) fail(`${name}: phish host ${host} already claimed by ${hostOwners.get(host)}`);
+    hostOwners.set(host, name);
   }
 
   // every capture rule is a typed extractor

@@ -732,6 +732,7 @@
   async function openWizard() {
     await loadWizard();
     wizard.step = 1;
+    wizard.busy = false;
     renderWizardStep();
     const dialog = $('#wizard');
     if (!dialog.open) dialog.showModal();
