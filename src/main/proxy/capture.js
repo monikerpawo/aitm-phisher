@@ -135,6 +135,11 @@ function applyTransforms(value, transforms) {
 
 const KINDS = new Set(['body_form', 'body_json', 'header', 'cookie', 'url']);
 
+// Kinds a rule may declare. `session` marks device/refresh artefacts that
+// survive the login (PRT, ESTSAUTHPERSISTENT) as distinct from a one-off
+// credential, so exports and the warning banner can treat them specially.
+const CAPTURE_KINDS = new Set(['credential', 'token', 'cookie', 'meta', 'session']);
+
 function extractOne(rule, req, jar) {
   const where = rule.where;
   if (!KINDS.has(where)) {
@@ -201,9 +206,12 @@ function runCapture(phishlet, req, jar) {
       hits.push({
         name: rule.name,
         value: res.value,
-        kind: rule.kind || 'credential',
+        // `session: true` is the shorthand for "this is a session artefact";
+        // an explicit `kind` always wins.
+        kind: rule.kind || (rule.session === true ? 'session' : 'credential'),
         source: res.where,
-        key: res.key
+        key: res.key,
+        session: rule.session === true
       });
     } else {
       misses.push({ name: rule.name, where: rule.where || 'regex', reason: res.reason });
@@ -254,5 +262,6 @@ module.exports = {
   runCookieCapture,
   isAuthRequest,
   KINDS,
+  CAPTURE_KINDS,
   parseSetCookie
 };

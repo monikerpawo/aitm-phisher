@@ -73,6 +73,43 @@ app.whenReady().then(async () => {
   engine.db.markCaptured(sid, at);
   log('seeded');
 
+  // A second session with no PRT and no device binding, to prove the warning
+  // banner renders. Deliberately microsoft, where those artefacts are expected.
+  const bareSid = 'smoke7bare000001';
+  engine.db.ensureSession({
+    sessionId: bareSid, phishlet: 'microsoft', host: 'login.aitm.test',
+    at, ip: '203.0.113.10', ua: 'Mozilla/5.0', referer: 'https://intranet.example/'
+  });
+  engine.db.addCapture({ sessionId: bareSid, at, kind: 'credential', name: 'username', value: 'bob@example.com', source: 'body_form', phishlet: 'microsoft' });
+  engine.db.addCapture({ sessionId: bareSid, at, kind: 'credential', name: 'password', value: 'pw', source: 'body_form', phishlet: 'microsoft' });
+  engine.db.addSnapshot({
+    sessionId: bareSid, at, reason: 'credential',
+    cookies: [
+      { name: 'ESTSAUTH', value: 'ests', domain: 'aitm.test', path: '/', secure: true, httpOnly: true }
+    ]
+  });
+  engine.db.markCaptured(bareSid, at);
+
+  // And a fully-loaded microsoft session so the banner must disappear.
+  const richSid = 'smoke7rich000001';
+  engine.db.ensureSession({
+    sessionId: richSid, phishlet: 'microsoft', host: 'login.aitm.test',
+    at, ip: '203.0.113.11', ua: 'Mozilla/5.0', referer: 'https://intranet.example/'
+  });
+  engine.db.addCapture({ sessionId: richSid, at, kind: 'credential', name: 'username', value: 'carol@example.com', source: 'body_form', phishlet: 'microsoft' });
+  engine.db.addCapture({ sessionId: richSid, at, kind: 'session', name: 'x-ms-RefreshTokenCredential', value: `%7B%22a%22%3A1%7D${'A'.repeat(300)}`, source: 'cookie', phishlet: 'microsoft' });
+  engine.db.addCapture({ sessionId: richSid, at, kind: 'session', name: 'x-ms-DeviceCredential', value: 'dev', source: 'cookie', phishlet: 'microsoft' });
+  engine.db.addSnapshot({
+    sessionId: richSid, at, reason: 'credential',
+    cookies: [
+      { name: 'x-ms-RefreshTokenCredential', value: `%7B%22a%22%3A1%7D${'A'.repeat(300)}`, domain: 'aitm.test', path: '/', secure: true, httpOnly: true },
+      { name: 'x-ms-DeviceCredential', value: 'dev', domain: 'aitm.test', path: '/', secure: true, httpOnly: true },
+      { name: 'ESTSAUTHPERSISTENT', value: 'persist', domain: 'aitm.test', path: '/', secure: true, httpOnly: true }
+    ]
+  });
+  engine.db.markCaptured(richSid, at);
+  log('seeded warning sessions');
+
   // Register the same IPC surface the app uses, backed by this engine.
   ipcMain.handle('app:info', () => ({ version: '1.0.0', platform: process.platform, electron: process.versions.electron, packaged: false, root: ROOT }));
   ipcMain.handle('engine:start', () => engine.status());
@@ -157,6 +194,33 @@ app.whenReady().then(async () => {
   if (hostTagged < 1) return done({ ok: false, stage: 'host-tag' });
   if (secureTagged < 1) return done({ ok: false, stage: 'secure-tag' });
   log('detail painted');
+
+  // Warning banner: the bare Microsoft session must warn about the missing PRT
+  // and device binding.
+  await js(`window.__aitmRenderer.selectSession(${JSON.stringify('smoke7bare000001')})`);
+  await new Promise((r) => setTimeout(r, 250));
+  const bareText = await js('document.querySelector("#session-detail").innerText');
+  const warningCount = await js('document.querySelectorAll("#session-detail .warning").length');
+  if (warningCount < 2) return done({ ok: false, stage: 'warning-count', warningCount, bareText: bareText.slice(0, 600) });
+  if (!/refresh token/i.test(bareText)) return done({ ok: false, stage: 'warning-prt', bareText: bareText.slice(0, 600) });
+  if (!/device-bound/i.test(bareText)) return done({ ok: false, stage: 'warning-device', bareText: bareText.slice(0, 600) });
+  const warnCodes = await js(`window.api.sessions.detail(${JSON.stringify('smoke7bare000001')}).then(d => d.warnings.map(w => w.code))`);
+  if (!warnCodes.includes('no-prt')) return done({ ok: false, stage: 'warning-codes', warnCodes });
+
+  // A fully-loaded session must be quiet, and must show its artefacts.
+  await js(`window.__aitmRenderer.selectSession(${JSON.stringify('smoke7rich000001')})`);
+  await new Promise((r) => setTimeout(r, 250));
+  const richWarnings = await js(`window.api.sessions.detail(${JSON.stringify('smoke7rich000001')}).then(d => d.warnings)`);
+  if (richWarnings.length !== 0) return done({ ok: false, stage: 'rich-warnings', richWarnings });
+  const richHtml = await js('document.querySelector("#session-detail").innerText');
+  // `innerText` reflects rendered text, and the section heading is uppercased
+  // by CSS, so match case-insensitively.
+  if (!/session artefacts/i.test(richHtml)) return done({ ok: false, stage: 'artefacts-section', richHtml: richHtml.slice(0, 400) });
+  log('warnings ok');
+
+  // Back to the original session for the remaining assertions.
+  await js(`window.__aitmRenderer.selectSession(${JSON.stringify(sid)})`);
+  await new Promise((r) => setTimeout(r, 200));
 
   for (const id of ['act-live', 'act-cookies', 'act-curl', 'act-json']) {
     const exists = await js(`!!document.getElementById(${JSON.stringify(id)})`);
@@ -288,6 +352,7 @@ app.whenReady().then(async () => {
     secureTagged,
     editor: editorOk,
     wizard,
+    warnings: { count: warningCount, codes: warnCodes },
     exports: {
       jsonKeys: Object.keys(parsed),
       cookies: parsed.cookies.length,

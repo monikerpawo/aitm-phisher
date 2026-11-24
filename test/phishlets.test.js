@@ -218,6 +218,82 @@ test('replacing a phishlet under the same name is allowed', () => {
   assert.deepStrictEqual(server.phishlets[0].authUrls, ['/x']);
 });
 
+test('capture session flag accepts booleans and directions', () => {
+  const withFlag = MINIMAL + 'capture:\n  - name: prt\n    where: cookie\n    path: x-ms-RefreshTokenCredential\n    session: true\n';
+  const doc = loadFile(tmpYaml('t.yaml', withFlag));
+  assert.strictEqual(doc.capture[0].session, true);
+
+  const withDir = MINIMAL + 'capture:\n  - name: a\n    where: header\n    path: x\n    session: response\n';
+  assert.strictEqual(loadFile(tmpYaml('t.yaml', withDir)).capture[0].session, 'response');
+
+  const bogus = MINIMAL + 'capture:\n  - name: a\n    where: header\n    path: x\n    session: sideways\n';
+  assert.throws(() => loadFile(tmpYaml('t.yaml', bogus)), /must be true, false/);
+});
+
+test('session and session-kind captures validate', () => {
+  const text = MINIMAL + 'capture:\n  - name: prt\n    kind: session\n    where: cookie\n    path: x\n';
+  assert.strictEqual(loadFile(tmpYaml('t.yaml', text)).capture[0].kind, 'session');
+  const bad = MINIMAL + 'capture:\n  - name: a\n    kind: sandwich\n    where: cookie\n    path: x\n';
+  assert.throws(() => loadFile(tmpYaml('t.yaml', bad)), /must be credential, token, cookie, meta or session/);
+});
+
+test('microsoft phishlet maps the office/outlook/sharepoint entry points', () => {
+  const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml'));
+  const compiled = compilePhishlet(doc);
+  const hosts = new Set(compiled.hosts.map((h) => (h.orig_sub ? `${h.orig_sub}.${h.domain}` : h.domain)));
+  for (const host of [
+    'outlook.office.com',
+    'office.com',
+    'outlook.live.com',
+    'sharepoint.com',
+    // drift targets that office.com's own redirects land on
+    'cloud.microsoft',
+    'outlook.office365.com'
+  ]) {
+    assert.ok(hosts.has(host), `microsoft.yaml is missing ${host}`);
+  }
+});
+
+test('tenant sharepoint hosts resolve through the parent rule', () => {
+  const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml'));
+  const compiled = compilePhishlet(doc);
+  const { mapHost } = require('../src/main/proxy/rewrite');
+  assert.strictEqual(mapHost('contoso.sharepoint.com', compiled.hostMap), 'contoso.sharepoint.aitm.test');
+  assert.strictEqual(mapHost('contoso-my.sharepoint.com', compiled.hostMap), 'contoso-my.sharepoint.aitm.test');
+});
+
+test('microsoft captures the PRT and persistent-auth artefacts as session kind', () => {
+  const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml'));
+  const byName = new Map(doc.capture.map((r) => [r.name, r]));
+  for (const name of ['x-ms-RefreshTokenCredential', 'ESTSAUTHPERSISTENT', 'x-ms-DeviceCredential']) {
+    const rule = byName.get(name);
+    assert.ok(rule, `missing capture rule for ${name}`);
+    assert.strictEqual(rule.kind, 'session', `${name} should be kind: session`);
+    assert.strictEqual(rule.session, true, `${name} should be flagged session: true`);
+    assert.strictEqual(rule.where, 'cookie');
+  }
+});
+
+test('microsoft inject_js hooks the DOM rather than naming a bundle', () => {
+  const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml'));
+  // DOM-level discovery: reads elements, observes late mounts, mirrors fields.
+  assert.match(doc.inject_js, /MutationObserver/);
+  assert.match(doc.inject_js, /input\[type="password"\]/);
+  assert.match(doc.inject_js, /autocomplete="username"/);
+  assert.match(doc.inject_js, /\.aitm\/beacon/);
+  assert.match(doc.inject_js, /createElement\('input'\)/);
+});
+
+test('google inject_js detects and reports the BotGuard frame', () => {
+  const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'google.yaml'));
+  assert.match(doc.inject_js, /\.aitm\/botguard/);
+  assert.match(doc.inject_js, /bframe/);
+  assert.match(doc.inject_js, /MutationObserver/);
+  // postMessage relay: the handshake must survive a missed origin literal.
+  assert.match(doc.inject_js, /addEventListener\('message'/);
+  assert.match(doc.inject_js, /postMessage/);
+});
+
 test('phishlet host maps rewrite their own origins', () => {
   const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'google.yaml'));
   const p = compilePhishlet(doc);

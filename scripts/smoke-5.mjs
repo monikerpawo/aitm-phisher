@@ -39,24 +39,41 @@ if (names.join(',') !== 'google,microsoft,yahoo') fail(`unexpected phishlets: ${
 const expectations = {
   microsoft: {
     target: 'microsoft.com',
-    hosts: ['login.microsoftonline.com', 'login.live.com', 'login.microsoft.com', 'aadcdn.msftauth.net', 'logincdn.msauth.net'],
-    cookies: ['ESTSAUTH', 'ESTSAUTHPERSISTENT', 'RefreshToken'],
+    hosts: [
+      'login.microsoftonline.com', 'login.live.com', 'login.microsoft.com',
+      'aadcdn.msftauth.net', 'logincdn.msauth.net',
+      // office/outlook/sharepoint entry points
+      'outlook.office.com', 'office.com', 'outlook.live.com', 'sharepoint.com',
+      // drift targets the above redirect into
+      'cloud.microsoft', 'outlook.office365.com'
+    ],
+    cookies: [
+      'ESTSAUTH', 'ESTSAUTHPERSISTENT', 'RefreshToken',
+      // PRT + device-bound artefacts, both session-typed
+      'x-ms-RefreshTokenCredential', 'x-ms-DeviceCredential'
+    ],
+    sessionCookies: ['x-ms-RefreshTokenCredential', 'ESTSAUTHPERSISTENT', 'x-ms-DeviceCredential'],
     formFields: { username: 'loginfmt', password: 'passwd' },
-    injectMust: ['loginfmt', 'passwd']
+    injectMust: ['loginfmt', 'passwd', 'MutationObserver', '.aitm/beacon'],
+    botguard: false
   },
   google: {
     target: 'google.com',
     hosts: ['accounts.google.com', 'accounts.youtube.com', 'myaccount.google.com', 'ssl.gstatic.com', 'www.gstatic.com'],
     cookies: ['SAPISID', '__Secure-1PSID', '__Secure-3PSID', 'ACCOUNT_CHOOSER', '__Host-GAPS', '__Host-1PLSID'],
+    sessionCookies: [],
     formFields: { username: 'identifier', password: 'Passwd' },
-    injectMust: ['identifier', 'Passwd']
+    injectMust: ['identifier', 'Passwd', '.aitm/botguard', 'bframe', 'postMessage'],
+    botguard: true
   },
   yahoo: {
     target: 'yahoo.com',
     hosts: ['login.yahoo.com', 'api.login.yahoo.com', 'guce.yahoo.com', 's.yimg.com', 'mail.yahoo.com'],
     cookies: ['A1', 'A1S', 'T', 'Y'],
+    sessionCookies: [],
     formFields: { username: 'username', password: 'password' },
-    injectMust: ['username', 'password']
+    injectMust: ['username', 'password'],
+    botguard: false
   }
 };
 
@@ -77,6 +94,19 @@ for (const [name, spec] of Object.entries(expectations)) {
   const cookieNames = p.capture.filter((c) => c.where === 'cookie').map((c) => c.path);
   for (const c of spec.cookies) {
     if (!cookieNames.includes(c)) fail(`${name}: missing cookie capture ${c}`);
+  }
+
+  // Session-typed artefacts must be declared as such, not left as plain cookies.
+  for (const artefact of spec.sessionCookies) {
+    const rule = p.capture.find((c) => c.name === artefact);
+    if (!rule) fail(`${name}: missing capture for session artefact ${artefact}`);
+    if (rule.kind !== 'session') fail(`${name}: ${artefact} should be kind: session`);
+    if (rule.session !== true) fail(`${name}: ${artefact} should be flagged session: true`);
+  }
+
+  // BotGuard: the target must tell us when the challenge frame is around.
+  if (spec.botguard) {
+    if (!p.injectJs.includes('.aitm/botguard')) fail(`${name}: no botguard beacon in inject_js`);
   }
 
   // required form fields

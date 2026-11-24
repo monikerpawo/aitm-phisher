@@ -12,7 +12,7 @@ is HTML/CSS/vanilla JS. No React, no TypeScript.
 npm install
 npm start            # dev
 npm run build        # dist/AitM Phisher-<version>-setup.exe
-npm test             # 177 unit tests
+npm test             # 216 unit tests
 ```
 
 Smoke tests, one per phase (each exits 0 on success):
@@ -39,7 +39,15 @@ node scripts/smoke-9.mjs   # packaged app boots; native binding unpacked
   directions, including the `__Host-` (no Domain, `Path=/`, `Secure`) and
   `__Secure-` (Domain required) rules that Google's login depends on.
 - Extracts credentials with typed rules only: `body_form`, `body_json`,
-  `header`, `cookie`, `url`.
+  `header`, `cookie`, `url`. Session artefacts (Microsoft PRT,
+  `ESTSAUTHPERSISTENT`, device credentials) are captured as `kind: session` and
+  listed apart from one-off credentials.
+- Hooks JS-rendered frontends at the DOM: Microsoft's fluent login is read by
+  element shape and reported over `/.aitm/beacon`, never by regex over a bundle.
+- Detects Google's BotGuard interstitial and holds the auth request until the
+  challenge frame resolves, so a submit cannot race the challenge.
+- Warns in the session detail pane when a capture has no PRT or no device-bound
+  indicator, because a password alone is a weaker trophy than it looks.
 - Gates bots in a fixed order: UA lists, signed JS challenge, fingerprint
   score, lure-token referrer check, then delay/rate limit. Decoys read as a
   plain 404.
@@ -60,6 +68,8 @@ src/main/certs/index.js      local CA + leaf issuance
 src/main/certs/acme.js       ACME (HTTP-01 / DNS-01)
 src/main/db/index.js         SQLite (WAL) with in-memory fallback
 src/main/phishlets/loader.js YAML validation + hot reload
+src/main/proxy/botguard.js    Google BotGuard interstitial detection + hold
+src/main/session-indicators.js PRT / device-binding warnings
 src/main/setup.js            first-run wizard state
 src/renderer/                index.html, app.css, app.js, preload.js
 phishlets/{microsoft,google,yahoo}.yaml

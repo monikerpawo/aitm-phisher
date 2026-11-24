@@ -149,6 +149,41 @@ test('response-session header rule reads response headers', () => {
   assert.strictEqual(hits[0].value, 'application/json');
 });
 
+test('session: true marks a hit as a session artefact', () => {
+  const { hits } = runCapture({
+    capture: [
+      { name: 'prt', where: 'cookie', path: 'ESTSAUTH', session: true },
+      { name: 'plain', where: 'body_form', path: 'loginfmt' }
+    ]
+  }, formReq, JAR);
+  const prt = hits.find((h) => h.name === 'prt');
+  const plain = hits.find((h) => h.name === 'plain');
+  assert.strictEqual(prt.kind, 'session');
+  assert.strictEqual(prt.session, true);
+  assert.strictEqual(plain.kind, 'credential');
+  assert.strictEqual(plain.session, false);
+});
+
+test('an explicit kind beats the session shorthand', () => {
+  const { hits } = runCapture({
+    capture: [{ name: 'prt', where: 'cookie', path: 'ESTSAUTH', session: true, kind: 'token' }]
+  }, formReq, JAR);
+  assert.strictEqual(hits[0].kind, 'token');
+});
+
+test('body_json and body_form rules both run over one request', () => {
+  // The Beacon endpoint and a mirrored form post can describe the same
+  // keystroke; both rule shapes must be able to fire independently.
+  const body = JSON.stringify({ username: 'from-json', password: 'pw' });
+  const { hits } = runCapture({
+    capture: [
+      { name: 'username', where: 'body_form', path: 'loginfmt' },
+      { name: 'username', where: 'body_json', path: 'username' }
+    ]
+  }, { method: 'POST', url: '/', headers: {}, bodyText: body, bodyJson: safeJson(body) }, JAR);
+  assert.deepStrictEqual(hits.map((h) => h.value), ['from-json']);
+});
+
 test('regex rule pulls a named group', () => {
   const { hits } = runCapture({
     capture: [{ name: 'rt', regex: 'refresh_token["\\s:]+([^"]+)', kind: 'token' }]

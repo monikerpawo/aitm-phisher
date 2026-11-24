@@ -62,6 +62,11 @@
     return `${(n / 1048576).toFixed(1)}M`;
   }
 
+  function truncate(s, n) {
+    const v = String(s === undefined || s === null ? '' : s);
+    return v.length > n ? `${v.slice(0, n)}\u2026` : v;
+  }
+
   // ------------------------------------------------------------------- tabs
 
   $$('.tab').forEach((tab) => {
@@ -193,6 +198,36 @@
           </div>`).join('')}</div>
       </div>`;
 
+    // Session artefacts (PRT, persistent-auth, device credentials) are listed
+    // apart from one-off tokens: these are what make the session reusable.
+    const artefacts = d.sessionArtefacts || [];
+    const artefactsHtml = artefacts.length === 0 ? '' : `
+      <div class="section">
+        <h3>Session artefacts</h3>
+        <div class="creds">${artefacts.map((a) => `
+          <div class="cred secret">
+            <span class="k">${esc(a.name)}</span>
+            <span class="v" title="${esc(a.value)}">${esc(truncate(a.value, 72))}</span>
+            <button class="btn ghost small" data-copy="${esc(a.value)}">Copy</button>
+          </div>`).join('')}</div>
+      </div>`;
+
+    // Warnings the operator must read before trusting this session, e.g. a
+    // Microsoft capture with no PRT.
+    const warnings = d.warnings || [];
+    const warningsHtml = warnings.length === 0 ? '' : `
+      <div class="warnings">
+        ${warnings.map((w) => `
+          <div class="warning ${esc(w.level || 'warn')}">
+            <div class="warning-head">
+              <span class="warning-mark">${w.level === 'info' ? 'i' : '!'}</span>
+              <strong>${esc(w.title)}</strong>
+            </div>
+            <p>${esc(w.detail)}</p>
+            ${(w.missing || []).length ? `<div class="warning-missing">expected one of: ${w.missing.map(esc).join(', ')}</div>` : ''}
+          </div>`).join('')}
+      </div>`;
+
     panel.innerHTML = `
       <div class="detail-head">
         <div>
@@ -206,6 +241,8 @@
           <button class="btn ghost" id="act-json">Copy JSON</button>
         </div>
       </div>
+
+      ${warningsHtml}
 
       <div class="section">
         <h3>Context</h3>
@@ -225,6 +262,7 @@
         ${credHtml}
       </div>
 
+      ${artefactsHtml}
       ${tokenHtml}
 
       <div class="section">

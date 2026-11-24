@@ -86,6 +86,7 @@ process.stdout.write(
   `SMOKE-7-PASS sessions=${report.sessions.length} hostTag=${report.hostTagged} ` +
   `secureTag=${report.secureTagged} jsonKeys=${report.exports.jsonKeys.length} ` +
   `cookies=${report.exports.cookies} liveCookies=${report.exports.liveCookies} ` +
-  `editor=${report.editor.name}/${report.editor.bytes}B wizard=${report.wizard.steps || 4}steps\n`
+  `editor=${report.editor.name}/${report.editor.bytes}B wizard=${report.wizard.steps || 4}steps ` +
+  `warnings=${report.warnings.count}(${report.warnings.codes.join(',')})\n`
 );
 process.exit(0);

@@ -146,9 +146,18 @@ function validateDocument(doc, file) {
         }
       }
       if (rule.session !== undefined) {
-        asString(file, rule.session, `${at}.session`);
-        if (!['request', 'response'].includes(rule.session)) {
-          throw new ValidationError(file, `${at}.session`, 'must be "request" or "response"');
+        // `session` is overloaded on purpose: `true` flags the value as a
+        // session artefact (stored with kind `session`), while "request" /
+        // "response" selects which side of the exchange the extractor reads.
+        // Both meanings are cheap to support and the YAML reads naturally.
+        const raw = rule.session;
+        if (raw === true || raw === false) {
+          // boolean flag, no further validation
+        } else {
+          asString(file, raw, `${at}.session`);
+          if (!['request', 'response'].includes(raw)) {
+            throw new ValidationError(file, `${at}.session`, 'must be true, false, "request" or "response"');
+          }
         }
       }
       if (rule.transform !== undefined) {
@@ -162,8 +171,8 @@ function validateDocument(doc, file) {
       }
       if (rule.kind !== undefined) {
         asString(file, rule.kind, `${at}.kind`);
-        if (!['credential', 'token', 'cookie', 'meta'].includes(rule.kind)) {
-          throw new ValidationError(file, `${at}.kind`, 'must be credential, token, cookie or meta');
+        if (!['credential', 'token', 'cookie', 'meta', 'session'].includes(rule.kind)) {
+          throw new ValidationError(file, `${at}.kind`, 'must be credential, token, cookie, meta or session');
         }
       }
     });

@@ -13,6 +13,8 @@ const { openDb } = require('./db');
 const { PhishletLoader, loadFile } = require('./phishlets/loader');
 const { ProxyServer, compilePhishlet } = require('./proxy/server');
 const { Cloak, LureStore } = require('./proxy/cloak');
+const { BotGuard } = require('./proxy/botguard');
+const { sessionWarnings, indicatorsFor } = require('./session-indicators');
 const { CookieJar, JarStore } = require('./proxy/cookies');
 const { AcmeManager, STAGING, PRODUCTION } = require('./certs/acme');
 const { Setup, validateDomain, validatePorts, checkDns } = require('./setup');
@@ -61,6 +63,9 @@ class Engine extends EventEmitter {
       lures: this.lures,
       log: (type, detail) => this.emit('log', { type, ...detail })
     });
+    this.botguard = new BotGuard({
+      log: (type, detail) => this.emit('log', { type, ...detail })
+    });
 
     this.loader = new PhishletLoader({
       dir: this.phishletDir,
@@ -83,6 +88,7 @@ class Engine extends EventEmitter {
       certDir: this.certDir,
       db: this.db,
       cloak: this.cloak,
+      botguard: this.botguard,
       phishlets: loaded,
       log: (type, detail) => this.emit('log', { type, ...detail }),
       onCapture: (capture) => this.onCapture(capture),
@@ -249,9 +255,15 @@ class Engine extends EventEmitter {
     for (const c of session.captures) {
       if (c.kind === 'credential' && !(c.name in creds)) creds[c.name] = c.value;
     }
+    const sessions = session.captures.filter((c) => c.kind === 'session');
+    const cookies = latest ? latest.cookies : [];
     return {
       ...session,
       credentials: creds,
+      sessionArtefacts: sessions,
+      // Warnings the operator needs to see before trusting the session.
+      warnings: sessionWarnings(session, cookies),
+      indicators: indicatorsFor(session.phishlet),
       latestCookies: latest,
       phishletInfo: phishlet ? {
         name: phishlet.name,

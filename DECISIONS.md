@@ -124,3 +124,52 @@ uses `ylogin.<base>`. Both the loader and `ProxyServer.addPhishlet` reject a
 cross-phishlet collision by name rather than letting the later target silently
 shadow the earlier one. This was a real bug: Microsoft's `login` host was
 answering Yahoo traffic with a 429.
+
+## D16 - Session artefacts are a capture kind, and `session: true` is a shorthand
+
+`kind: session` (or the `session: true` flag) marks a value as something that
+outlives the login - the Microsoft PRT, `ESTSAUTHPERSISTENT`, device
+credentials - as distinct from a one-off credential. The spec's capture schema
+listed a `session` field without defining it, and it already meant direction
+(`request`/`response`) here, so both meanings are supported: booleans are the
+artefact flag, strings are the direction. An explicit `kind` always wins.
+Alternative: a separate `artifact: true` field, which would not match the spec's
+shape.
+
+## D17 - Microsoft's fluent frontend is hooked at the DOM, not by regex
+
+`login.microsoft.com` and the newer fluent pages render the form with JS and
+change field naming between builds. So `inject_js` reads the DOM: it discovers
+the inputs by shape (`type=password`, `autocomplete=username`, visibility),
+observes late mounts, mirrors into hidden inputs for the form-post path and
+beacons JSON to `/.aitm/beacon` for the XHR path. Both routes always run; the
+proxy dedupes in a short window. Nothing reads the bundle, so a Microsoft
+rebuild does not break the hook. Alternative: regex the inline script for field
+names - brittle and exactly what the task warned against.
+
+## D18 - BotGuard: hold the auth request, bounded, and never latch
+
+Google will not release the credential form until its BotGuard frame answers
+over `postMessage`. The frame is detected and reported by `inject_js`
+(`seen`/`resolved` beacons) plus a `postMessage` relay so a rewritten
+`targetOrigin` literal cannot stall the handshake. The proxy holds *auth*
+requests only, for at most 2 s, then proceeds and logs `botguard:timeout`.
+Bounded because a Google-side breakage must not deadlock a campaign, and
+auth-only because asset loads should pay nothing.
+
+## D19 - Missing PRT is a first-class warning, not a footnoot in the docs
+
+A password plus an `ESTSAUTH` cookie is not the same trophy as a PRT. The detail
+pane warns "no PRT" and "not device-bound" per target, with the indicator lists
+held in `session-indicators.js` so a new IdP is a data edit. Operators cannot be
+expected to know which cookie is which, and the difference decides whether the
+session survives a Conditional Access check.
+
+## D20 - Beacon capture ensures the session row before persisting
+
+The `/.aitm/beacon` and `/.aitm/botguard` endpoints answer before
+`continueSecure`, so they never created the session row and the first capture
+tripped the `captures.session_id` foreign key. `persistHits` now guarantees the
+row for every path. Alternative: a separate session-create call in each
+endpoint - three places to forget.
+

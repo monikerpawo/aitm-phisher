@@ -249,6 +249,115 @@ if (rateCloak.checkRate(rateCfg, '1.2.3.4').pass !== true) fail('second request 
 if (rateCloak.checkRate(rateCfg, '1.2.3.4').pass !== false) fail('third request was not rate-limited');
 if (rateCloak.checkRate(rateCfg, '5.6.7.8').pass !== true) fail('rate limit leaked across IPs');
 
+// 5. BotGuard hold: an auth request must wait for the challenge frame, and
+//    must not deadlock when the frame never answers.
+const { BotGuard } = require('../src/main/proxy/botguard.js');
+const https = require('https');
+
+const bgRecords = [];
+const bgServer = new ProxyServer({
+  httpsPort: 18448,
+  httpPort: 18085,
+  certDir,
+  botguard: new BotGuard({ timeoutMs: 3000, log: () => {} }),
+  onResponse: (r) => bgRecords.push(r),
+  phishlets: [compilePhishlet({
+    name: 'bgtest',
+    base_domain: 'bg.test',
+    // Deliberately bogus upstream so the request resolves fast once released.
+    proxy_hosts: [{ orig_sub: 'nonexistent-bg-xyz', domain: 'invalid', phish_sub: 'accounts', landing: '/signin/v2/identifier' }],
+    auth_urls: ['/signin/v2/'],
+    cloak: { enabled: false }
+  })]
+});
+await bgServer.start();
+
+const bgReq = (method, path, headers = {}, body) => new Promise((resolve) => {
+  const req = https.request({
+    host: '127.0.0.1', port: 18448, servername: 'accounts.bg.test',
+    method, path,
+    headers: { host: 'accounts.bg.test:18448', 'user-agent': BROWSER_UA, ...headers },
+    ca: fs.readFileSync(caPem),
+    timeout: 15000
+  }, (res) => {
+    res.resume();
+    res.on('end', () => resolve({ status: res.statusCode }));
+  });
+  req.on('error', () => resolve({ status: 0 }));
+  req.on('timeout', () => { req.destroy(); resolve({ status: -1 }); });
+  req.end(body === undefined ? undefined : Buffer.from(body));
+});
+
+const bgBeacon = (sessionId, payload) => {
+  const body = JSON.stringify(payload);
+  return bgReq('POST', '/.aitm/botguard', {
+    cookie: `__aitm_sid=${sessionId}`,
+    'content-type': 'application/json',
+    'content-length': Buffer.byteLength(body)
+  }, body);
+};
+
+// Prime a session so the beacon and the auth request share one id.
+await bgReq('GET', '/');
+const bgSession = 'bgsession00000001';
+const bgCookie = `__aitm_sid=${bgSession}`;
+
+// The page reports the BotGuard frame is present.
+const seen = await bgBeacon(bgSession, { phase: 'seen', url: '/' });
+if (seen.status !== 204) fail(`botguard seen beacon returned ${seen.status}`);
+
+// Fire the auth request, then resolve the frame 250ms later. The auth request
+// must come back *after* resolution, with a recorded hold.
+const started = Date.now();
+const authPromise = bgReq('GET', '/signin/v2/identifier', { cookie: bgCookie });
+setTimeout(() => { bgBeacon(bgSession, { phase: 'resolved' }); }, 250);
+const auth = await authPromise;
+const elapsed = Date.now() - started;
+if (auth.status !== 502) fail(`auth request returned ${auth.status}, expected the bogus-upstream 502`);
+if (elapsed < 200) fail(`auth request was not held (returned in ${elapsed}ms)`);
+
+const held = bgRecords.find((r) => r.botguard && r.botguard.phase);
+if (!held) fail('no botguard hold was recorded');
+if (held.botguard.phase !== 'released') fail(`hold phase was ${held.botguard.phase}`);
+if (held.botguard.heldMs < 150) fail(`hold was too short: ${held.botguard.heldMs}ms`);
+
+// A second auth request after resolution must not be held again. Compare on
+// the record rather than wall time, because the bogus upstream's DNS latency
+// varies more than the hold does.
+const markIndex = bgRecords.length;
+await bgReq('GET', '/signin/v2/identifier', { cookie: bgCookie });
+const afterResolve = bgRecords.slice(markIndex).filter((r) => r.url === '/signin/v2/identifier');
+if (afterResolve.length === 0) fail('post-resolution request produced no record');
+if (afterResolve.some((r) => r.botguard)) {
+  fail(`post-resolution request was held: ${JSON.stringify(afterResolve.map((r) => r.botguard))}`);
+}
+
+// A frame that never resolves must time out, not hang. Assert on the recorded
+// hold, not total wall time: the bogus upstream adds ~11s of DNS latency.
+const stuckSession = 'bgstuck0000000001';
+await bgBeacon(stuckSession, { phase: 'seen' });
+const markStuck = bgRecords.length;
+const stuck = await bgReq('GET', '/signin/v2/identifier', { cookie: `__aitm_sid=${stuckSession}` });
+if (stuck.status !== 502) fail(`stuck-session request returned ${stuck.status}`);
+const stuckRec = bgRecords
+  .slice(markStuck)
+  .find((r) => r.sessionId === stuckSession && r.url === '/signin/v2/identifier' && r.botguard);
+if (!stuckRec) fail('stuck session produced no hold record');
+if (stuckRec.botguard.phase !== 'timeout') fail(`stuck hold phase was ${stuckRec.botguard.phase}`);
+const stuckElapsed = stuckRec.botguard.heldMs;
+if (stuckElapsed < 2500) fail(`hold released before its timeout (${stuckElapsed}ms)`);
+if (stuckElapsed > 5000) fail(`hold overshot its timeout (${stuckElapsed}ms)`);
+
+// A non-auth path must pay no hold at all.
+const markAsset = bgRecords.length;
+await bgReq('GET', '/some/asset.js', { cookie: bgCookie });
+const assetRecords = bgRecords.slice(markAsset).filter((r) => r.url === '/some/asset.js');
+if (assetRecords.length && assetRecords.some((r) => r.botguard)) {
+  fail('a non-auth path was held');
+}
+
+await bgServer.stop();
+
 await server.stop();
 
 const gates = new Set(decisions.map((d) => d.gate).filter(Boolean));
@@ -260,6 +369,7 @@ if (!gates.has('ua')) fail('UA gate never logged');
 process.stdout.write(
   `SMOKE-6-PASS uaGate=blocked challenge=302 fingerprint=scored ` +
   `humanScore=${human.score} botScore=${bot.score} gates=${[...gates].sort().join(',')} ` +
-  `decisions=${decisions.length} lures=${lures.list().length}\n`
+  `decisions=${decisions.length} lures=${lures.list().length} ` +
+  `botguardHeld=${held.botguard.heldMs}ms botguardTimeout=${stuckElapsed}ms\n`
 );
 process.exit(0);

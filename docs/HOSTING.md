@@ -357,6 +357,30 @@ Run in order; each line is a yes/no.
 - [ ] `inject_js` has no syntax error: open the proxied page and check the
       console.
 
+**Session completeness (Microsoft)**
+- [ ] A real capture shows `x-ms-RefreshTokenCredential` (PRT). If the detail
+      pane warns "No primary refresh token", the flow did not reach the token
+      hand-off - check `auth_urls` and that `/common/SAS/` is being proxied.
+- [ ] A real capture shows a device-bound indicator if the tenant expects one
+      (`x-ms-DeviceCredential`). Expect a Conditional Access MFA prompt
+      without it.
+- [ ] `ESTSAUTHPERSISTENT` present, or the session dies with the browser.
+- [ ] The warning banner is empty on a good capture. Non-empty means the
+      session is weaker than it looks.
+- [ ] `office.com/login` hands off to the login host end to end (it 301s to
+      `www.office.com/login` then to `login.microsoftonline.com/common/oauth2/authorize`).
+- [ ] A cold `outlook.office.com` returns 417 on `/mail/` - that is Microsoft's
+      own edge, not a bug. Verify the session still completes.
+
+**BotGuard (Google)**
+- [ ] Loading a Google sign-in page logs `botguard:seen` in the request log
+      within a second or two.
+- [ ] If every auth request logs `botguard:timeout`, the challenge frame is
+      not resolving: check `www.gstatic.com` is mapped and that the frame
+      renders (the phishlet's inject_js relays postMessage; a hard failure
+      there means an origin literal is being rewritten wrongly).
+- [ ] `botguard:released` with a held time under ~1s is healthy.
+
 **Cloak**
 - [ ] UA deny list blocks curl: `curl -A curl/8 https://login.<base>/` -> 404.
 - [ ] A real browser gets the sign-in page after the JS challenge.
@@ -390,3 +414,58 @@ Run in order; each line is a yes/no.
 | Stop the proxy            | top bar **Stop engine** |
 | Unit + smoke suite        | `npm test` then `node scripts/smoke-N.mjs` |
 | Rebuild the installer     | `npm run build` |
+
+## 11. Targeted notes
+
+### Microsoft: session artefacts and the fluent frontend
+
+`x-ms-RefreshTokenCredential` is the Primary Refresh Token wrapped for the
+browser. It is what lets a captured session mint tokens for resources other than
+the one you phished. `ESTSAUTHPERSISTENT` and `x-ms-DeviceCredential` are
+captured alongside it, and all three are stored with capture kind `session`, so
+they appear under **Session artefacts** in the detail pane and in the JSON
+export rather than being mixed in with credentials.
+
+The detail pane also warns when a session is missing them: "no PRT" and "not
+device-bound". A non-empty banner means the session is weaker than it looks -
+do not rate a capture on the password alone.
+
+`login.microsoft.com` and the newer fluent pages render their form with JS, so
+there is no stable markup to match. The phishlet's `inject_js` therefore reads
+the DOM: it finds the credential inputs by shape (`type=password`,
+`autocomplete=username`, visibility), watches for late mounts with a
+MutationObserver, mirrors the values into hidden inputs if a real form posts,
+*and* beacons them to `/.aitm/beacon` as JSON for the XHR-only path. Both
+routes are always installed; the proxy collapses the duplicates in a short
+window. Nothing keys off a bundle's internals, so a Microsoft rebuild does not
+break it.
+
+### Google: BotGuard
+
+Google's sign-in page will not release the credential form until its BotGuard
+challenge frame answers over `postMessage`. Two failure modes matter through a
+proxy: the victim submits before the frame resolves, and a `targetOrigin`
+literal survives the rewriter so the handshake never lands.
+
+The phishlet's `inject_js` handles both: it detects the challenge frame,
+beacons `seen`/`resolved` to `/.aitm/botguard`, and relays `postMessage`
+between our own frames. The proxy holds an auth request on a session whose frame
+is outstanding, up to 2 s, then gives up rather than deadlocking. Every hold is
+logged as `botguard:released` or `botguard:timeout` with the wait time.
+
+A permanent `timeout` means the frame is genuinely broken. Start by checking
+that `www.gstatic.com` is mapped and reachable, then that the frame renders.
+
+### Office / Outlook
+
+`office.com/login` is the useful entry point: it 301s to
+`www.office.com/login` and then hands off to
+`login.microsoftonline.com/common/oauth2/authorize`, i.e. straight into the
+phish login host. The apex `office.com` instead 301s to
+`m365.cloud.microsoft`, which is why that host is mapped too.
+
+A cold `outlook.office.com` (and `outlook.live.com`) returns 417 with an
+empty body on `/mail/`. The response carries `Server: Microsoft-HTTPAPI/2.0`
+and `X-NanoProxy: 1,1` - it is Microsoft's own edge refusing a session-less
+request, not a proxy fault. The redirect chain is what matters; the session
+completes once a login has happened.
