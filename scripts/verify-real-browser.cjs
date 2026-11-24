@@ -121,14 +121,21 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     userField: await evalJs("!!document.querySelector('input[name=loginfmt], input[type=email]')"),
     passwordField: await evalJs("!!document.querySelector('input[type=password]')"),
     title: await evalJs('document.title'),
-    body: await evalJs('(document.body ? document.body.innerText : "").slice(0,160)')
+    body: await evalJs('(document.body ? document.body.innerText : "").slice(0,160)'),
+    // Images that actually DECODED. A forwarded-but-unlabelled gzip body shows
+    // up here as naturalWidth 0 while still logging a 200.
+    images: await evalJs('JSON.stringify(Array.from(document.images).map(function(i){return (i.naturalWidth>0?1:0)+\" \"+(i.currentSrc||i.src).slice(-40)}))')
   };
+  const imgList = JSON.parse(state.images || '[]');
+  const decoded = imgList.filter((x) => x.startsWith('1')).length;
 
   const nonOk = responses.filter((r) => !/^(200|204|302|304) /.test(r));
   console.log(`url: ${URL_TO_LOAD}\n`);
   console.log(`title    : ${JSON.stringify(state.title)}`);
   console.log(`body     : ${JSON.stringify(state.body)}`);
   console.log(`userinput: ${state.userField} | password: ${state.passwordField}`);
+  console.log(`images   : ${decoded}/${imgList.length} decoded`);
+  for (const i of imgList) if (!i.startsWith('1')) console.log('   BROKEN ' + i.slice(2));
   console.log(`assets   : ${responses.length} responses, ${nonOk.length} non-200/302`);
   for (const r of nonOk.slice(0, 8)) console.log('   ' + r);
   if (failed.length) { console.log('failed:'); failed.slice(0, 8).forEach((f) => console.log('   ' + f)); }
@@ -136,6 +143,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const ok = state.userField && state.passwordField && !/could not find the page/.test(state.body || '');
   console.log('\n' + (ok ? 'PASS - a real browser renders the sign-in form' : 'FAIL - sign-in form did not render'));
+  if (imgList.length && decoded !== imgList.length) {
+    console.log(`       ${imgList.length - decoded} image(s) failed to decode`);
+  }
 
   ws.close();
   cleanup();

@@ -28,6 +28,14 @@ const crypto = require('crypto');
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
+// A tiny 16x16 mark served for /favicon.ico. Browsers request it on every
+// navigation and the IdP hosts 404 it, which leaves a console error on an
+// otherwise clean page. Ours is neutral enough to pass for either IdP.
+const FAVICON_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAATklEQVR4nGP4/PUHSYgBje/f8x8N4dSAqRSrNgasqp+9fP/s5XusetA1QJQiIywa8KjG1EOBBlyqkfVQpoGWfiA5WMmJOJKTBjmJj0gEAK7+dNe7KSD1AAAAAElFTkSuQmCC',
+  'base64'
+);
+
 const HOP_BY_HOP = new Set([
   'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
   'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-connection'
@@ -391,6 +399,17 @@ class ProxyServer {
     // Subresources skip the gates entirely: the page they belong to already
     // passed them. Only navigations are gated.
     if (!isNavigationRequest(req)) {
+      // The browser's automatic favicon request: upstream 404s it, so answer it
+      // ourselves and keep the console clean.
+      if (url === '/favicon.ico') {
+        record.status = 200;
+        res.writeHead(200, {
+          'content-type': 'image/png',
+          'content-length': FAVICON_PNG.length,
+          'cache-control': 'public, max-age=3600'
+        });
+        return res.end(FAVICON_PNG);
+      }
       record.cloak = { decision: 'skip', reason: 'subresource' };
       if (this.botguard.shouldHold(sessionId) && isAuthRequest(phishlet, { url })) {
         // Auth XHR still waits for BotGuard if a challenge is outstanding.
@@ -950,9 +969,11 @@ class ProxyServer {
     });
 
     if (!isText) {
-      // Binary/streamed payloads pass through byte-for-byte.
+      // Binary/streamed payloads pass through byte-for-byte, so their framing
+      // headers must pass through too. In particular Content-Encoding: we do NOT
+      // decode here, and a browser that asked for gzip gets gzip bytes - drop
+      // the header and it tries to read gzip as PNG/SVG and renders nothing.
       for (const [k, v] of Object.entries(headers)) {
-        if (REWRITE_HEADERS.has(k) && k !== 'content-length') continue;
         try {
           res.setHeader(k, v);
         } catch (err) {

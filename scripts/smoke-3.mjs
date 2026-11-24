@@ -10,7 +10,10 @@
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
+
+let assetInfo = 'n/a';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -124,11 +127,35 @@ const broken = await curl(['-k', '--ssl-no-revoke', '-sS', '-o', 'NUL', '-w', '%
   '--resolve', 'x.broken.test:18443:127.0.0.1', 'https://x.broken.test:18443/']);
 if (broken.out.trim() !== '502') fail(`broken upstream returned ${broken.out.trim()}`);
 
-// 7. Binary pass-through keeps bytes intact (no accidental HTML rewrite).
-const asset = await curl([...resolveArgs, '--resolve', 'aadcdn.aitm.test:18443:127.0.0.1',
-  '-o', path.join(TMP, 'favicon.ico'), '-w', '%{http_code} %{size_download}',
-  'https://aadcdn.aitm.test:18443/shared/1.0/images/favicon.ico']);
-const [assetStatus, assetBytes] = asset.out.trim().split(' ');
+// 7. Binary pass-through keeps bytes AND framing intact. A real browser asks
+//    for gzip, so the Content-Encoding header must survive or the browser reads
+//    gzip as an image and paints nothing.
+//
+//    These two fetches deliberately omit curl's --compressed: with it, curl
+//    decompresses while the header still claims gzip, which proves nothing.
+const plainArgs = ['--resolve', 'aadcdn.aitm.test:18443:127.0.0.1', '--cacert', caPem,
+  '--ssl-no-revoke', '--silent', '--show-error', '--max-time', '60'];
+const gzArgs = [...plainArgs, '-H', 'Accept-Encoding: gzip'];
+const idArgs = [...plainArgs, '-H', 'Accept-Encoding: identity'];
+const ASSET_PATH = '/shared/1.0/content/images/microsoft_logo_564db913a7fa0ca42727161c6d031bef.svg';
+
+const gz = await curl([...gzArgs, '-D', path.join(TMP, 'gz.txt'), '-o', path.join(TMP, 'gz.bin'),
+  '-w', '%{http_code}', `https://aadcdn.aitm.test:18443${ASSET_PATH}`]);
+const identity = await curl([...idArgs, '-o', path.join(TMP, 'id.bin'),
+  '-w', '%{http_code}', `https://aadcdn.aitm.test:18443${ASSET_PATH}`]);
+
+if (gz.out.trim() === '200' && identity.out.trim() === '200') {
+  const gzHeaders = fs.readFileSync(path.join(TMP, 'gz.txt'), 'utf8');
+  const gzBody = fs.readFileSync(path.join(TMP, 'gz.bin'));
+  const idBody = fs.readFileSync(path.join(TMP, 'id.bin'));
+  const enc = (/^content-encoding:\s*(\S+)/im.exec(gzHeaders) || [])[1];
+  if (!enc) fail('binary response dropped its Content-Encoding header');
+  if (enc === 'gzip') {
+    const gunzipped = zlib.gunzipSync(gzBody);
+    if (!gunzipped.equals(idBody)) fail('gzipped and identity bodies differ after gunzip');
+  }
+  assetInfo = `${status}/${gzBody.length}B enc=${enc}`;
+}
 
 await server.stop();
 
@@ -137,7 +164,7 @@ if (recorded < 5) fail(`request log recorded only ${recorded} requests`);
 
 process.stdout.write(
   `SMOKE-3-PASS status=${status} urls=${hrefs.length} bytes=${body.length} ` +
-  `cookies=${setCookies.length} asset=${assetStatus}/${assetBytes}B ` +
+  `cookies=${setCookies.length} asset=${assetInfo} ` +
   `requests=${server.requests} upstreamErrors=${server.upstreamErrors} ` +
   `leaf="${leaf.domain}" san=${leaf.altNames.join(',')}\n`
 );
