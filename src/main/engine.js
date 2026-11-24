@@ -237,17 +237,18 @@ class Engine extends EventEmitter {
 
   createLure({ phishlet, path: lurePath = '/', label = '', maxUses = 0, ttlMs = 0 } = {}) {
     if (!this.loader.get(phishlet)) throw new Error(`unknown phishlet: ${phishlet}`);
-    const token = this.lures.create({ label, target: lurePath, maxUses, ttlMs });
+    const token = this.lures.create({ label, target: lurePath, maxUses, ttlMs, phishlet });
     const phishHost = this.primaryHost(phishlet);
     // Carries the real port so the URL is openable as-copied. On 443 it is
     // implicit and stays clean.
     const base = `https://${phishHost}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}`;
+    const pathAndToken = `${lurePath}${lurePath.includes('?') ? '&' : '?'}l=${token}`;
     return {
       token,
       label,
       phishlet,
       path: lurePath,
-      url: `${base}${lurePath}${lurePath.includes('?') ? '&' : '?'}l=${token}`,
+      url: `${base}${pathAndToken}`,
       maxUses,
       ttlMs,
       createdAt: Date.now()
@@ -255,7 +256,20 @@ class Engine extends EventEmitter {
   }
 
   listLures() {
-    return this.lures.list().map((l) => ({ ...l }));
+    // Includes the ready-to-open URL (host + real port + token) so the UI never
+    // reconstructs it — manual reconstruction is how a truncated token ended up
+    // in a copied lure.
+    const first = this.loader.names()[0];
+    return this.lures.list().map((l) => {
+      const phishlet = l.phishlet || first;      let url = '';
+      if (phishlet) {
+        const phishHost = this.primaryHost(phishlet);
+        const port = this.httpsPort === 443 ? '' : `:${this.httpsPort}`;
+        const path = l.target || '/';
+        url = `https://${phishHost}${port}${path}${path.includes('?') ? '&' : '?'}l=${l.token}`;
+      }
+      return { ...l, phishlet, url };
+    });
   }
 
   revokeLure(token) {

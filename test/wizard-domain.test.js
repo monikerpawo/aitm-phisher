@@ -104,6 +104,34 @@ test('on 443 the lure URL has no port suffix', async () => {
   }
 });
 
+test('listLures returns the full openable URL with the real port', async () => {
+  const root = workspace();
+  const { httpPort, httpsPort } = portPair(4);
+  fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+    completed: true, baseDomain: 'bobelocks.com', httpPort, httpsPort
+  }));
+  const engine = new Engine({
+    root,
+    dataDir: path.join(root, 'data'),
+    certDir: path.join(root, 'certs'),
+    phishletDir: path.join(root, 'phishlets'),
+    openExternal: async () => {}
+  });
+  await engine.start();
+  try {
+    engine.createLure({ phishlet: 'microsoft', path: '/', label: 'list' });
+    const listed = engine.listLures();
+    assert.strictEqual(listed.length, 1);
+    // Must be openable as-is: full host, real port, token attached.
+    assert.match(listed[0].url, new RegExp(`^https://login\\.bobelocks\\.com:${httpsPort}/\\?l=[A-Za-z0-9_-]+$`), listed[0].url);
+    // And consistent with createLure's output.
+    const fresh = engine.createLure({ phishlet: 'microsoft', path: '/' });
+    assert.match(fresh.url, new RegExp(`^https://login\\.bobelocks\\.com:${httpsPort}/\\?l=`));
+  } finally {
+    await engine.stop();
+  }
+});
+
 test('completing the wizard with a NEW domain renames live hosts', async () => {
   const root = workspace();
   const { httpPort, httpsPort } = portPair(2);

@@ -465,16 +465,25 @@
     tbody.innerHTML = state.lures.length === 0
       ? '<tr><td colspan="5" class="muted">No lures yet.</td></tr>'
       : state.lures.map((l) => {
-        const url = `${l.target || '/'}${(l.target || '/').includes('?') ? '&' : '?'}l=${l.token}`;
+        const url = l.url || `${l.target || '/'}?l=${l.token}`;
         return `<tr>
           <td>${esc(l.label || '-')}</td>
           <td>${esc(l.phishlet || '-')}</td>
-          <td class="url">${esc(url)}</td>
+          <td class="url" title="Click Copy to put the full URL on the clipboard">${esc(url)}</td>
           <td>${l.uses}${l.maxUses ? ` / ${l.maxUses}` : ''}</td>
-          <td><button class="btn danger small" data-revoke="${esc(l.token)}">Revoke</button></td>
+          <td>
+            <button class="btn small" data-copylure="${esc(url)}">Copy</button>
+            <button class="btn danger small" data-revoke="${esc(l.token)}">Revoke</button>
+          </td>
         </tr>`;
       }).join('');
 
+    tbody.querySelectorAll('[data-copylure]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await window.api.clipboard(btn.dataset.copylure);
+        toast('Lure URL copied');
+      });
+    });
     tbody.querySelectorAll('[data-revoke]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         await window.api.lures.revoke(btn.dataset.revoke);

@@ -275,6 +275,14 @@ test('the lured set is bounded', () => {
   assert.ok(cloak.lured.size <= 4, `size ${cloak.lured.size}`);
 });
 
+test('lure tokens are short enough to survive a table-cell copy', () => {
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const t = lures.create({});
+  assert.ok(t.length <= 14, `token ${t} is ${t.length} chars; long tokens get truncated on copy`);
+  assert.match(t, /^[A-Za-z0-9_-]+$/);
+  assert.strictEqual(lures.check(t).ok, true);
+});
+
 test('referrer gate requires a lure token when configured', () => {
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const token = lures.create({ label: 'test' });

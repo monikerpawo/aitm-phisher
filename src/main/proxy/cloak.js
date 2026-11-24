@@ -133,8 +133,11 @@ class LureStore {
     this.clock = options.clock || (() => Date.now());
   }
 
-  create({ label = '', target = '', maxUses = 0, ttlMs = 0 } = {}) {
-    const token = crypto.randomBytes(12).toString('base64url');
+  create({ label = '', target = '', maxUses = 0, ttlMs = 0, phishlet = '' } = {}) {
+    // 9 bytes = 12 base64url chars: comfortably above brute-force range for a
+    // short-lived lure, and short enough that a table cell is far less likely
+    // to clip it. (A 15-of-16 token copy once cost an operator an afternoon.)
+    const token = crypto.randomBytes(9).toString('base64url');
     this.tokens.set(token, {
       token,
       label,
@@ -143,7 +146,8 @@ class LureStore {
       uses: 0,
       createdAt: this.clock(),
       ttlMs,
-      lastUsed: null
+      lastUsed: null,
+      phishlet
     });
     return token;
   }

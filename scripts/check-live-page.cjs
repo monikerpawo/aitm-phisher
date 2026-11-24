@@ -42,10 +42,14 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
 
 (async () => {
   const PROBE_PORT = 19990; // this script's own instance
+  // Use the APP'S cert dir, not the repo's: the leaf must validate against the
+  // CA the operator's browser (and this audit) trusts. Mixing the two produces
+  // "certificate signature failure" that looks like a proxy fault.
+  const appCertDir = path.join(process.env.APPDATA, 'AitM Phisher', 'certs');
   const engine = new Engine({
     root: path.resolve(__dirname, '..'),
     dataDir: path.join(__dirname, 'audit-data'),
-    certDir: path.join(__dirname, '..', 'certs'),
+    certDir: appCertDir,
     phishletDir: path.join(__dirname, '..', 'phishlets'),
     baseDomain: BASE, httpsPort: PROBE_PORT, httpPort: 19991,
     openExternal: async () => {}
@@ -59,6 +63,8 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
 
   for (let i = 0; i < 12; i++) {
     const res = await req(PROBE_PORT, host, p, 'GET', { referer: `https://${host}:${PROBE_PORT}/` });
+    if (res.error) console.log(`  hop ${i}: REQUEST ERROR ${res.error}`);
+    else console.log(`  hop ${i}: ${host}${p} -> ${res.status}${res.location ? ' -> ' + res.location : ''}`);
     if (/Checking your browser/.test(res.body)) {
       const n = /nonce:\s*"([^"]+)"/.exec(res.body);
       if (n) {
@@ -106,7 +112,9 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
       let status;
       if (ours) {
         const hostOk = localNames.has(uu.hostname);
-        const portOk = uu.port === String(PORT) || (uu.port === '' && PORT === 443);
+        // Ports are compared against THIS audit's instance (PROBE_PORT); its
+        // pages are byte-identical to the app's modulo the port number.
+        const portOk = uu.port === String(PROBE_PORT) || (uu.port === '' && PROBE_PORT === 443);
         if (!hostOk) { status = 'NO-HOSTS-ENTRY'; broken++; }
         else if (!portOk) { status = 'MISSING-PORT'; missingPort++; }
         else status = 'OK';
@@ -119,7 +127,8 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
   }
   console.log(`\n${refs.size} referenced URLs, ${broken} unreachable, ${missingPort} missing port`);
   if (broken === 0 && missingPort === 0) {
-    console.log(`\nOPEN THIS IN YOUR BROWSER:\n  ${lure.url}`);
+    const port = PORT === 443 ? '' : `:${PORT}`;
+    console.log(`\nOPEN THIS IN YOUR BROWSER:\n  https://login.${BASE}${port}/?l=<fresh token from the Lures tab>`);
   }
   await engine.stop();
   process.exit(broken === 0 && missingPort === 0 ? 0 : 1);
