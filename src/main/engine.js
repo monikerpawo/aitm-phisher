@@ -15,6 +15,7 @@ const { ProxyServer, compilePhishlet } = require('./proxy/server');
 const { Cloak, LureStore } = require('./proxy/cloak');
 const { CookieJar, JarStore } = require('./proxy/cookies');
 const { AcmeManager, STAGING, PRODUCTION } = require('./certs/acme');
+const { Setup, validateDomain, validatePorts, checkDns } = require('./setup');
 const {
   buildJsonExport, buildCookiesTxt, buildCurl, LiveSessionStore
 } = require('./export');
@@ -26,9 +27,13 @@ class Engine extends EventEmitter {
     this.dataDir = options.dataDir || path.join(this.root, 'data');
     this.certDir = options.certDir || path.join(this.root, 'certs');
     this.phishletDir = options.phishletDir || path.join(this.root, 'phishlets');
-    this.baseDomain = options.baseDomain || 'aitm.test';
-    this.httpsPort = options.httpsPort || 8443;
-    this.httpPort = options.httpPort || 8080;
+    // Saved first-run settings win over the caller's defaults, so a packaged
+    // install keeps its chosen domain/ports across restarts.
+    this.setup = new Setup({ file: path.join(this.dataDir, 'setup.json') });
+    const saved = this.setup.get();
+    this.baseDomain = options.baseDomain || saved.baseDomain || 'aitm.test';
+    this.httpsPort = options.httpsPort || saved.httpsPort || 8443;
+    this.httpPort = options.httpPort || saved.httpPort || 8080;
     this.db = null;
     this.loader = null;
     this.proxy = null;
@@ -343,6 +348,65 @@ class Engine extends EventEmitter {
 
   caPem() {
     return this.proxy ? this.proxy.ca.caPem() : null;
+  }
+
+  // ------------------------------------------------------------------ setup
+
+  async setupStatus() {
+    return this.setup.status();
+  }
+
+  saveSetup(patch = {}) {
+    const next = { ...this.setup.get(), ...patch };
+    const domain = validateDomain(next.baseDomain);
+    if (!domain.ok) return { ok: false, field: 'baseDomain', error: domain.reason };
+    const ports = validatePorts(next.httpPort, next.httpsPort);
+    if (!ports.ok) return { ok: false, field: 'ports', error: ports.reason };
+
+    this.setup.save(patch);
+    return {
+      ok: true,
+      warning: [domain.warning, ports.warning].filter(Boolean).join('; ') || null,
+      setup: this.setup.get()
+    };
+  }
+
+  async setupDnsCheck(domain) {
+    const target = domain || this.baseDomain;
+    const check = validateDomain(target);
+    if (!check.ok) return { ok: false, reason: check.reason, results: [] };
+    return checkDns(target.toLowerCase());
+  }
+
+  // Finish the wizard: persist, then restart the listeners on the new ports so
+  // the change takes effect without a relaunch.
+  async completeSetup(patch = {}) {
+    const saved = this.saveSetup(patch);
+    if (!saved.ok) return saved;
+
+    const next = this.setup.get();
+    this.setup.complete(patch);
+
+    const domainChanged = next.baseDomain !== this.baseDomain;
+    const portsChanged = next.httpPort !== this.httpPort || next.httpsPort !== this.httpsPort;
+
+    if (domainChanged) {
+      this.baseDomain = next.baseDomain;
+      this.loader.baseDomain = next.baseDomain;
+      this.loader.loadAll();
+    }
+
+    if (portsChanged || domainChanged) {
+      this.httpsPort = next.httpsPort;
+      this.httpPort = next.httpPort;
+      await this.proxy.stop();
+      this.proxy.httpsPort = this.httpsPort;
+      this.proxy.httpPort = this.httpPort;
+      this.proxy.phishlets.forEach((p) => this.proxy.ca.leafFor(p.baseDomain));
+      await this.proxy.start();
+    }
+
+    return { ok: true, status: this.status(), setup: this.setup.get() };
   }
 
   recentRequests() {

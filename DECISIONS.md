@@ -94,3 +94,34 @@ Alternative: hard-fail and tell the user to rebuild.
 collected to completion (they need whole-body regex passes for host swapping);
 everything else is token-by-token. Alternative: buffer everything — simpler,
 but violates the stated hard rule.
+
+## D11 — One authoritative decoy, served from `cloak.js`
+
+The proxy's "not found" page and the cloak gate's decoy are the same document
+(`cloak.decoyPage`). Two decoys would drift, and a campaign that looks
+different depending on which gate fired is a fingerprint. Alternative: separate
+404s — more control, one more thing to keep plausible.
+
+## D12 — Session identity is our own cookie, not the IdP's
+
+`__aitm_sid` is minted by the proxy and scoped to the base domain. Deriving a
+session from `ESTSAUTH`/`SAPISID` would collapse all pre-login traffic (the
+credentials arrive *before* those cookies exist). The session cookie must be
+*appended* to any upstream `Set-Cookie`, never replaced — replacing it makes the
+next request look like a new session and the signed JS-challenge cookie reads as
+tampered. Both were real bugs caught by the smoke runs.
+
+## D13 — Setup persists to `data/setup.json`, engine restarts listeners
+
+The wizard writes a small JSON file rather than the SQLite `meta` table, so it
+is readable before the DB opens and survives a DB fallback. Completing setup
+stops and restarts the listeners in place instead of asking for a relaunch.
+
+## D14 — `asarUnpack: node_modules/better-sqlite3/**`
+
+A `.node` binding cannot be loaded from inside an asar. electron-builder
+unpacks it automatically when `asar` is on, but relying on that implicit
+behaviour once produced a build whose DB silently fell back to memory. It is
+now declared, and `scripts/smoke-9.mjs` asserts the unpacked
+`win32-x64.node` exists *and* that the packaged app reports `dbKind: sqlite`.
+

@@ -95,6 +95,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('sessions:saveExport', (_e, { id, format }) => ({ canceled: true, id, format }));
   ipcMain.handle('sessions:openLive', (_e, id) => engine.openLiveSession(id));
   ipcMain.handle('log:tail', (_e, limit) => engine.requestLog(limit));
+  ipcMain.handle('certs:list', () => engine.certReport());
+  ipcMain.handle('certs:ca', () => engine.caPem());
+  ipcMain.handle('certs:issue', () => ({ ok: true }));
+  ipcMain.handle('setup:status', () => engine.setupStatus());
+  ipcMain.handle('setup:save', (_e, patch) => engine.saveSetup(patch || {}));
+  ipcMain.handle('setup:dns', (_e, d) => engine.setupDnsCheck(d));
+  ipcMain.handle('setup:complete', (_e, patch) => engine.saveSetup(patch || {}));
   ipcMain.handle('log:recent', () => engine.recentRequests());
   ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
   ipcMain.handle('shell:openExternal', async (_e, url) => { await shell.openExternal(url); return true; });
@@ -225,6 +232,55 @@ app.whenReady().then(async () => {
   `);
   if (!editorOk.ok) return done({ ok: false, stage: 'phishlet-editor', editorOk });
 
+  // First-run wizard: must open, walk all four steps, and finish.
+  const wizard = await js(`
+    (async () => {
+      await window.__aitmRenderer.openWizard();
+      const dialog = document.getElementById('wizard');
+      const opened = dialog.open;
+      const pages = Array.from(document.querySelectorAll('.wizard-page')).length;
+      const domainInput = document.getElementById('wz-domain');
+      const domainValue = domainInput.value;
+      const phishletRows = document.querySelectorAll('#wz-phishlets li').length;
+      const next = document.getElementById('wz-next');
+      const label = next.textContent;
+      // Walk to the last step. Each click runs an async validation + save, so
+      // wait for the visible page to change; retry if a click landed while the
+      // handler was mid-flight and was dropped.
+      const visiblePage = () => {
+        const p = Array.from(document.querySelectorAll('.wizard-page')).find((x) => !x.hidden);
+        return p ? p.dataset.page : null;
+      };
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const advance = async () => {
+        const before = visiblePage();
+        for (let attempt = 0; attempt < 6; attempt++) {
+          for (let t = 0; t < 80 && document.getElementById('wz-next').disabled; t++) await sleep(50);
+          document.getElementById('wz-next').click();
+          for (let t = 0; t < 80 && visiblePage() === before; t++) await sleep(50);
+          if (visiblePage() !== before) return true;
+        }
+        return false;
+      };
+      for (let i = 0; i < 3; i++) {
+        if (!(await advance())) break;
+      }
+      const finalLabel = document.getElementById('wz-next').textContent;
+      const checkText = ['wz-domain-check','wz-port-check','wz-cert-check','wz-final-check'].map((id)=>{const e=document.getElementById(id);return id+'='+JSON.stringify(e?e.textContent+'|'+e.className:'missing')});
+      const finalHidden = Array.from(document.querySelectorAll('.wizard-page'))
+        .filter((p) => !p.hidden).map((p) => p.dataset.page);
+      window.__aitmRenderer.closeWizard();
+      return { opened, pages, domainValue, phishletRows, label, finalLabel, finalHidden, checkText };
+    })()
+  `);
+  if (!wizard.opened) return done({ ok: false, stage: 'wizard-open', wizard });
+  if (wizard.pages !== 4) return done({ ok: false, stage: 'wizard-steps', wizard });
+  if (!wizard.domainValue) return done({ ok: false, stage: 'wizard-domain-field', wizard });
+  if (wizard.phishletRows < 1) return done({ ok: false, stage: 'wizard-phishlets', wizard });
+  if (wizard.finalLabel !== 'Finish setup') return done({ ok: false, stage: 'wizard-final-label', wizard });
+  if (wizard.finalHidden.join(',') !== '4') return done({ ok: false, stage: 'wizard-nav', wizard });
+  log('wizard ok');
+
   return done({
     ok: true,
     stage: 'complete',
@@ -232,6 +288,7 @@ app.whenReady().then(async () => {
     hostTagged,
     secureTagged,
     editor: editorOk,
+    wizard,
     exports: {
       jsonKeys: Object.keys(parsed),
       cookies: parsed.cookies.length,
@@ -243,3 +300,4 @@ app.whenReady().then(async () => {
   log('FATAL', err && err.stack);
   done({ ok: false, stage: 'fatal', err: String(err && err.stack || err) });
 });
+

@@ -4,12 +4,18 @@ copyright: AitM Phisher
 directories:
   output: dist
   buildResources: build
+extraMetadata:
+  main: src/main/index.js
 files:
   - src/**/*
   - phishlets/**/*
   - package.json
+  - "!src/**/*.md"
   - "!**/*.map"
+  - "!**/*.test.js"
 asar: true
+asarUnpack:
+  - node_modules/better-sqlite3/**
 npmRebuild: false
 win:
   target:
@@ -17,9 +23,14 @@ win:
       arch:
         - x64
   artifactName: ${productName}-${version}-setup.${ext}
+  icon: build/icon.ico
+  requestedExecutionLevel: asInvoker
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
+  createStartMenuShortcut: true
   shortcutName: AitM Phisher
+  uninstallDisplayName: AitM Phisher
+  deleteAppDataOnUninstall: false

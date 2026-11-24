@@ -40,6 +40,13 @@ contextBridge.exposeInMainWorld('api', {
     issue: (spec) => ipcRenderer.invoke('certs:issue', spec)
   },
 
+  setup: {
+    status: () => ipcRenderer.invoke('setup:status'),
+    save: (patch) => ipcRenderer.invoke('setup:save', patch),
+    dns: (domain) => ipcRenderer.invoke('setup:dns', domain),
+    complete: (patch) => ipcRenderer.invoke('setup:complete', patch)
+  },
+
   log: {
     tail: (limit) => ipcRenderer.invoke('log:tail', limit),
     recent: () => ipcRenderer.invoke('log:recent')

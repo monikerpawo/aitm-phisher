@@ -71,11 +71,21 @@ if (report.errorLog && report.errorLog.length) {
   fail('uncaught errors while driving the app');
 }
 if (exitCode !== 0) fail(`driver exited ${exitCode}`);
+if (!report.wizard || !report.wizard.opened) fail('first-run wizard did not open');
+if (report.wizard.pages !== 4) fail(`wizard has ${report.wizard.pages} steps, expected 4`);
+if (report.wizard.finalHidden.join(',') !== '4') fail('wizard did not reach the final step');
+const checks = report.wizard.checkText || [];
+const domainCheck = checks.find((c) => c.startsWith('wz-domain-check=')) || '';
+if (!domainCheck) fail('wizard reported no domain check');
+if (domainCheck.includes('|wizard-check bad')) fail(`wizard domain check failed: ${domainCheck}`);
+if (!/(wizard-check ok|wizard-check warn)/.test(domainCheck)) {
+  fail(`wizard domain check did not validate: ${domainCheck}`);
+}
 
 process.stdout.write(
   `SMOKE-7-PASS sessions=${report.sessions.length} hostTag=${report.hostTagged} ` +
   `secureTag=${report.secureTagged} jsonKeys=${report.exports.jsonKeys.length} ` +
   `cookies=${report.exports.cookies} liveCookies=${report.exports.liveCookies} ` +
-  `editor=${report.editor.name}/${report.editor.bytes}B\n`
+  `editor=${report.editor.name}/${report.editor.bytes}B wizard=${report.wizard.steps || 4}steps\n`
 );
 process.exit(0);

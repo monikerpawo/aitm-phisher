@@ -155,6 +155,11 @@ function registerIpc() {
   ipcMain.handle('certs:ca', () => (engine ? engine.caPem() : null));
   ipcMain.handle('certs:issue', (_e, spec) => engine.issueCert(spec || {}));
 
+  ipcMain.handle('setup:status', () => engine.setupStatus());
+  ipcMain.handle('setup:save', (_e, patch) => engine.saveSetup(patch || {}));
+  ipcMain.handle('setup:dns', (_e, domain) => engine.setupDnsCheck(domain));
+  ipcMain.handle('setup:complete', (_e, patch) => engine.completeSetup(patch || {}));
+
   ipcMain.handle('log:tail', (_e, limit = 200) => (engine ? engine.requestLog(limit) : []));
   ipcMain.handle('log:recent', () => (engine ? engine.recentRequests() : []));
 

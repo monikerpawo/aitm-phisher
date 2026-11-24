@@ -555,6 +555,201 @@
     }
   });
 
+  // ---------------------------------------------------------------- wizard
+
+  const wizard = {
+    step: 1,
+    total: 4,
+    data: null,
+    open: false,
+    busy: false
+  };
+
+  async function loadWizard() {
+    wizard.data = await window.api.setup.status();
+    $('#wz-domain').value = wizard.data.baseDomain || '';
+    $('#wz-http').value = wizard.data.httpPort || 8080;
+    $('#wz-https').value = wizard.data.httpsPort || 8443;
+    $('#wz-cert-mode').value = wizard.data.certMode || 'self-signed';
+    $('#wz-challenge').value = wizard.data.acmeChallenge || 'http-01';
+    $('#wz-email').value = wizard.data.acmeEmail || '';
+    $('#wz-staging').checked = wizard.data.acmeStaging !== false;
+    syncAcmeVisibility();
+    renderWizardStep();
+    renderWizardPhishlets();
+  }
+
+  function syncAcmeVisibility() {
+    $('#wz-acme').hidden = $('#wz-cert-mode').value !== 'acme';
+  }
+
+  function wizardCheck(el, text, kind) {
+    const node = $(el);
+    node.textContent = text || '';
+    node.className = `wizard-check${kind ? ` ${kind}` : ''}`;
+  }
+
+  function renderWizardStep() {
+    $$('.wizard-page').forEach((p) => {
+      p.hidden = Number(p.dataset.page) !== wizard.step;
+    });
+    $$('#wizard-steps .step').forEach((s) => {
+      const n = Number(s.dataset.step);
+      s.classList.toggle('active', n === wizard.step);
+      s.classList.toggle('done', n < wizard.step);
+    });
+    $('#wz-back').disabled = wizard.step === 1;
+    $('#wz-next').textContent = wizard.step === wizard.total ? 'Finish setup' : 'Next';
+    $('#wz-next').disabled = Boolean(wizard.busy);
+  }
+
+  function renderWizardPhishlets() {
+    const list = state.phishlets.loaded || [];
+    $('#wz-phishlets').innerHTML = list.length === 0
+      ? '<li><span>no phishlets loaded</span><span class="bad">check the Phishlets tab</span></li>'
+      : list.map((p) => `<li><span>${esc(p.name)}</span><span class="muted">${p.hosts.length} hosts &middot; ${p.captureCount} captures</span></li>`).join('');
+    wizardCheck('#wz-final-check',
+      list.length ? `${list.length} phishlets will load (${list.map((p) => p.name).join(', ')})` : 'No phishlets loaded',
+      list.length ? 'ok' : 'bad');
+  }
+
+  function currentDomain() {
+    return ($('#wz-domain').value || '').trim().toLowerCase();
+  }
+
+  function currentPatch() {
+    return {
+      baseDomain: currentDomain(),
+      httpPort: Number($('#wz-http').value),
+      httpsPort: Number($('#wz-https').value),
+      certMode: $('#wz-cert-mode').value,
+      acmeChallenge: $('#wz-challenge').value,
+      acmeEmail: $('#wz-email').value.trim(),
+      acmeStaging: $('#wz-staging').checked
+    };
+  }
+
+  async function validateWizardStep() {
+    if (wizard.step === 1) {
+      const res = await window.api.setup.save({ baseDomain: currentDomain() });
+      if (!res.ok) {
+        wizardCheck('#wz-domain-check', res.error, 'bad');
+        return false;
+      }
+      wizardCheck('#wz-domain-check', res.warning || 'domain accepted', res.warning ? 'warn' : 'ok');
+      return true;
+    }
+    if (wizard.step === 2) {
+      const res = await window.api.setup.save({
+        httpPort: Number($('#wz-http').value),
+        httpsPort: Number($('#wz-https').value)
+      });
+      if (!res.ok) {
+        wizardCheck('#wz-port-check', res.error, 'bad');
+        return false;
+      }
+      wizardCheck('#wz-port-check', res.warning || 'ports accepted', res.warning ? 'warn' : 'ok');
+      return true;
+    }
+    if (wizard.step === 3) {
+      const patch = currentPatch();
+      const res = await window.api.setup.save(patch);
+      if (!res.ok) {
+        wizardCheck('#wz-cert-check', res.error, 'bad');
+        return false;
+      }
+      if (patch.certMode === 'self-signed') {
+        wizardCheck('#wz-cert-check', 'self-signed CA will be generated on first use', 'ok');
+        return true;
+      }
+      wizardCheck('#wz-cert-check', 'ACME settings saved; issue the certificate from the certs pane', 'ok');
+      return true;
+    }
+    return true;
+  }
+
+  $('#wz-cert-mode').addEventListener('change', syncAcmeVisibility);
+
+  $('#wz-dns').addEventListener('click', async () => {
+    wizardCheck('#wz-domain-check', 'resolving…');
+    try {
+      const res = await window.api.setup.dns(currentDomain());
+      if (!res.ok) return wizardCheck('#wz-domain-check', res.reason || 'DNS check failed', 'bad');
+      const lines = res.results.map((r) => `${r.name} → ${r.addresses.join(', ') || 'none'}`);
+      wizardCheck('#wz-domain-check', lines.join(' · '), 'ok');
+    } catch (err) {
+      wizardCheck('#wz-domain-check', `DNS check failed: ${err.message}`, 'bad');
+    }
+  });
+
+  $('#wz-back').addEventListener('click', () => {
+    if (wizard.step > 1) {
+      wizard.step--;
+      renderWizardStep();
+    }
+  });
+
+  $('#wz-next').addEventListener('click', async () => {
+    // A click while a previous validation is still in flight would advance two
+    // steps (the wizard persists settings per step, which is async).
+    if (wizard.busy) return;
+    wizard.busy = true;
+    $('#wz-next').disabled = true;
+    try {
+      const ok = await validateWizardStep();
+      if (!ok) return;
+      if (wizard.step < wizard.total) {
+        wizard.step++;
+        if (wizard.step === 4) renderWizardPhishlets();
+        renderWizardStep();
+        return;
+      }
+      const res = await window.api.setup.complete(currentPatch());
+      if (!res.ok) return wizardCheck('#wz-final-check', res.error, 'bad');
+      closeWizard();
+      state.status = res.status;
+      renderStatus();
+      await refreshAll();
+      toast('Setup complete — engine restarted on the new settings');
+    } finally {
+      wizard.busy = false;
+      renderWizardStep();
+    }
+  });
+
+  $('#wz-skip').addEventListener('click', async () => {
+    await window.api.setup.complete(currentPatch());
+    closeWizard();
+    toast('Wizard skipped; current settings kept');
+  });
+
+  function closeWizard() {
+    const dialog = $('#wizard');
+    if (dialog && dialog.open) dialog.close();
+    wizard.open = false;
+  }
+
+  async function openWizard() {
+    await loadWizard();
+    wizard.step = 1;
+    renderWizardStep();
+    const dialog = $('#wizard');
+    if (!dialog.open) dialog.showModal();
+    wizard.open = true;
+  }
+
+  // Add a permanent entry point so the wizard is re-runnable.
+  (function addWizardButton() {
+    const actions = document.querySelector('.topbar-actions');
+    if (!actions || document.getElementById('btn-wizard')) return;
+    const btn = document.createElement('button');
+    btn.className = 'btn ghost';
+    btn.id = 'btn-wizard';
+    btn.textContent = 'Setup';
+    btn.addEventListener('click', openWizard);
+    actions.insertBefore(btn, actions.firstChild);
+  })();
+
   // Boot.
   (async function boot() {
     try {
@@ -570,6 +765,15 @@
           if (state.status.started) refreshAll();
         }, 1200);
       }
+      // First run: open the wizard once the window is up.
+      try {
+        const setup = await window.api.setup.status();
+        if (setup.needsSetup) {
+          setTimeout(() => openWizard(), 400);
+        }
+      } catch (err) {
+        // A setup failure must never block the main UI.
+      }
     } catch (err) {
       toast(`Renderer boot failed: ${err.message}`, true);
     }
@@ -579,6 +783,9 @@
   window.__aitmRenderer = {
     state,
     refreshAll,
+    openWizard,
+    closeWizard,
+    wizard,
     selectSession,
     renderDetail,
     renderSessions,

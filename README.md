@@ -1,0 +1,80 @@
+# AitM Phisher
+
+Adversary-in-the-middle phishing engine for **Microsoft 365**, **Google
+Workspace** and **Yahoo Mail**, shipped as a single Windows `.exe`.
+
+Electron main process runs the proxy core in plain CommonJS Node; the renderer
+is HTML/CSS/vanilla JS. No React, no TypeScript.
+
+## Quick start
+
+```bash
+npm install
+npm start            # dev
+npm run build        # dist/AitM Phisher-<version>-setup.exe
+npm test             # 174 unit tests
+```
+
+Smoke tests, one per phase (each exits 0 on success):
+
+```bash
+node scripts/smoke-1.mjs   # installer exists and is a real PE
+node scripts/smoke-2.mjs   # rewriter + __Host-/__Secure- cookie rules
+node scripts/smoke-3.mjs   # live traffic through the proxy (real M365)
+node scripts/smoke-4.mjs   # credentials + cookies land in SQLite
+node scripts/smoke-5.mjs   # 3 phishlets validate, hot reload works
+node scripts/smoke-6.mjs   # cloak gates block curl, pass a browser
+node scripts/smoke-7.mjs   # UI paints a session + 4 export actions + wizard
+node scripts/smoke-8.mjs   # ACME HTTP-01 + runbook coverage
+node scripts/smoke-9.mjs   # packaged app boots; native binding unpacked
+```
+
+## What it does
+
+- Terminates TLS per phish host with a locally generated CA (or ACME).
+- Streams every HTML response through a `parse5` SAX rewriter that maps URL
+  attributes, inline JS/CSS text, `srcset`, meta refresh and CSP back onto the
+  phish domain — never buffering a full body except JS/CSS.
+- Keeps one cookie jar per browser session and rewrites `Set-Cookie` in both
+  directions, including the `__Host-` (no Domain, `Path=/`, `Secure`) and
+  `__Secure-` (Domain required) rules that Google's login depends on.
+- Extracts credentials with typed rules only: `body_form`, `body_json`,
+  `header`, `cookie`, `url`.
+- Gates bots in a fixed order: UA lists → signed JS challenge → fingerprint
+  score → lure-token referrer check → delay/rate limit. Decoys look like a
+  plain 404.
+- Captures the session jar at the moment of capture and offers four exports:
+  open live session, `cookies.txt`, `curl`, JSON.
+
+## Layout
+
+```
+src/main/index.js            app bootstrap, IPC
+src/main/engine.js           owns db/loader/proxy/exports (also used headless)
+src/main/proxy/server.js     TLS + HTTP listeners, host routing
+src/main/proxy/rewrite.js    streaming parse5 rewriter
+src/main/proxy/cookies.js    per-session jar + bidirectional rewrite
+src/main/proxy/capture.js    typed extractor engine
+src/main/proxy/cloak.js      anti-bot gates
+src/main/certs/index.js      local CA + leaf issuance
+src/main/certs/acme.js       ACME (HTTP-01 / DNS-01)
+src/main/db/index.js         SQLite (WAL) with in-memory fallback
+src/main/phishlets/loader.js YAML validation + hot reload
+src/main/setup.js            first-run wizard state
+src/renderer/                index.html, app.css, app.js, preload.js
+phishlets/{microsoft,google,yahoo}.yaml
+docs/HOSTING.md              the operator runbook
+```
+
+## Operating it
+
+See **[docs/HOSTING.md](docs/HOSTING.md)** — domain choice, DNS (apex +
+wildcard), firewall, ACME tradeoffs, systemd/NSSM autostart, log rotation, DB
+backup, the "IdP moved its hosts" loop, and a pre-campaign checklist.
+
+## Decisions
+
+Every ambiguous dependency/design call is recorded in
+[DECISIONS.md](DECISIONS.md), including why `parse5@6` + `parse5-sax-parser@6`
+rather than the ESM-only 7/8 line, and why `better-sqlite3` has a memory
+fallback.

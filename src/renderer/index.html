@@ -123,6 +123,80 @@
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- First-run setup wizard --------------------------------------------->
+  <dialog class="wizard" id="wizard">
+    <form method="dialog" class="wizard-body" id="wizard-form">
+      <header class="wizard-head">
+        <h2>First-run setup</h2>
+        <p class="muted small">Four steps. Everything can be changed later from the Phishlets tab.</p>
+      </header>
+
+      <ol class="steps" id="wizard-steps">
+        <li class="step active" data-step="1"><span class="n">1</span> Domain</li>
+        <li class="step" data-step="2"><span class="n">2</span> Ports</li>
+        <li class="step" data-step="3"><span class="n">3</span> Certificates</li>
+        <li class="step" data-step="4"><span class="n">4</span> Phishlets</li>
+      </ol>
+
+      <div class="wizard-page" data-page="1">
+        <label>Phish base domain
+          <input id="wz-domain" placeholder="contoso-sso.example" />
+        </label>
+        <p class="muted small">Every phish host becomes a subdomain of this apex
+          (<code>login.&lt;domain&gt;</code>, <code>accounts.&lt;domain&gt;</code>).
+          A wildcard DNS record is required.</p>
+        <div class="wizard-check" id="wz-domain-check"></div>
+        <button type="button" class="btn ghost small" id="wz-dns">Check DNS</button>
+      </div>
+
+      <div class="wizard-page" data-page="2" hidden>
+        <div class="row">
+          <label>HTTP port<input id="wz-http" type="number" min="1" max="65535" value="8080" /></label>
+          <label>HTTPS port<input id="wz-https" type="number" min="1" max="65535" value="8443" /></label>
+        </div>
+        <p class="muted small">80/443 need elevation. ACME HTTP-01 always uses port 80,
+          so add a forward if HTTP is not 80.</p>
+        <div class="wizard-check" id="wz-port-check"></div>
+      </div>
+
+      <div class="wizard-page" data-page="3" hidden>
+        <label>Certificate mode
+          <select id="wz-cert-mode">
+            <option value="self-signed">Self-signed CA (lab / controlled clients)</option>
+            <option value="acme">ACME (Let's Encrypt)</option>
+          </select>
+        </label>
+        <div id="wz-acme" hidden>
+          <div class="row">
+            <label>Challenge
+              <select id="wz-challenge">
+                <option value="http-01">HTTP-01 (apex only, needs port 80)</option>
+                <option value="dns-01">DNS-01 (supports wildcard)</option>
+              </select>
+            </label>
+            <label>Account email<input id="wz-email" placeholder="admin@example.com" /></label>
+          </div>
+          <label class="checkline"><input type="checkbox" id="wz-staging" checked /> Use the staging directory first</label>
+        </div>
+        <div class="wizard-check" id="wz-cert-check"></div>
+      </div>
+
+      <div class="wizard-page" data-page="4" hidden>
+        <p class="muted small">These bundled phishlets will load:</p>
+        <ul class="wizard-phishlets" id="wz-phishlets"></ul>
+        <div class="wizard-check" id="wz-final-check"></div>
+      </div>
+
+      <footer class="wizard-foot">
+        <button type="button" class="btn ghost" id="wz-back">Back</button>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" id="wz-skip">Skip wizard</button>
+        <button type="button" class="btn" id="wz-next">Next</button>
+      </footer>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
 </body>
 </html>
