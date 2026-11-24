@@ -1,0 +1,160 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { openDb, MemoryStore, SqliteStore } = require('../src/main/db');
+
+function tmpFile(name) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-db-'));
+  return path.join(dir, name);
+}
+
+test('sqlite store creates schema and persists a session', () => {
+  const file = tmpFile('t.sqlite');
+  const db = openDb(file);
+  db.ensureSession({ sessionId: 's1', phishlet: 'microsoft', host: 'login.aitm.test', at: 1000 });
+  db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'username', value: 'a@b.c', source: 'body_form' });
+  const got = db.getSession('s1');
+  assert.strictEqual(got.captures.length, 1);
+  assert.strictEqual(got.captures[0].value, 'a@b.c');
+  db.close();
+
+  const reopened = openDb(file);
+  const again = reopened.getSession('s1');
+  assert.ok(again, 'session survives reopen');
+  assert.strictEqual(again.captures.length, 1);
+  reopened.close();
+});
+
+test('captures are append-only: a second write never mutates the first', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  db.ensureSession({ sessionId: 's1', phishlet: 'google', host: 'h', at: 1000 });
+  db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'password', value: 'one' });
+  db.addCapture({ sessionId: 's1', at: 2000, kind: 'credential', name: 'password', value: 'two' });
+  const got = db.getSession('s1');
+  assert.deepStrictEqual(got.captures.map((c) => c.value), ['one', 'two']);
+  assert.strictEqual(got.creds_count, 2);
+  db.close();
+});
+
+test('snapshots keep the jar at capture time', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  db.ensureSession({ sessionId: 's1', phishlet: 'yahoo', host: 'h', at: 1000 });
+  db.addSnapshot({ sessionId: 's1', at: 1000, reason: 'credential', cookies: [{ name: 'A1', value: 'x' }] });
+  db.addSnapshot({ sessionId: 's1', at: 2000, reason: 'refresh', cookies: [{ name: 'A1', value: 'y' }] });
+  const latest = db.latestCookies('s1');
+  assert.strictEqual(latest.cookies[0].value, 'y');
+  assert.strictEqual(db.getSession('s1').snapshots.length, 2);
+  db.close();
+});
+
+test('session listing is newest-first and paged', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  for (let i = 0; i < 5; i++) {
+    db.ensureSession({ sessionId: `s${i}`, phishlet: 'microsoft', host: 'h', at: 1000 + i });
+  }
+  const page = db.listSessions({ limit: 2, offset: 0 });
+  assert.deepStrictEqual(page.map((s) => s.id), ['s4', 's3']);
+  const next = db.listSessions({ limit: 2, offset: 2 });
+  assert.deepStrictEqual(next.map((s) => s.id), ['s2', 's1']);
+  db.close();
+});
+
+test('markCaptured flips status and stamps last_seen', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  db.ensureSession({ sessionId: 's1', phishlet: 'microsoft', host: 'h', at: 1000 });
+  db.markCaptured('s1', 5000);
+  const s = db.getSession('s1');
+  assert.strictEqual(s.status, 'captured');
+  assert.strictEqual(s.last_seen, 5000);
+  db.close();
+});
+
+test('request log is capped and newest-first', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  for (let i = 0; i < 10; i++) {
+    db.logRequest({ at: 1000 + i, method: 'GET', host: 'h', url: `/${i}`, status: 200 });
+  }
+  const tail = db.requestLog(3);
+  assert.strictEqual(tail.length, 3);
+  assert.strictEqual(tail[0].url, '/9');
+  db.close();
+});
+
+test('deleting a session cascades to captures and snapshots', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  db.ensureSession({ sessionId: 's1', phishlet: 'microsoft', host: 'h', at: 1000 });
+  db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'username', value: 'a' });
+  db.addSnapshot({ sessionId: 's1', at: 1000, reason: 'credential', cookies: [] });
+  db.deleteSession('s1');
+  assert.strictEqual(db.getSession('s1'), null);
+  assert.strictEqual(db.count(), 0);
+  db.close();
+});
+
+test('meta key/value survives a reopen (WAL durability)', () => {
+  const file = tmpFile('t.sqlite');
+  const db = openDb(file);
+  db.setMeta('baseDomain', { value: 'aitm.example' });
+  db.close();
+  const reopened = openDb(file);
+  assert.deepStrictEqual(reopened.getMeta('baseDomain'), { value: 'aitm.example' });
+  assert.strictEqual(reopened.getMeta('missing', 'fallback'), 'fallback');
+  reopened.close();
+});
+
+test('memory store mirrors the sqlite surface', () => {
+  const db = new MemoryStore(tmpFile('m.db'));
+  db.ensureSession({ sessionId: 's1', phishlet: 'google', host: 'h', at: 1000 });
+  db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'username', value: 'a@b.c' });
+  db.addSnapshot({ sessionId: 's1', at: 1000, reason: 'credential', cookies: [{ name: 'SAPISID', value: 'v' }] });
+  db.markCaptured('s1', 1000);
+  const s = db.getSession('s1');
+  assert.strictEqual(s.status, 'captured');
+  assert.strictEqual(s.captures.length, 1);
+  assert.strictEqual(db.latestCookies('s1').cookies[0].name, 'SAPISID');
+  assert.strictEqual(db.count(), 1);
+});
+
+test('memory store journal replays after a restart', () => {
+  const file = tmpFile('journal.db');
+  const db = new MemoryStore(file);
+  db.ensureSession({ sessionId: 's1', phishlet: 'yahoo', host: 'h', at: 1000 });
+  db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'username', value: 'z' });
+  const replayed = new MemoryStore(file);
+  assert.ok(replayed.getSession('s1'));
+  assert.strictEqual(replayed.getSession('s1').captures[0].value, 'z');
+});
+
+test('openDb falls back to memory when the native binding is broken', () => {
+  const file = tmpFile('fallback.sqlite');
+  const original = require.cache[require.resolve('better-sqlite3')];
+  // Simulate an ABI failure without touching the real install.
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  Module._load = function patched(request, parent, isMain) {
+    if (request === 'better-sqlite3') throw new Error('simulated ABI mismatch');
+    return origLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const db = openDb(file);
+    assert.strictEqual(db.kind, 'memory');
+    assert.match(db.fallbackReason, /ABI/);
+    db.close();
+  } finally {
+    Module._load = origLoad;
+    if (original) require.cache[require.resolve('better-sqlite3')] = original;
+  }
+});
+
+test('SqliteStore uses WAL journal mode', () => {
+  const db = openDb(tmpFile('wal.sqlite'));
+  if (db.kind === 'sqlite') {
+    assert.strictEqual(db.db.pragma('journal_mode', { simple: true }), 'wal');
+  }
+  db.close();
+});
