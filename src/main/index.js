@@ -5,6 +5,7 @@ const fs = require('fs');
 const { app, BrowserWindow, ipcMain, dialog, clipboard, shell } = require('electron');
 
 const { Engine } = require('./engine');
+const { seedPhishlets } = require('./phishlets/seeder');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -23,15 +24,26 @@ function resolvePaths() {
 }
 
 // On an installed copy, seed the writable phishlet directory from the bundled
-// copies the first time so the editor has something to open.
-function seedPhishlets(targetDir) {
-  fs.mkdirSync(targetDir, { recursive: true });
-  const existing = fs.readdirSync(targetDir).filter((f) => /\.ya?ml$/i.test(f));
-  if (existing.length) return;
+// copies, and refresh any that the operator has not edited (see seeder.js). A
+// shipped host-map fix has to actually reach existing installs.
+function seedBundledPhishlets(targetDir) {
   const bundled = path.join(APP_ROOT, 'phishlets');
-  if (!fs.existsSync(bundled)) return;
-  for (const f of fs.readdirSync(bundled).filter((x) => /\.ya?ml$/i.test(x))) {
-    fs.copyFileSync(path.join(bundled, f), path.join(targetDir, f));
+  if (!fs.existsSync(bundled)) return null;
+  try {
+    const report = seedPhishlets(targetDir, bundled);
+    for (const name of report.refreshed) {
+      send('engine:log', { type: 'phishlets-refreshed', message: `updated bundled phishlet ${name}` });
+    }
+    for (const name of report.preserved) {
+      send('engine:log', {
+        type: 'phishlets-preserved',
+        message: `${name} has local edits; a newer bundled copy exists and was not applied`
+      });
+    }
+    return report;
+  } catch (err) {
+    send('engine:log', { type: 'warn', message: `phishlet seeding failed: ${err.message}` });
+    return null;
   }
 }
 
@@ -105,7 +117,7 @@ function registerIpc() {
   ipcMain.handle('engine:start', async () => {
     if (!engine) {
       const paths = resolvePaths();
-      if (app.isPackaged) seedPhishlets(paths.phishletDir);
+      if (app.isPackaged) seedBundledPhishlets(paths.phishletDir);
       engine = new Engine(paths);
       wireEngine();
     }
@@ -182,7 +194,7 @@ app.whenReady().then(async () => {
   // status event fills in ports once the listeners are live.
   if (!engine) {
     const paths = resolvePaths();
-    if (app.isPackaged) seedPhishlets(paths.phishletDir);
+    if (app.isPackaged) seedBundledPhishlets(paths.phishletDir);
     engine = new Engine(paths);
     wireEngine();
   }

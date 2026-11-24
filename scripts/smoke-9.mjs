@@ -237,10 +237,55 @@ if (![301, 302, 404, 200].includes(probe)) fail(`new HTTP listener did not answe
 
 await engine.stop();
 
+// --- 6. Bundled phishlets reach an existing install ------------------------
+// A shipped host-map fix must land in an already-installed app, but an
+// operator edit must survive. The packaged app seeds userData on boot, so this
+// is the code path that decides whether an upgrade helps or silently keeps
+// stale host maps.
+const { seedPhishlets } = require('../src/main/phishlets/seeder');
+const seedTarget = fs.mkdtempSync(path.join(ROOT, '.tmp', 'seedtarget-'));
+const seedBundle = path.join(ROOT, 'phishlets');
+
+// Simulate a legacy install: old copies, no manifest.
+fs.copyFileSync(path.join(seedBundle, 'microsoft.yaml'), path.join(seedTarget, 'microsoft.yaml'));
+fs.writeFileSync(path.join(seedTarget, 'microsoft.yaml'), 'name: microsoft\ntarget_domain: microsoft.com\n# stale legacy copy\n');
+fs.copyFileSync(path.join(seedBundle, 'google.yaml'), path.join(seedTarget, 'google.yaml'));
+
+const seeded = seedPhishlets(seedTarget, seedBundle);
+if (!seeded.legacy) fail('a manifest-less install was not treated as legacy');
+if (!seeded.refreshed.includes('microsoft.yaml')) fail('a stale bundled phishlet was not refreshed');
+if (fs.readFileSync(path.join(seedTarget, 'microsoft.yaml'), 'utf8').includes('stale legacy copy')) {
+  fail('stale phishlet survived the refresh');
+}
+
+// Now an operator edit must be preserved across an upgraded bundle.
+fs.writeFileSync(path.join(seedTarget, 'google.yaml'), 'name: google\n# operator edit\n');
+const upgraded = path.join(ROOT, '.tmp', 'seedbundle-');
+fs.mkdirSync(upgraded, { recursive: true });
+for (const f of fs.readdirSync(seedBundle)) fs.copyFileSync(path.join(seedBundle, f), path.join(upgraded, f));
+fs.writeFileSync(path.join(upgraded, 'google.yaml'), 'name: google\n# newer bundled version\n');
+// Also ship a changed microsoft so the unedited-refresh path is exercised.
+fs.writeFileSync(path.join(upgraded, 'microsoft.yaml'), 'name: microsoft\ntarget_domain: microsoft.com\n# newer bundled host map\n');
+const second = seedPhishlets(seedTarget, upgraded);
+if (!second.preserved.includes('google.yaml')) fail('an operator edit was clobbered by an upgrade');
+if (!fs.readFileSync(path.join(seedTarget, 'google.yaml'), 'utf8').includes('operator edit')) {
+  fail('operator edit did not survive');
+}
+if (!second.refreshed.includes('microsoft.yaml')) {
+  fail('an unedited phishlet was not refreshed on the upgrade');
+}
+if (!fs.readFileSync(path.join(seedTarget, 'microsoft.yaml'), 'utf8').includes('newer bundled host map')) {
+  fail('the refreshed phishlet does not have the new content');
+}
+
+fs.rmSync(seedTarget, { recursive: true, force: true });
+fs.rmSync(upgraded, { recursive: true, force: true });
+
 process.stdout.write(
   `SMOKE-9-PASS installer=${(installerStat.size / 1048576).toFixed(1)}MB ` +
   `asar=${(fs.statSync(asar).size / 1024).toFixed(0)}KB files=${entries.length} ` +
   `native=unpacked db=sqlite phishlets=${report.phishlets.length} certs=${report.certs} ` +
-  `wizard=validated+persisted+restarted ports=${completed.status.httpPort}/${completed.status.httpsPort}\n`
+  `wizard=validated+persisted+restarted ports=${completed.status.httpPort}/${completed.status.httpsPort} ` +
+  `seeder=refreshed,preserved\n`
 );
 process.exit(0);
