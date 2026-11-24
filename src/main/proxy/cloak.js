@@ -132,8 +132,34 @@ function decoyPage(options = {}) {
 class LureStore {
   constructor(options = {}) {
     this.tokens = new Map();
+    // The signing secret is supplied by the caller and PERSISTED, so cookies
+    // and tokens survive an app restart. A random-per-boot secret silently
+    // invalidated every previously issued token and challenge cookie.
     this.secret = options.secret || crypto.randomBytes(32).toString('hex');
     this.clock = options.clock || (() => Date.now());
+  }
+
+  // Persistence: plain data, no secrets beyond the token itself.
+  toJSON() {
+    return [...this.tokens.values()].map((l) => ({ ...l }));
+  }
+
+  load(list) {
+    for (const l of list || []) {
+      if (!l || !l.token) continue;
+      this.tokens.set(l.token, {
+        token: l.token,
+        label: l.label || '',
+        target: l.target || '/',
+        maxUses: l.maxUses || 0,
+        uses: l.uses || 0,
+        createdAt: l.createdAt || this.clock(),
+        ttlMs: l.ttlMs || 0,
+        lastUsed: l.lastUsed || null,
+        phishlet: l.phishlet || ''
+      });
+    }
+    return this;
   }
 
   create({ label = '', target = '', maxUses = 0, ttlMs = 0, phishlet = '' } = {}) {

@@ -318,6 +318,60 @@ test('the lured set is bounded', () => {
   assert.ok(cloak.lured.size <= 4, `size ${cloak.lured.size}`);
 });
 
+test('restarting the app keeps lure tokens and the signing secret valid', async () => {
+  // A random-per-boot secret silently invalidated every previously issued lure
+  // and challenge cookie: the operator's link stopped working and a browser that
+  // had already been challenged got a blank page.
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { Engine } = require('../src/main/engine');
+  const { portPair, ROOT } = require('./wizard-domain.test.js.helper');
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-restart-'));
+  fs.mkdirSync(path.join(root, 'data'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'certs'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'phishlets'), { recursive: true });
+  const bundled = path.join(ROOT, 'phishlets');
+  for (const f of fs.readdirSync(bundled).filter((x) => /\.ya?ml$/i.test(x))) {
+    fs.copyFileSync(path.join(bundled, f), path.join(root, 'phishlets', f));
+  }
+
+  const mk = (offset) => {
+    const { httpPort, httpsPort } = portPair(offset);
+    fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+      completed: true, baseDomain: 'bobelocks.com', httpPort, httpsPort
+    }));
+    return new Engine({
+      root, dataDir: path.join(root, 'data'), certDir: path.join(root, 'certs'),
+      phishletDir: path.join(root, 'phishlets'), openExternal: async () => {}
+    });
+  };
+
+  const first = mk(5);
+  await first.start();
+  const lure = first.createLure({ phishlet: 'microsoft', path: '/', label: 'survives' });
+  const secret = first.lures.secret;
+  const chalBefore = first.cloak.config({}) && first.cloak.lures.check(lure.token).ok;
+  assert.strictEqual(chalBefore, true);
+  await first.stop();
+
+  const second = mk(6);
+  await second.start();
+  try {
+    assert.strictEqual(second.lures.secret, secret, 'signing secret must persist across restarts');
+    const token = new URL(lure.url).searchParams.get('l');
+    const still = second.lures.check(token);
+    assert.strictEqual(still.ok, true, 'the phone bookmark must still work after a restart');
+    assert.strictEqual(still.lure.label, 'survives');
+    const listed = second.listLures();
+    assert.strictEqual(listed.length, 1);
+    assert.match(listed[0].url, /^https:\/\/login\.bobelocks\.com:\d+\/\?l=/);
+  } finally {
+    await second.stop();
+  }
+});
+
 test('lure tokens are short enough to survive a table-cell copy', () => {
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const t = lures.create({});

@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { shell } = require('electron');
 
@@ -68,12 +69,20 @@ class Engine extends EventEmitter {
     this.db.assertSchema();
     this.db.setMeta('startedAt', Date.now());
 
-    this.lures = new LureStore({});
+    // Persist the cloak/lure signing secret and the lure list. Without this a
+    // restart invalidated every issued token and challenge cookie, so a browser
+    // that had already been challenged fell over with a blank page and the
+    // operator's lure silently stopped working.
+    const secret = this.db.getMeta('cloakSecret') || crypto.randomBytes(32).toString('hex');
+    this.db.setMeta('cloakSecret', secret);
+
+    this.lures = new LureStore({ secret });
+    this.lures.load(this.db.getMeta('lures', []));
     this.cloak = new Cloak({
+      secret,
       lures: this.lures,
       log: (type, detail) => this.emit('log', { type, ...detail })
-    });
-    this.botguard = new BotGuard({
+    });    this.botguard = new BotGuard({
       log: (type, detail) => this.emit('log', { type, ...detail })
     });
 
@@ -243,6 +252,7 @@ class Engine extends EventEmitter {
     // implicit and stays clean.
     const base = `https://${phishHost}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}`;
     const pathAndToken = `${lurePath}${lurePath.includes('?') ? '&' : '?'}l=${token}`;
+    this.persistLures();
     return {
       token,
       label,
@@ -261,7 +271,8 @@ class Engine extends EventEmitter {
     // in a copied lure.
     const first = this.loader.names()[0];
     return this.lures.list().map((l) => {
-      const phishlet = l.phishlet || first;      let url = '';
+      const phishlet = l.phishlet || first;
+      let url = '';
       if (phishlet) {
         const phishHost = this.primaryHost(phishlet);
         const port = this.httpsPort === 443 ? '' : `:${this.httpsPort}`;
@@ -273,7 +284,17 @@ class Engine extends EventEmitter {
   }
 
   revokeLure(token) {
-    return this.lures.revoke(token);
+    const removed = this.lures.revoke(token);
+    this.persistLures();
+    return removed;
+  }
+
+  persistLures() {
+    try {
+      this.db.setMeta('lures', this.lures.toJSON());
+    } catch (err) {
+      this.emit('log', { type: 'warn', message: `could not persist lures: ${err.message}` });
+    }
   }
 
   primaryHost(name) {

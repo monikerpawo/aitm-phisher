@@ -100,16 +100,22 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # --- CA trust ------------------------------------------------------------
-Write-Output "`n--- CA trust (CurrentUser Root) ---"
+Write-Output "`n--- CA trust ---"
 $CaPath = Join-Path $env:APPDATA 'AitM Phisher\certs\ca.pem'
 if (Test-Path $CaPath) {
+  # Windows store: this is what Chrome and Edge read.
   $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CaPath)
   $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'CurrentUser')
   $store.Open('ReadWrite')
   $already = $store.Certificates | Where-Object { $_.Thumbprint -eq $cert.Thumbprint }
-  if (-not $already) { $store.Add($cert); Write-Output "trusted $($cert.Subject)" }
-  else { Write-Output "already trusted" }
+  if (-not $already) { $store.Add($cert); Write-Output "trusted in Windows store" }
+  else { Write-Output "already trusted in Windows store" }
   $store.Close()
+
+  # Firefox ignores the Windows store, so it needs its own policy or the page
+  # loads with a blank body while every asset is blocked as untrusted.
+  $ff = Join-Path $PSScriptRoot 'firefox-trust.ps1'
+  if (Test-Path $ff) { & $ff | Out-Null; Write-Output "Firefox trust policy written (restart Firefox to apply)" }
 } else {
   Write-Warning "no CA at $CaPath - start the app once, then re-run this script"
 }
