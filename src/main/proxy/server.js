@@ -52,6 +52,25 @@ function parseCookies(h) {
   return String(h || '').split(';').map((s) => s.trim()).filter(Boolean);
 }
 
+// Is this a top-level document load (or a frame), i.e. something a human
+// "navigates" to? Subresources (script/style/image/font/xhr) are not: they are
+// consequences of a page that already passed the gates.
+//
+// Gating only navigations removes a whole class of fragility. Before this, an
+// asset on a sibling host had to carry the challenge cookie to pass, and any
+// hiccup there 302'd the asset to itself in a loop - the page's JS never
+// loaded, so the tab painted a blank body under Microsoft's own title.
+function isNavigationRequest(req) {
+  const dest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+  const mode = String(req.headers['sec-fetch-mode'] || '').toLowerCase();
+  if (dest) return dest === 'document' || dest === 'iframe' || dest === 'frame';
+  if (mode) return mode === 'navigate';
+  // No Fetch Metadata at all (curl, older clients): default to gated. curl is
+  // the client we most want the UA gate to catch, and its default
+  // `Accept: */*` is too ambiguous to tell a document from an asset.
+  return true;
+}
+
 // Pick the right decoder for an upstream Content-Encoding, or null when the
 // body is already identity. `br` needs Node's brotli; all three are built in.
 function decoderFor(encoding) {
@@ -367,6 +386,19 @@ class ProxyServer {
     // signal that the interstitial is real.
     if (this.botguard.isChallengePath(url)) {
       this.botguard.challengeFrame(sessionId, { path: url, host });
+    }
+
+    // Subresources skip the gates entirely: the page they belong to already
+    // passed them. Only navigations are gated.
+    if (!isNavigationRequest(req)) {
+      record.cloak = { decision: 'skip', reason: 'subresource' };
+      if (this.botguard.shouldHold(sessionId) && isAuthRequest(phishlet, { url })) {
+        // Auth XHR still waits for BotGuard if a challenge is outstanding.
+        this.botguard.wait(sessionId).then(() =>
+          this.continueSecure(req, res, record, phishlet, host, url, sessionId, jar));
+        return undefined;
+      }
+      return this.continueSecure(req, res, record, phishlet, host, url, sessionId, jar);
     }
 
     const verdict = this.cloak.evaluate({
@@ -1115,5 +1147,6 @@ module.exports = {
   resolveUpstream,
   stripPort,
   parseCookies,
+  isNavigationRequest,
   DEFAULT_USER_AGENT
 };

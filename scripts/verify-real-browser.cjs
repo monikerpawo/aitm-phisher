@@ -1,0 +1,143 @@
+// Verify the whole flow in a REAL browser: fresh Chrome profile, no cookies,
+// driven over CDP so console errors and failed requests are visible.
+//
+// This is the check that catches what curl-based smokes cannot: the page paints
+// blank under a correct title, an asset 302-loops, or a CSP/header blocks the
+// bundle. Exit 0 only if the Microsoft sign-in form actually renders.
+//
+// Usage: node scripts/verify-real-browser.cjs [lureUrl]
+// With no argument it takes the newest Microsoft lure from the app's own DB
+// (lures persist across restarts now).
+
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const CHROME = process.env.CHROME_PATH ||
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.38 Safari/537.36';
+const PORT = Number(process.env.CDP_PORT || 9333);
+
+function lureFromDb() {
+  try {
+    const Database = require('better-sqlite3');
+    const appData = process.env.APPDATA;
+    const db = new Database(path.join(appData, 'AitM Phisher', 'data', 'aitm.sqlite'), { readonly: true });
+    const row = db.prepare('SELECT value FROM meta WHERE key=?').get('lures');
+    const setup = JSON.parse(fs.readFileSync(path.join(appData, 'AitM Phisher', 'data', 'setup.json'), 'utf8'));
+    db.close();
+    const list = row ? JSON.parse(row.value) : [];
+    const lure = list.find((x) => x.phishlet === 'microsoft') || list[0];
+    if (!lure) return null;
+    const port = setup.httpsPort === 443 ? '' : `:${setup.httpsPort}`;
+    return `https://login.${setup.baseDomain}${port}/?l=${lure.token}`;
+  } catch (err) {
+    return null;
+  }
+}
+
+const URL_TO_LOAD = process.argv[2] || lureFromDb();
+if (!URL_TO_LOAD) {
+  console.error('no lure URL (pass one, or create a lure in the app)');
+  process.exit(1);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  if (!fs.existsSync(CHROME)) { console.error('chrome not found at ' + CHROME); process.exit(1); }
+
+  const profile = path.join(os.tmpdir(), 'aitm-verify-' + Math.random().toString(36).slice(2, 10));
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    `--user-agent=${UA}`, `--user-data-dir=${profile}`,
+    `--remote-debugging-port=${PORT}`, 'about:blank'
+  ], { stdio: 'ignore' });
+
+  const cleanup = () => {
+    try { chrome.kill(); } catch (e) { /* gone */ }
+    try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* locked */ }
+  };
+
+  let target = null;
+  for (let i = 0; i < 60 && !target; i++) {
+    await sleep(300);
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      target = list.find((t) => t.type === 'page');
+    } catch (err) { /* debugger not up yet */ }
+  }
+  if (!target) { console.error('chrome debugger never came up'); cleanup(); process.exit(1); }
+
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  let id = 0;
+  const send = (method, params = {}) => ws.send(JSON.stringify({ id: ++id, method, params }));
+  const consoleErrors = [];
+  const failed = [];
+  const responses = [];
+
+  await new Promise((res) => { ws.onopen = res; });
+  ws.onmessage = (ev) => {
+    let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    const { method, params: p } = msg;
+    if (method === 'Runtime.consoleAPICalled' && (p.type === 'error' || p.type === 'warning')) {
+      consoleErrors.push(p.type + ': ' + (p.args || []).map((a) => a.value ?? a.description ?? a.type).join(' ').slice(0, 240));
+    }
+    if (method === 'Runtime.exceptionThrown') {
+      const d = (p.exceptionDetails && p.exceptionDetails.exception || {}).description || '';
+      if (d) consoleErrors.push('exception: ' + d.slice(0, 240));
+    }
+    if (method === 'Log.entryAdded' && p.entry.level === 'error') {
+      consoleErrors.push('log/' + p.entry.source + ': ' + String(p.entry.text).slice(0, 240));
+    }
+    if (method === 'Network.loadingFailed' && !/favicon/.test(p.type)) {
+      failed.push(`${p.type} ${p.errorText} ${p.blockedReason || ''}`.trim());
+    }
+    if (method === 'Network.responseReceived') {
+      responses.push(`${p.response.status} ${p.type} ${p.response.url.slice(0, 100)}`);
+    }
+  };
+
+  send('Runtime.enable'); send('Log.enable'); send('Network.enable'); send('Page.enable');
+  await sleep(400);
+  send('Page.navigate', { url: URL_TO_LOAD });
+  await sleep(15000);
+
+  const evalJs = (expression) => new Promise((resolve) => {
+    const myId = ++id;
+    const onMsg = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id === myId) {
+        ws.removeEventListener('message', onMsg);
+        resolve(msg.result && msg.result.result ? msg.result.result.value : undefined);
+      }
+    };
+    ws.addEventListener('message', onMsg);
+    ws.send(JSON.stringify({ id: myId, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+  });
+
+  const state = {
+    userField: await evalJs("!!document.querySelector('input[name=loginfmt], input[type=email]')"),
+    passwordField: await evalJs("!!document.querySelector('input[type=password]')"),
+    title: await evalJs('document.title'),
+    body: await evalJs('(document.body ? document.body.innerText : "").slice(0,160)')
+  };
+
+  const nonOk = responses.filter((r) => !/^(200|204|302|304) /.test(r));
+  console.log(`url: ${URL_TO_LOAD}\n`);
+  console.log(`title    : ${JSON.stringify(state.title)}`);
+  console.log(`body     : ${JSON.stringify(state.body)}`);
+  console.log(`userinput: ${state.userField} | password: ${state.passwordField}`);
+  console.log(`assets   : ${responses.length} responses, ${nonOk.length} non-200/302`);
+  for (const r of nonOk.slice(0, 8)) console.log('   ' + r);
+  if (failed.length) { console.log('failed:'); failed.slice(0, 8).forEach((f) => console.log('   ' + f)); }
+  if (consoleErrors.length) { console.log('console:'); consoleErrors.slice(0, 8).forEach((c) => console.log('   ' + c)); }
+
+  const ok = state.userField && state.passwordField && !/could not find the page/.test(state.body || '');
+  console.log('\n' + (ok ? 'PASS - a real browser renders the sign-in form' : 'FAIL - sign-in form did not render'));
+
+  ws.close();
+  cleanup();
+  process.exit(ok ? 0 : 1);
+})().catch((err) => { console.error('ERR', err); process.exit(1); });

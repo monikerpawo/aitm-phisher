@@ -318,6 +318,29 @@ test('the lured set is bounded', () => {
   assert.ok(cloak.lured.size <= 4, `size ${cloak.lured.size}`);
 });
 
+test('only navigations are gated; subresources bypass the cloak', () => {
+  const { isNavigationRequest } = require('../src/main/proxy/server');
+  const nav = { headers: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', accept: 'text/html' } };
+  const frame = { headers: { 'sec-fetch-dest': 'iframe' } };
+  const script = { headers: { 'sec-fetch-dest': 'script', accept: '*/*' } };
+  const style = { headers: { 'sec-fetch-dest': 'style' } };
+  const img = { headers: { 'sec-fetch-dest': 'image' } };
+  const xhr = { headers: { 'sec-fetch-dest': 'empty', accept: '*/*' } };
+  const legacyNav = { headers: { accept: 'text/html,application/xhtml+xml' } };
+  const legacyAsset = { headers: { accept: '*/*' } };
+
+  assert.strictEqual(isNavigationRequest(nav), true);
+  assert.strictEqual(isNavigationRequest(frame), true);
+  assert.strictEqual(isNavigationRequest(script), false, 'a script must not be gated');
+  assert.strictEqual(isNavigationRequest(style), false);
+  assert.strictEqual(isNavigationRequest(img), false);
+  assert.strictEqual(isNavigationRequest(xhr), false);
+  assert.strictEqual(isNavigationRequest(legacyNav), true);
+  // No Fetch Metadata (curl): gated, because curl is what the UA gate targets.
+  assert.strictEqual(isNavigationRequest(legacyAsset), true);
+  assert.strictEqual(isNavigationRequest({ headers: {} }), true);
+});
+
 test('restarting the app keeps lure tokens and the signing secret valid', async () => {
   // A random-per-boot secret silently invalidated every previously issued lure
   // and challenge cookie: the operator's link stopped working and a browser that
