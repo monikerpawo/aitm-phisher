@@ -98,6 +98,10 @@ if ($add.Count -eq 0) {
 
 Safe to re-run — it adds nothing the second time (verified: 22, then 0).
 
+> **Gotcha:** after re-pointing the domain in the wizard, re-run this script.
+> The app renames its hosts instantly, but your `hosts` file still points the
+> *old* names — so pages load half-broken with no obvious cause.
+
 Verify — both must print `127.0.0.1`:
 
 ```powershell
@@ -191,6 +195,28 @@ the session was not qualified — re-enter through the lure URL.
 
 ---
 
+## Two gotchas that bite even when everything is configured
+
+**1. Lures die when the app restarts.** They live in memory, so after a
+restart (or an upgrade) the URL you copied earlier returns a decoy. Create a
+fresh one from the Lures tab.
+
+**2. The URL column truncates.** Copying a truncated link gives you `?l=…`
+(literally an ellipsis), which the referrer gate rightly rejects. Use the
+clipboard copy that "Create lure" performs, or hover the row to select the full
+text.
+
+**Quick sanity checks, no browser:**
+
+```powershell
+node scripts\check-real-microsoft.cjs   # spins its own instance + fresh lure
+node scripts\check-live-page.cjs "https://login.bobelocks.com:8443/?l=<token>"
+```
+
+The first proves the chain works; the second audits the *live* app's page and
+reports any referenced host that would not resolve — which is exactly the
+failure mode behind a page stuck on "Redirecting".
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
@@ -200,7 +226,8 @@ the session was not qualified — re-enter through the lure URL.
 | Plain 404 that is *not* a Microsoft page | No `?l=` token | Step 4, append `:8443` |
 | `curl` gets 404 but the browser works | `curl/8.x` is on the UA deny list | Use a browser UA |
 | Works once, then every host 404s | The session hit the challenge 3× (curl without a cookie jar) | Use a real browser, or pass `-c/-b` |
-| Page loads but images/CSS are missing | A subresource host is not in `hosts` | Re-run Step 2 (it adds all 22) |
+| Page loads but images/CSS are missing | A subresource host is not in `hosts`, or drift mapped a host with a doubled prefix (fixed; see `test/drift.test.js`) | Re-run Step 2; hard-refresh with Ctrl+F5 |
+| Stuck on "Redirecting" forever | An asset host in the page does not resolve | `node scripts\check-live-page.cjs "<lure url>"` names the offender |
 | Login loops back to sign-in | CA untrusted, so `__Host-` cookies are dropped | Step 1, hard-refresh |
 | Stuck on "Checking your browser…" | JS disabled, or the `/.aitm/fp` POST blocked | Check the console; ensure no extension is stripping it |
 

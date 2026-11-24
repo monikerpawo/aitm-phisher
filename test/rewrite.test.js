@@ -174,18 +174,20 @@ test('rewriteUrl: subdomain of mapped host follows parent', () => {
   assert.strictEqual(out, 'https://sub.live.aitm.test/x');
 });
 
-test('host map absorbs unknown subdomains of a mapped apex (IdP drift)', () => {
+test('host map absorbs unknown subdomains of a mapped apex (IdP drift) onto the base', () => {
+  // Drift lands on <sub>.<base>, not <sub>.<phish_sub>.<base> - the latter is a
+  // name nothing serves (see test/drift.test.js for the regression this pins).
   const out = rewriteUrl('https://newcdn.gstatic.com/a.js', buildHostMap([
     { orig: 'ssl.gstatic.com', phish: 'ssl.aitm.test' }
   ], 'aitm.test'));
-  assert.strictEqual(out, 'https://newcdn.ssl.aitm.test/a.js');
+  assert.strictEqual(out, 'https://newcdn.aitm.test/a.js');
 });
 
 test('text replacer maps whole hostnames, never substrings', () => {
   const replace = buildTextReplacer(map);
   // A leading label is part of the hostname, so this is *parent-domain drift*:
-  // it becomes a subdomain of the mapped host, not a mangled suffix.
-  assert.strictEqual(replace('xlogin.microsoftonline.com'), 'xlogin.login.aitm.test');
+  // it maps onto <label>.<base>, never gluing two phish_subs together.
+  assert.strictEqual(replace('xlogin.microsoftonline.com'), 'xlogin.aitm.test');
   // A hostname outside every mapped apex is untouched.
   assert.strictEqual(replace('login.microsoftonline.com.evil.example'), 'login.microsoftonline.com.evil.example');
   assert.strictEqual(replace('notlogin.example.org'), 'notlogin.example.org');

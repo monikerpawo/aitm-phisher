@@ -104,9 +104,14 @@ function buildHostMap(hosts, baseDomain) {
     }
   }
 
-  return { entries, exact, byDomain };
+  return { entries, exact, byDomain, baseDomain };
 }
 
+// The drift rule turns a host the IdP added *after* the phishlet was written
+// (`aadcdn.msauth.net` when we mapped `aadcdn.msftauth.net`) into a name on our
+// base domain. The sub of the NEW host carries over, and the target is the BASE
+// domain - never the target's phish_sub, which would glue two prefixes together
+// (`aadcdn.logincdn.<base>`, a name nothing serves and nothing can certify).
 function mapHost(host, map) {
   const h = normaliseHost(host);
   if (!h) return null;
@@ -114,13 +119,18 @@ function mapHost(host, map) {
   for (const e of map.entries) {
     if (h.endsWith(`.${e.orig}`)) return `${h.slice(0, h.length - e.orig.length - 1)}.${e.phish}`;
   }
-  // Parent-domain fallback absorbs IdP drift (a new `foo.gstatic.com` still
-  // routes to the phish base instead of leaking straight to Google).
+  // Parent-domain fallback absorbs IdP drift (a new `foo.msauth.net` still
+  // routes to the phish base instead of leaking straight to Microsoft).
   const parts = h.split('.');
   if (parts.length >= 2) {
     const parent = parts.slice(-2).join('.');
     if (map.byDomain.has(parent)) {
       const sub = parts.slice(0, -2).join('.');
+      if (map.baseDomain) {
+        return sub ? `${sub}.${map.baseDomain}` : map.baseDomain;
+      }
+      // Without a base domain (bare buildHostMap(hosts) in tests), keep the
+      // historical behaviour.
       const target = map.byDomain.get(parent);
       return sub ? `${sub}.${target}` : target;
     }

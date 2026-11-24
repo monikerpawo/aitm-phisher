@@ -66,6 +66,7 @@ function decoderFor(encoding) {
 // Where a given request is going. Optionally overridden by the phishlet.
 function resolveUpstream(phishlet, phishHost, pathWithQuery) {
   const base = phishlet.baseDomain;
+
   for (const h of phishlet.hosts) {
     const phish = h.phish_sub ? `${h.phish_sub}.${base}` : base;
     if (phishHost === phish || phishHost.endsWith(`.${phish}`)) {
@@ -73,13 +74,32 @@ function resolveUpstream(phishlet, phishHost, pathWithQuery) {
       return { origHost, scheme: 'https', landing: h.landing, entry: h };
     }
   }
-    // Fallback: apex -> first host, so a bare base-domain hit still lands on
-    // the primary login page instead of a 502.
-    if (first && phishHost === base) {
-      const origHost = first.orig_sub ? `${first.orig_sub}.${first.domain}` : first.domain;
-      return { origHost, scheme: 'https', landing: first.landing, entry: first };
+
+  // Nothing matched exactly. Anything still under our base domain is IdP drift
+  // (mapHost has just minted `label.<base>`); route it by label so assets land
+  // on the right brand CDN, else on the first host. Returning null here would
+  // 404 the request and blank the page the browser is trying to hydrate.
+  if (phishHost === base || phishHost.endsWith(`.${base}`)) {
+    const label = phishHost === base
+      ? null
+      : phishHost.slice(0, -(base.length + 1)).split('.')[0];
+
+    if (label) {
+      const byLabel = phishlet.hosts.find((h) => h.phish_sub === label);
+      if (byLabel) {
+        const origHost = byLabel.orig_sub ? `${byLabel.orig_sub}.${byLabel.domain}` : byLabel.domain;
+        return { origHost, scheme: 'https', landing: byLabel.landing, entry: byLabel, drifted: true };
+      }
     }
-    return null;
+
+    const first = phishlet.hosts[0];
+    if (first) {
+      const origHost = first.orig_sub ? `${first.orig_sub}.${first.domain}` : first.domain;
+      return { origHost, scheme: 'https', landing: first.landing, entry: first, drifted: true };
+    }
+  }
+
+  return null;
 }
 
 class ProxyServer {
