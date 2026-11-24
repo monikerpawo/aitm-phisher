@@ -83,6 +83,8 @@ phishlets/{microsoft,google,yahoo}.yaml
 docs/HOSTING.md              the operator runbook
 docs/DEVICECODE.md           device-code runbook
 docs/QUICKSTART-MICROSOFT.md how to run it against M365, step by step
+scripts/lab-setup.ps1           one-command lab setup (hosts + CA)
+scripts/check-real-microsoft.cjs diagnose the real-MS chain without a browser
 ```
 
 ## Operating it

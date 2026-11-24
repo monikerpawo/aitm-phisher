@@ -19,6 +19,20 @@ you need and that field is inert anyway.
 
 ---
 
+## Setup in one command
+
+Steps 1 and 2 (and the CA check) are bundled into an idempotent script. Run it
+from an **elevated** PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\lab-setup.ps1
+```
+
+It backs up `hosts`, adds all 22 entries, flushes DNS, verifies every name
+resolves to `127.0.0.1`, probes the proxy, and trusts the CA.
+
+---
+
 ## Step 1 — trust the local CA
 
 The certificate already exists. Load it straight into your user's Root store
@@ -194,7 +208,12 @@ Test the whole stack without a browser at any point:
 ```powershell
 node scripts\smoke-3.mjs    # routes a live Microsoft page through a proxy
 node scripts\smoke-6.mjs    # asserts curl is decoyed, a browser passes
+node scripts\check-real-microsoft.cjs   # full real-MS chain, no browser needed
 ```
+
+That last one is the fastest way to answer "is it Microsoft or is it me?": it
+walks the lure → challenge → fingerprint → real Microsoft chain and prints each
+hop plus whether the page carries genuine Microsoft content (`loginfmt`, ESTS).
 
 ---
 
