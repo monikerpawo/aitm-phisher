@@ -1,0 +1,42 @@
+{
+  "name": "aitm-phisher",
+  "productName": "AitM Phisher",
+  "version": "1.0.0",
+  "description": "Adversary-in-the-middle phishing engine for M365, Google Workspace and Yahoo Mail",
+  "main": "src/main/index.js",
+  "author": "AitM Phisher",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win",
+    "build:dir": "electron-builder --win --dir",
+    "test": "node --test test/",
+    "smoke:1": "node scripts/smoke-1.mjs",
+    "smoke:2": "node scripts/smoke-2.mjs",
+    "smoke:3": "node scripts/smoke-3.mjs",
+    "smoke:4": "node scripts/smoke-4.mjs",
+    "smoke:5": "node scripts/smoke-5.mjs",
+    "smoke:6": "node scripts/smoke-6.mjs",
+    "smoke:7": "node scripts/smoke-7.mjs",
+    "smoke:8": "node scripts/smoke-8.mjs",
+    "smoke:9": "node scripts/smoke-9.mjs"
+  },
+  "dependencies": {
+    "acme-client": "5.4.0",
+    "better-sqlite3": "13.2.0",
+    "js-yaml": "4.1.0",
+    "node-forge": "1.3.1",
+    "parse5": "6.0.1",
+    "parse5-sax-parser": "6.0.1",
+    "parse5-sax-parser": "^6.0.1"
+  },
+  "devDependencies": {
+    "electron": "40.10.6",
+    "electron-builder": "26.18.0"
+  },
+  "allowScripts": {
+    "electron@40.10.6": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

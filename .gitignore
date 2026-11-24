@@ -1,0 +1,9 @@
+node_modules/
+dist/
+certs/*
+!certs/.gitkeep
+data/
+*.log
+logs/
+.tmp/
+native/

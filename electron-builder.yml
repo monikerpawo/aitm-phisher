@@ -1,0 +1,25 @@
+appId: com.aitmphisher.app
+productName: AitM Phisher
+copyright: AitM Phisher
+directories:
+  output: dist
+  buildResources: build
+files:
+  - src/**/*
+  - phishlets/**/*
+  - package.json
+  - "!**/*.map"
+asar: true
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: AitM Phisher

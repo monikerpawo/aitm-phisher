@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;" />
+  <title>AitM Phisher</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>AitM Phisher</h1>
+    </div>
+    <div class="env" id="env">booting</div>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Engine</h2>
+      <p class="muted">Single distributable proxy engine. Phases land progressively.</p>
+      <dl id="facts">
+        <dt>Version</dt><dd id="f-version">-</dd>
+        <dt>Electron</dt><dd id="f-electron">-</dd>
+        <dt>Platform</dt><dd id="f-platform">-</dd>
+      </dl>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
