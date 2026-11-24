@@ -1,0 +1,245 @@
+'use strict';
+
+// Phase 7 smoke driver. Runs inside Electron's main process.
+//
+// Boots the real renderer against a real Engine (seeded with one captured
+// session), then asserts the UI painted it and every export action works.
+
+const { app, BrowserWindow, ipcMain, clipboard, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const http = require('http');
+
+const ROOT = path.resolve(process.env.SMOKE7_ROOT);
+const RESULT = path.join(ROOT, '.tmp', 'smoke7-result.json');
+const ERRORS = [];
+
+const log = (...a) => { try { process.stdout.write('[smoke7] ' + a.join(' ') + '\n'); } catch (e) {} };
+process.on('uncaughtException', (e) => { ERRORS.push(String((e && e.stack) || e)); log('UNCAUGHT', e && e.stack); });
+process.on('unhandledRejection', (e) => { ERRORS.push('unhandled: ' + String((e && e.stack) || e)); log('UNHANDLED', e && e.stack); });
+
+function done(result) {
+  try {
+    fs.writeFileSync(RESULT, JSON.stringify({ ...result, errorLog: ERRORS }, null, 2));
+  } catch (err) {
+    fs.writeFileSync('smoke7-result.json', JSON.stringify({ ...result, errorLog: ERRORS }, null, 2));
+  }
+  log('done', result.ok, result.stage);
+  app.exit(result.ok ? 0 : 1);
+}
+
+setTimeout(() => done({ ok: false, stage: 'global-timeout', errorLog: ERRORS }), 110000);
+
+app.setPath('userData', path.join(ROOT, '.tmp', 'smoke7-userdata'));
+
+app.whenReady().then(async () => {
+  log('ready');
+  const { Engine } = require(path.join(ROOT, 'src/main/engine.js'));
+
+  const engine = new Engine({
+    root: ROOT,
+    dataDir: path.join(ROOT, '.tmp', 'smoke7-data'),
+    certDir: path.join(ROOT, '.tmp', 'smoke7-certs'),
+    phishletDir: path.join(ROOT, 'phishlets'),
+    baseDomain: 'aitm.test',
+    httpsPort: 19143,
+    httpPort: 19180,
+    openExternal: async () => {}
+  });
+  await engine.start();
+  log('engine started');
+
+  // Seed one captured session exactly as the proxy would.
+  const at = Date.now();
+  const sid = 'smoke7session0001';
+  engine.db.ensureSession({
+    sessionId: sid, phishlet: 'google', host: 'accounts.aitm.test',
+    at, ip: '203.0.113.9',
+    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+    referer: 'https://intranet.example/mail'
+  });
+  engine.db.addCapture({ sessionId: sid, at, kind: 'credential', name: 'username', value: 'alice@example.com', source: 'body_form', phishlet: 'google' });
+  engine.db.addCapture({ sessionId: sid, at, kind: 'credential', name: 'password', value: 'Hunter2!', source: 'body_form', phishlet: 'google' });
+  engine.db.addCapture({ sessionId: sid, at, kind: 'token', name: 'refresh_token', value: '1//0abc', source: 'body_json', phishlet: 'google' });
+  engine.db.addSnapshot({
+    sessionId: sid, at, reason: 'credential',
+    cookies: [
+      { name: '__Host-GAPS', value: 'gapsvalue', domain: '', path: '/', secure: true, httpOnly: true },
+      { name: '__Secure-1PSID', value: 'secure1', domain: 'aitm.test', path: '/', secure: true, httpOnly: true },
+      { name: 'SAPISID', value: 'sapisidvalue', domain: 'aitm.test', path: '/', secure: true, httpOnly: false },
+      { name: 'ACCOUNT_CHOOSER', value: 'chooser', domain: 'aitm.test', path: '/', secure: true, httpOnly: false }
+    ]
+  });
+  engine.db.markCaptured(sid, at);
+  log('seeded');
+
+  // Register the same IPC surface the app uses, backed by this engine.
+  ipcMain.handle('app:info', () => ({ version: '1.0.0', platform: process.platform, electron: process.versions.electron, packaged: false, root: ROOT }));
+  ipcMain.handle('engine:start', () => engine.status());
+  ipcMain.handle('engine:stop', async () => { await engine.stop(); return { started: false }; });
+  ipcMain.handle('engine:status', () => engine.status());
+  ipcMain.handle('phishlets:list', () => engine.listPhishlets());
+  ipcMain.handle('phishlets:read', (_e, name) => engine.readPhishlet(name));
+  ipcMain.handle('phishlets:save', (_e, { name, text }) => engine.savePhishlet(name, text));
+  ipcMain.handle('phishlets:create', (_e, { text }) => engine.createPhishlet(text));
+  ipcMain.handle('lures:list', () => engine.listLures());
+  ipcMain.handle('lures:create', (_e, spec) => engine.createLure(spec));
+  ipcMain.handle('lures:revoke', (_e, token) => engine.revokeLure(token));
+  ipcMain.handle('sessions:list', (_e, { limit = 200, offset = 0 } = {}) => engine.listSessions(limit, offset));
+  ipcMain.handle('sessions:detail', (_e, id) => engine.sessionDetail(id));
+  ipcMain.handle('sessions:export', (_e, { id, format }) => {
+    const r = engine.exportSession(id, format);
+    clipboard.writeText(r.content);
+    return { ...r, copied: true };
+  });
+  ipcMain.handle('sessions:saveExport', (_e, { id, format }) => ({ canceled: true, id, format }));
+  ipcMain.handle('sessions:openLive', (_e, id) => engine.openLiveSession(id));
+  ipcMain.handle('log:tail', (_e, limit) => engine.requestLog(limit));
+  ipcMain.handle('log:recent', () => engine.recentRequests());
+  ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
+  ipcMain.handle('shell:openExternal', async (_e, url) => { await shell.openExternal(url); return true; });
+  log('ipc registered');
+
+  const win = new BrowserWindow({
+    show: false,
+    width: 1500,
+    height: 960,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      preload: path.join(ROOT, 'src/renderer/preload.js')
+    }
+  });
+
+  win.webContents.on('console-message', (_e, level, message) => {
+    if (level >= 2) ERRORS.push(`renderer: ${message}`);
+  });
+  await win.loadFile(path.join(ROOT, 'src/renderer/index.html'));
+  log('file loaded');
+  const js = (code) => win.webContents.executeJavaScript(code, true);
+
+  let ready = false;
+  for (let i = 0; i < 100; i++) {
+    ready = await js('document.documentElement.dataset.ready === "true"');
+    if (ready) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  log('ready attr', ready);
+  if (!ready) return done({ ok: false, stage: 'boot' });
+
+  let sessions = [];
+  for (let i = 0; i < 80; i++) {
+    sessions = await js('window.__aitmRenderer.state.sessions.map(s => s.id)');
+    if (sessions.includes(sid)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!sessions.includes(sid)) return done({ ok: false, stage: 'session-list', sessions });
+  log('session listed');
+
+  await js(`window.__aitmRenderer.selectSession(${JSON.stringify(sid)})`);
+  await new Promise((r) => setTimeout(r, 250));
+
+  const detailText = await js('document.querySelector("#session-detail").innerText');
+  if (!/alice@example\.com/.test(detailText)) return done({ ok: false, stage: 'detail-creds', detailText: detailText.slice(0, 800) });
+  if (!/Hunter2!/.test(detailText)) return done({ ok: false, stage: 'detail-password' });
+  if (!/SAPISID/.test(detailText)) return done({ ok: false, stage: 'detail-cookies' });
+
+  const hostTagged = await js('document.querySelectorAll(".cookie-table .tag.host").length');
+  const secureTagged = await js('document.querySelectorAll(".cookie-table .tag.secure").length');
+  if (hostTagged < 1) return done({ ok: false, stage: 'host-tag' });
+  if (secureTagged < 1) return done({ ok: false, stage: 'secure-tag' });
+  log('detail painted');
+
+  for (const id of ['act-live', 'act-cookies', 'act-curl', 'act-json']) {
+    const exists = await js(`!!document.getElementById(${JSON.stringify(id)})`);
+    if (!exists) return done({ ok: false, stage: 'action-missing', id });
+  }
+  log('actions present');
+
+  const exported = await js(`
+    (async () => {
+      const json = await window.api.sessions.export("smoke7session0001", "json");
+      const cookiesTxt = await window.api.sessions.export("smoke7session0001", "cookies.txt");
+      const curl = await window.api.sessions.export("smoke7session0001", "curl");
+      const live = await window.api.sessions.openLive("smoke7session0001");
+      return { json: json.content, cookies: cookiesTxt.content, curl: curl.content, live };
+    })()
+  `);
+
+  const parsed = JSON.parse(exported.json);
+  if (parsed.credentials.username !== 'alice@example.com') return done({ ok: false, stage: 'export-json-user' });
+  if (parsed.credentials.password !== 'Hunter2!') return done({ ok: false, stage: 'export-json-pass' });
+  if (parsed.tokens.refresh_token !== '1//0abc') return done({ ok: false, stage: 'export-json-token' });
+  if (parsed.cookies.length !== 4) return done({ ok: false, stage: 'export-json-cookies', n: parsed.cookies.length });
+  const hostCookie = parsed.cookies.find((c) => c.name === '__Host-GAPS');
+  if (!hostCookie || hostCookie.prefix !== '__Host-' || hostCookie.domain !== '') {
+    return done({ ok: false, stage: 'export-host-prefix', hostCookie });
+  }
+
+  if (!/^# Netscape HTTP Cookie File/m.test(exported.cookies)) return done({ ok: false, stage: 'export-cookies-header' });
+  if (!/SAPISID/.test(exported.cookies)) return done({ ok: false, stage: 'export-cookies-body' });
+  if (/\t\.?aitm\.test\tTRUE\t\/\tTRUE\t0\t__Host-GAPS/.test(exported.cookies)) {
+    return done({ ok: false, stage: 'export-host-domain', txt: exported.cookies });
+  }
+
+  if (!/^curl 'https:\/\//m.test(exported.curl)) return done({ ok: false, stage: 'export-curl' });
+  if (!/Cookie: .*SAPISID=sapisidvalue/.test(exported.curl)) return done({ ok: false, stage: 'export-curl-cookie' });
+  log('exports ok');
+
+  if (!exported.live.url) return done({ ok: false, stage: 'live-no-url' });
+  const navigated = await new Promise((resolve) => {
+    const req = http.get(exported.live.url, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
+    });
+    req.on('error', (e) => resolve({ error: e.message }));
+    req.setTimeout(5000, () => { req.destroy(); resolve({ error: 'timeout' }); });
+  });
+  if (navigated.error) return done({ ok: false, stage: 'live-fetch', err: navigated.error });
+  if (navigated.status !== 302) return done({ ok: false, stage: 'live-status', status: navigated.status });
+  if (!/^https:\/\/accounts\.aitm\.test/.test(navigated.headers.location || '')) {
+    return done({ ok: false, stage: 'live-location', loc: navigated.headers.location });
+  }
+  const planted = [].concat(navigated.headers['set-cookie'] || []);
+  if (planted.length !== 4) return done({ ok: false, stage: 'live-cookies', n: planted.length, planted });
+  const gaps = planted.find((c) => c.startsWith('__Host-GAPS='));
+  if (!gaps) return done({ ok: false, stage: 'live-host-cookie' });
+  if (/domain=/i.test(gaps)) return done({ ok: false, stage: 'live-host-domain', gaps });
+
+  const replay = await new Promise((resolve) => {
+    const req = http.get(exported.live.url, (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('error', () => resolve(0));
+  });
+  if (replay !== 410) return done({ ok: false, stage: 'live-one-shot', status: replay });
+  log('live session ok');
+
+  // Phishlet editor: read one back and confirm the pane is populated.
+  const editorOk = await js(`
+    (async () => {
+      const list = await window.api.phishlets.list();
+      if (!list.loaded.length) return { ok: false, reason: 'no phishlets' };
+      const file = await window.api.phishlets.read(list.loaded[0].name);
+      return { ok: !!file.text, name: list.loaded[0].name, bytes: file.text.length };
+    })()
+  `);
+  if (!editorOk.ok) return done({ ok: false, stage: 'phishlet-editor', editorOk });
+
+  return done({
+    ok: true,
+    stage: 'complete',
+    sessions,
+    hostTagged,
+    secureTagged,
+    editor: editorOk,
+    exports: {
+      jsonKeys: Object.keys(parsed),
+      cookies: parsed.cookies.length,
+      curlLength: exported.curl.length,
+      liveCookies: planted.length
+    }
+  });
+}).catch((err) => {
+  log('FATAL', err && err.stack);
+  done({ ok: false, stage: 'fatal', err: String(err && err.stack || err) });
+});

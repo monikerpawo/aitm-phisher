@@ -1,11 +1,40 @@
 'use strict';
 
 const path = require('path');
-const { app, BrowserWindow, ipcMain } = require('electron');
+const fs = require('fs');
+const { app, BrowserWindow, ipcMain, dialog, clipboard, shell } = require('electron');
+
+const { Engine } = require('./engine');
 
 const APP_ROOT = path.resolve(__dirname, '..', '..');
 
-// Single-instance: a proxy engine must own its ports.
+// Data lives next to the install during development and in the OS app-data
+// directory once packaged, so an installed .exe never tries to write inside
+// Program Files.
+function resolvePaths() {
+  const packaged = app.isPackaged;
+  const userData = app.getPath('userData');
+  return {
+    root: APP_ROOT,
+    dataDir: packaged ? path.join(userData, 'data') : path.join(APP_ROOT, 'data'),
+    certDir: packaged ? path.join(userData, 'certs') : path.join(APP_ROOT, 'certs'),
+    phishletDir: packaged ? path.join(userData, 'phishlets') : path.join(APP_ROOT, 'phishlets')
+  };
+}
+
+// On an installed copy, seed the writable phishlet directory from the bundled
+// copies the first time so the editor has something to open.
+function seedPhishlets(targetDir) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  const existing = fs.readdirSync(targetDir).filter((f) => /\.ya?ml$/i.test(f));
+  if (existing.length) return;
+  const bundled = path.join(APP_ROOT, 'phishlets');
+  if (!fs.existsSync(bundled)) return;
+  for (const f of fs.readdirSync(bundled).filter((x) => /\.ya?ml$/i.test(x))) {
+    fs.copyFileSync(path.join(bundled, f), path.join(targetDir, f));
+  }
+}
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -20,20 +49,27 @@ if (!gotLock) {
 }
 
 let mainWindow = null;
+let engine = null;
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 940,
-    minWidth: 1100,
-    minHeight: 700,
+    width: 1500,
+    height: 960,
+    minWidth: 1180,
+    minHeight: 720,
     backgroundColor: '#0f1115',
     title: 'AitM Phisher',
     show: false,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
       preload: path.join(__dirname, '..', 'renderer', 'preload.js')
     }
   });
@@ -44,22 +80,126 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+  return mainWindow;
 }
 
-ipcMain.handle('app:info', () => ({
-  version: app.getVersion(),
-  platform: process.platform,
-  electron: process.versions.electron,
-  root: APP_ROOT
-}));
+function wireEngine() {
+  engine.on('log', (entry) => send('engine:log', entry));
+  engine.on('request', (entry) => send('engine:request', entry));
+  engine.on('capture', (entry) => send('engine:capture', entry));
+  engine.on('sessions', (list) => send('engine:sessions', list));
+  engine.on('phishlets', (report) => send('engine:phishlets', report));
+  engine.on('started', (status) => send('engine:status', status));
+  engine.on('stopped', () => send('engine:status', { started: false }));
+}
 
-ipcMain.handle('app:ping', () => 'pong');
+function registerIpc() {
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    platform: process.platform,
+    electron: process.versions.electron,
+    packaged: app.isPackaged,
+    root: APP_ROOT
+  }));
 
-app.whenReady().then(() => {
-  createWindow();
+  ipcMain.handle('engine:start', async () => {
+    if (!engine) {
+      const paths = resolvePaths();
+      if (app.isPackaged) seedPhishlets(paths.phishletDir);
+      engine = new Engine(paths);
+      wireEngine();
+    }
+    return engine.start();
+  });
+
+  ipcMain.handle('engine:stop', async () => {
+    if (engine) await engine.stop();
+    return { started: false };
+  });
+
+  ipcMain.handle('engine:status', () => (engine ? engine.status() : { started: false }));
+
+  ipcMain.handle('phishlets:list', () => (engine ? engine.listPhishlets() : { loaded: [], errors: [], files: [] }));
+  ipcMain.handle('phishlets:read', (_e, name) => engine.readPhishlet(name));
+  ipcMain.handle('phishlets:save', (_e, { name, text }) => engine.savePhishlet(name, text));
+  ipcMain.handle('phishlets:create', (_e, { text }) => engine.createPhishlet(text));
+
+  ipcMain.handle('lures:list', () => (engine ? engine.listLures() : []));
+  ipcMain.handle('lures:create', (_e, spec) => engine.createLure(spec));
+  ipcMain.handle('lures:revoke', (_e, token) => engine.revokeLure(token));
+
+  ipcMain.handle('sessions:list', (_e, { limit = 200, offset = 0 } = {}) =>
+    (engine ? engine.listSessions(limit, offset) : []));
+  ipcMain.handle('sessions:detail', (_e, id) => (engine ? engine.sessionDetail(id) : null));
+
+  ipcMain.handle('sessions:export', (_e, { id, format }) => {
+    const result = engine.exportSession(id, format);
+    clipboard.writeText(result.content);
+    return { ...result, copied: true };
+  });
+
+  ipcMain.handle('sessions:saveExport', async (_e, { id, format }) => {
+    const result = engine.exportSession(id, format);
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save export',
+      defaultPath: result.filename
+    });
+    if (canceled || !filePath) return { canceled: true };
+    fs.writeFileSync(filePath, result.content, 'utf8');
+    return { canceled: false, filePath };
+  });
+
+  ipcMain.handle('sessions:openLive', (_e, id) => engine.openLiveSession(id));
+
+  ipcMain.handle('log:tail', (_e, limit = 200) => (engine ? engine.requestLog(limit) : []));
+  ipcMain.handle('log:recent', () => (engine ? engine.recentRequests() : []));
+
+  ipcMain.handle('clipboard:write', (_e, text) => {
+    clipboard.writeText(String(text || ''));
+    return true;
+  });
+
+  ipcMain.handle('shell:openExternal', async (_e, url) => {
+    if (!/^https?:\/\//i.test(String(url))) return false;
+    await shell.openExternal(url);
+    return true;
+  });
+}
+
+app.whenReady().then(async () => {
+  registerIpc();
+  const win = createWindow();
+  // Boot the engine behind the window: the UI renders immediately and the
+  // status event fills in ports once the listeners are live.
+  if (!engine) {
+    const paths = resolvePaths();
+    if (app.isPackaged) seedPhishlets(paths.phishletDir);
+    engine = new Engine(paths);
+    wireEngine();
+  }
+  win.webContents.once('did-finish-load', () => {
+    engine.start().catch((err) => {
+      send('engine:log', { type: 'error', message: `engine start failed: ${err.message}` });
+    });
+  });
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', async (event) => {
+  if (engine && engine.started) {
+    event.preventDefault();
+    const e = engine;
+    engine = null;
+    try {
+      await e.stop();
+    } catch (err) {
+      // Shutdown is best-effort.
+    }
+    app.quit();
+  }
 });
 
 app.on('window-all-closed', () => {

@@ -3,29 +3,126 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;" />
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none';" />
   <title>AitM Phisher</title>
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="dot"></span>
+      <span class="dot" id="engine-dot"></span>
       <h1>AitM Phisher</h1>
+      <span class="env" id="env">starting</span>
     </div>
-    <div class="env" id="env">booting</div>
+    <div class="ports" id="ports"></div>
+    <div class="topbar-actions">
+      <button class="btn ghost" id="btn-refresh">Refresh</button>
+      <button class="btn" id="btn-stop">Stop engine</button>
+    </div>
   </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="sessions" role="tab">Sessions</button>
+    <button class="tab" data-tab="phishlets" role="tab">Phishlets</button>
+    <button class="tab" data-tab="lures" role="tab">Lures</button>
+    <button class="tab" data-tab="log" role="tab">Request log</button>
+  </nav>
+
   <main>
-    <section class="card">
-      <h2>Engine</h2>
-      <p class="muted">Single distributable proxy engine. Phases land progressively.</p>
-      <dl id="facts">
-        <dt>Version</dt><dd id="f-version">-</dd>
-        <dt>Electron</dt><dd id="f-electron">-</dd>
-        <dt>Platform</dt><dd id="f-platform">-</dd>
-      </dl>
+    <!-- Sessions ------------------------------------------------------- -->
+    <section class="pane active" id="pane-sessions">
+      <div class="split">
+        <aside class="list-panel">
+          <div class="panel-head">
+            <h2>Live sessions</h2>
+            <span class="count" id="session-count">0</span>
+          </div>
+          <ul class="session-list" id="session-list">
+            <li class="empty">No sessions yet. Send a lure.</li>
+          </ul>
+        </aside>
+
+        <section class="detail-panel" id="session-detail">
+          <div class="empty-state">Select a session to inspect credentials, cookies and exports.</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Phishlets ------------------------------------------------------ -->
+    <section class="pane" id="pane-phishlets">
+      <div class="split">
+        <aside class="list-panel">
+          <div class="panel-head">
+            <h2>Phishlets</h2>
+            <button class="btn small" id="btn-new-phishlet">New</button>
+          </div>
+          <ul class="phishlet-list" id="phishlet-list"></ul>
+          <div class="errors" id="phishlet-errors"></div>
+        </aside>
+        <section class="editor-panel">
+          <div class="editor-head">
+            <span class="editor-title" id="editor-title">No file</span>
+            <div class="editor-actions">
+              <span class="dirty" id="editor-dirty"></span>
+              <button class="btn ghost small" id="btn-revert">Revert</button>
+              <button class="btn small" id="btn-save">Save &amp; reload</button>
+            </div>
+          </div>
+          <textarea class="editor" id="editor" spellcheck="false" placeholder="Select a phishlet to edit."></textarea>
+          <div class="editor-status" id="editor-status"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Lures ---------------------------------------------------------- -->
+    <section class="pane" id="pane-lures">
+      <div class="card-grid">
+        <div class="card">
+          <h2>Create lure</h2>
+          <label>Phishlet
+            <select id="lure-phishlet"></select>
+          </label>
+          <label>Path
+            <input id="lure-path" value="/" />
+          </label>
+          <label>Label
+            <input id="lure-label" placeholder="q4-invoice-campaign" />
+          </label>
+          <div class="row">
+            <label>Max uses
+              <input id="lure-uses" type="number" min="0" value="0" />
+            </label>
+            <label>TTL (hours)
+              <input id="lure-ttl" type="number" min="0" value="0" />
+            </label>
+          </div>
+          <button class="btn" id="btn-create-lure">Create lure</button>
+          <div class="lure-output" id="lure-output"></div>
+        </div>
+
+        <div class="card wide">
+          <h2>Active lures</h2>
+          <table class="table" id="lure-table">
+            <thead>
+              <tr><th>Label</th><th>Phishlet</th><th>URL</th><th>Uses</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Request log ---------------------------------------------------- -->
+    <section class="pane" id="pane-log">
+      <div class="panel-head">
+        <h2>Request log</h2>
+        <span class="muted small">newest first — cloak decisions included</span>
+      </div>
+      <div class="log" id="log"></div>
     </section>
   </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>
