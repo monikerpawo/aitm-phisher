@@ -132,7 +132,8 @@ const doc = {
     { name: 'password', kind: 'credential', where: 'body_form', path: 'passwd' },
     { name: 'ESTSAUTH', kind: 'cookie', where: 'cookie', path: 'ESTSAUTH' }
   ],
-  inject_js: 'window.__p=1;'
+  inject_js: 'window.__p=1;',
+  cloak: { enabled: false }
 };
 
 const captures = [];

@@ -1,0 +1,642 @@
+'use strict';
+
+// Anti-bot gates, evaluated in a fixed order. Each gate returns either a
+// decision to stop (`decoy`, `block`, `challenge`) or `pass`, and every
+// outcome carries a machine-readable reason that lands in the request log.
+//
+// Order matters and is the order from the spec:
+//   1. UA allow/deny         cheap, catches scanners before any crypto
+//   2. JS challenge           signed cookie + self redirect + JS proof
+//   3. fingerprint            canvas/WebGL/plugins/tz/webdriver scoring
+//   4. referrer               first hit must come from a lure token
+//   5. delay + rate limit     last, so it only costs real visitors time
+//
+// The decoy is a plausible 404 that shares the target's look (plain document,
+// generic copy, no "phishing detected" tell).
+
+const crypto = require('crypto');
+
+// Known crawlers, previewers and headless markers. Deliberately conservative:
+// a false positive costs a lead, and a missed crawler only pollutes the log.
+const DEFAULT_UA_DENY = [
+  'bot\\b', 'crawler', 'spider', 'slurp', 'curl/', 'wget/', 'python-requests',
+  'python-urllib', 'go-http-client', 'java/', 'okhttp', 'axios/', 'node-fetch',
+  'headlesschrome', 'phantomjs', 'selenium', 'puppeteer', 'playwright',
+  'lighthouse', 'pagespeed', 'gtmetrix', 'pingdom', 'uptimerobot',
+  'facebookexternalhit', 'twitterbot', 'linkedinbot', 'slackbot', 'discordbot',
+  'whatsapp', 'telegrambot', 'bingpreview', 'applebot', 'yandexbot', 'baiduspider',
+  'semrushbot', 'ahrefsbot', 'mj12bot', 'dotbot', 'petalbot', 'bytespider'
+];
+
+const HEADLESS_MARKERS = [
+  { re: /headlesschrome/i, score: -100, reason: 'UA advertises HeadlessChrome' },
+  { re: /\bElectron\//i, score: -10, reason: 'UA advertises Electron' },
+  { re: /^Mozilla\/5\.0 \(X11; Linux x86_64\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/[\d.]+ Safari\/537\.36$/i, score: 5, reason: 'bare Linux Chrome UA' }
+];
+
+const DEFAULT_CONFIG = {
+  enabled: true,
+  ua: { enabled: true, deny: DEFAULT_UA_DENY, allow: [] },
+  js_challenge: { enabled: true, max_attempts: 3, cookie: '__aitm_chal' },
+  fingerprint: { enabled: true, threshold: 50, cookie: '__aitm_fp', max_age_ms: 12 * 3600 * 1000 },
+  referrer: { enabled: true, require_lure: true, allow_referers: [] },
+  rate_limit: { enabled: true, per_minute: 30, burst: 10 },
+  delay_ms: 0,
+  decoy_status: 404,
+  decoy_title: 'Page not found'
+};
+
+function mergeConfig(base, override) {
+  const out = JSON.parse(JSON.stringify(base));
+  if (!override || typeof override !== 'object') return out;
+  for (const [k, v] of Object.entries(override)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object') {
+      out[k] = mergeConfig(out[k], v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- signature
+
+function sign(secret, payload) {
+  return crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+}
+
+function signedValue(secret, payload) {
+  return `${Buffer.from(payload, 'utf8').toString('base64url')}.${sign(secret, payload)}`;
+}
+
+function verifySigned(secret, value) {
+  if (typeof value !== 'string' || !value.includes('.')) return null;
+  const [encoded, mac] = value.split('.');
+  let payload;
+  try {
+    payload = Buffer.from(encoded, 'base64url').toString('utf8');
+  } catch (err) {
+    return null;
+  }
+  const expected = sign(secret, payload);
+  // timingSafeEqual needs equal lengths.
+  const a = Buffer.from(mac);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return payload;
+}
+
+// ------------------------------------------------------------------ decoy
+
+function decoyPage(options = {}) {
+  const title = options.title || DEFAULT_CONFIG.decoy_title;
+  const host = options.host || '';
+  // A 404 that looks like a 404 from a real site: no branding, no joke, no
+  // "suspicious activity" language. Just a heading and a sentence.
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font: 15px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; color: #222; background: #fff; }
+  main { max-width: 34rem; margin: 18vh auto 0; padding: 0 1.5rem; }
+  h1 { font-size: 1.5rem; font-weight: 500; margin: 0 0 .6rem; letter-spacing: -.01em; }
+  p { margin: 0 0 .5rem; color: #555; }
+  .path { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; color: #777; }
+  hr { border: 0; border-top: 1px solid #eee; margin: 1.6rem 0; }
+  small { color: #999; }
+</style>
+</head>
+<body>
+<main>
+  <h1>${title}</h1>
+  <p>We could not find the page you were looking for.</p>
+  <p class="path">${host ? `${host}` : ''}</p>
+  <hr>
+  <small>Check the address for typos, or go back and try again.</small>
+</main>
+</body>
+</html>`;
+}
+
+// -------------------------------------------------------------- lure tokens
+
+// Lure tokens are what a real campaign links with: `?l=<token>`. They let the
+// referrer gate distinguish "clicked a link" from "guessed the host".
+class LureStore {
+  constructor(options = {}) {
+    this.tokens = new Map();
+    this.secret = options.secret || crypto.randomBytes(32).toString('hex');
+    this.clock = options.clock || (() => Date.now());
+  }
+
+  create({ label = '', target = '', maxUses = 0, ttlMs = 0 } = {}) {
+    const token = crypto.randomBytes(12).toString('base64url');
+    this.tokens.set(token, {
+      token,
+      label,
+      target,
+      maxUses,
+      uses: 0,
+      createdAt: this.clock(),
+      ttlMs,
+      lastUsed: null
+    });
+    return token;
+  }
+
+  // A lure is valid if it exists, has not expired, and has uses left. `uses`
+  // is a soft limit: exceeding it only matters to the operator, so we allow
+  // the token to keep working and just report the count.
+  check(token) {
+    if (!token) return { ok: false, reason: 'no lure token' };
+    const lure = this.tokens.get(token);
+    if (!lure) return { ok: false, reason: 'unknown lure token' };
+    const now = this.clock();
+    if (lure.ttlMs && now - lure.createdAt > lure.ttlMs) {
+      return { ok: false, reason: 'lure token expired' };
+    }
+    lure.uses++;
+    lure.lastUsed = now;
+    return { ok: true, lure };
+  }
+
+  list() {
+    return [...this.tokens.values()].map((l) => ({ ...l }));
+  }
+
+  revoke(token) {
+    return this.tokens.delete(token);
+  }
+}
+
+// --------------------------------------------------------------- fingerprint
+
+// Scoring weights are additive and deliberately transparent: an operator can
+// read a score and know which signal dragged it down.
+const FINGERPRINT_WEIGHTS = {
+  canvas: 20,
+  webgl: 15,
+  plugins: 10,
+  timezone: 10,
+  webdriver: 15,
+  languages: 5,
+  hardware: 5,
+  memory: 5,
+  noWebdriverFlag: 15
+};
+
+const GENERIC_GPU = /swiftshader|llvmpipe|mesa|brian paul|vmware|virtualbox|microsoft basic render|software/i;
+
+function scoreFingerprint(fp) {
+  const reasons = [];
+  let score = 0;
+  const f = fp && typeof fp === 'object' ? fp : {};
+
+  if (typeof f.canvas === 'string' && f.canvas.length >= 8) {
+    score += FINGERPRINT_WEIGHTS.canvas;
+    reasons.push('canvas hash present');
+  } else {
+    reasons.push('no canvas hash');
+  }
+
+  if (typeof f.webglVendor === 'string' && f.webglVendor.trim()) {
+    score += FINGERPRINT_WEIGHTS.webgl;
+    if (GENERIC_GPU.test(f.webglVendor) || GENERIC_GPU.test(String(f.webglRenderer || ''))) {
+      score -= 10;
+      reasons.push(`software GPU (${f.webglVendor})`);
+    } else {
+      reasons.push('hardware GPU reported');
+    }
+  } else {
+    reasons.push('no WebGL vendor');
+  }
+
+  const plugins = Number(f.pluginCount);
+  if (Number.isFinite(plugins) && plugins > 0) {
+    score += FINGERPRINT_WEIGHTS.plugins;
+    reasons.push(`${plugins} plugins`);
+  } else {
+    reasons.push('zero plugins');
+  }
+
+  const tz = Number(f.timezoneOffset);
+  if (Number.isFinite(tz) && tz >= -840 && tz <= 840) {
+    score += FINGERPRINT_WEIGHTS.timezone;
+    reasons.push('timezone reported');
+  } else {
+    reasons.push('no timezone offset');
+  }
+
+  // navigator.webdriver is true under every automated browser; its absence
+  // (undefined) is also suspicious, so we require an explicit false.
+  if (f.webdriver === false) {
+    score += FINGERPRINT_WEIGHTS.webdriver + FINGERPRINT_WEIGHTS.noWebdriverFlag;
+    reasons.push('webdriver false');
+  } else if (f.webdriver === true) {
+    score -= 40;
+    reasons.push('navigator.webdriver true');
+  } else {
+    reasons.push('webdriver flag missing');
+  }
+
+  if (Array.isArray(f.languages) && f.languages.length > 0) {
+    score += FINGERPRINT_WEIGHTS.languages;
+    reasons.push('languages reported');
+  }
+
+  const hw = Number(f.hardwareConcurrency);
+  if (Number.isFinite(hw) && hw > 1) {
+    score += FINGERPRINT_WEIGHTS.hardware;
+    reasons.push(`${hw} cores`);
+  }
+
+  if (Number.isFinite(Number(f.deviceMemory)) && Number(f.deviceMemory) > 0) {
+    score += FINGERPRINT_WEIGHTS.memory;
+    reasons.push('device memory reported');
+  }
+
+  for (const marker of HEADLESS_MARKERS) {
+    if (typeof f.ua === 'string' && marker.re.test(f.ua)) {
+      score += marker.score;
+      reasons.push(marker.reason);
+    }
+  }
+
+  return { score, reasons };
+}
+
+// The page that collects the fingerprint. Deliberately small and dependency
+// free; it must run before the target's own JS so a challenge never depends on
+// the IdP's bundle loading.
+function challengePage({ postUrl, returnTo, nonce, title = 'One moment' }) {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; font: 15px/1.6 "Segoe UI", system-ui, sans-serif; color: #333; background: #fff; }
+  .box { text-align: center; }
+  .spin { width: 22px; height: 22px; margin: 0 auto 1rem; border: 2px solid #ddd; border-top-color: #666; border-radius: 50%; animation: r .8s linear infinite; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  p { margin: 0; color: #777; font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="spin" aria-hidden="true"></div>
+  <p>Checking your browser&hellip;</p>
+  <noscript><p>Please enable JavaScript to continue.</p></noscript>
+</div>
+<script>
+(function () {
+  function canvasHash() {
+    try {
+      var c = document.createElement('canvas');
+      c.width = 200; c.height = 40;
+      var x = c.getContext('2d');
+      x.textBaseline = 'top'; x.font = '14px Arial';
+      x.fillStyle = '#f60'; x.fillRect(0, 0, 100, 30);
+      x.fillStyle = '#069'; x.fillText('aitm-fp-\\u2713', 2, 8);
+      x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('aitm-fp-\\u2713', 4, 12);
+      return c.toDataURL().slice(-96);
+    } catch (e) { return ''; }
+  }
+  function webgl() {
+    try {
+      var c = document.createElement('canvas');
+      var g = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (!g) return { vendor: '', renderer: '' };
+      var d = g.getExtension('WEBGL_debug_renderer_info');
+      return {
+        vendor: d ? String(g.getParameter(d.UNMASKED_VENDOR_WEBGL)) : String(g.getParameter(g.VENDOR)),
+        renderer: d ? String(g.getParameter(d.UNMASKED_RENDERER_WEBGL)) : String(g.getParameter(g.RENDERER))
+      };
+    } catch (e) { return { vendor: '', renderer: '' }; }
+  }
+  var gl = webgl();
+  var payload = {
+    nonce: ${JSON.stringify(nonce)},
+    returnTo: ${JSON.stringify(returnTo)},
+    canvas: canvasHash(),
+    webglVendor: gl.vendor,
+    webglRenderer: gl.renderer,
+    pluginCount: navigator.plugins ? navigator.plugins.length : 0,
+    timezoneOffset: new Date().getTimezoneOffset(),
+    webdriver: navigator.webdriver,
+    languages: navigator.languages ? Array.prototype.slice.call(navigator.languages) : [],
+    hardwareConcurrency: navigator.hardwareConcurrency || 0,
+    deviceMemory: navigator.deviceMemory || 0,
+    ua: navigator.userAgent
+  };
+  var body = JSON.stringify(payload);
+  var done = false;
+  function go() {
+    if (done) return;
+    done = true;
+    location.replace(payload.returnTo || '/');
+  }
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', ${JSON.stringify(postUrl)}, true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 400) go(); };
+    xhr.onerror = go;
+    xhr.send(body);
+  } catch (e) {
+    go();
+  }
+  setTimeout(go, 4000);
+})();
+</script>
+</body>
+</html>`;
+}
+
+// -------------------------------------------------------------------- cloak
+
+class Cloak {
+  constructor(options = {}) {
+    this.secret = options.secret || crypto.randomBytes(32).toString('hex');
+    this.log = options.log || (() => {});
+    this.lures = options.lures || new LureStore({ secret: this.secret });
+    this.requests = new Map(); // ip -> {count, windowStart}
+    this.attempts = new Map(); // sessionId -> count
+    this.fingerprints = new Map(); // sessionId -> {at, result}
+    this.clock = options.clock || (() => Date.now());
+    this.configFor = options.configFor || (() => DEFAULT_CONFIG);
+  }
+
+  config(phishlet) {
+    // `phishlet` may be a compiled phishlet (with `.cloak`) or a raw config
+    // object; accept both so tests and the proxy share one path.
+    const override = phishlet && phishlet.cloak ? phishlet.cloak : phishlet;
+    const base = mergeConfig(DEFAULT_CONFIG, override);
+    // A phishlet-level `enabled: false` turns everything off for local testing.
+    if (base.enabled === false) return { ...base, ua: { ...base.ua, enabled: false }, js_challenge: { ...base.js_challenge, enabled: false }, fingerprint: { ...base.fingerprint, enabled: false }, referrer: { ...base.referrer, enabled: false }, rate_limit: { ...base.rate_limit, enabled: false } };
+    return base;
+  }
+
+  // ---------------------------------------------------------------- gate 1
+  checkUserAgent(config, ua) {
+    if (!config.ua.enabled) return { pass: true };
+    const value = String(ua || '');
+    if (!value.trim()) return { pass: false, reason: 'empty user-agent' };
+
+    const allow = (config.ua.allow || []).filter(Boolean);
+    if (allow.length) {
+      const ok = allow.some((re) => new RegExp(re, 'i').test(value));
+      if (!ok) return { pass: false, reason: 'UA not in allow list' };
+    }
+    for (const re of config.ua.deny || []) {
+      let match;
+      try {
+        match = new RegExp(re, 'i').test(value);
+      } catch (err) {
+        continue;
+      }
+      if (match) return { pass: false, reason: `UA matches deny "${re}"` };
+    }
+    return { pass: true };
+  }
+
+  // ---------------------------------------------------------------- gate 5
+  checkRate(config, ip) {
+    if (!config.rate_limit.enabled) return { pass: true };
+    const now = this.clock();
+    const windowMs = 60_000;
+    let entry = this.requests.get(ip);
+    if (!entry || now - entry.windowStart >= windowMs) {
+      entry = { windowStart: now, count: 0 };
+      this.requests.set(ip, entry);
+    }
+    entry.count++;
+    const limit = config.rate_limit.per_minute + (config.rate_limit.burst || 0);
+    if (entry.count > limit) {
+      return { pass: false, reason: `rate limit ${entry.count}>${limit} per minute` };
+    }
+    return { pass: true };
+  }
+
+  // ---------------------------------------------------------------- gate 4
+  checkReferrer(config, req, lureToken) {
+    if (!config.referrer.enabled) return { pass: true, lure: null };
+
+    const haystack = `${req.url || ''}`;
+    const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(haystack);
+    const token = lureToken || (tokenMatch ? tokenMatch[1] : null);
+
+    if (token) {
+      const res = this.lures.check(token);
+      if (!res.ok) return { pass: false, reason: res.reason };
+      return { pass: true, lure: res.lure };
+    }
+
+    if (config.referrer.require_lure) {
+      const referer = String(req.headers?.referer || req.headers?.referrer || '');
+      const allowed = (config.referrer.allow_referers || []).filter(Boolean);
+      if (referer && allowed.some((re) => new RegExp(re, 'i').test(referer))) {
+        return { pass: true, lure: null };
+      }
+      // A same-origin navigation (the challenge redirect to self) carries our
+      // own host as the referrer; that is not a lure, but it is also not a
+      // direct hit, so the gate only fires when the session has no token yet.
+      return { pass: false, reason: referer ? `referrer not allowed: ${referer.slice(0, 120)}` : 'direct hit without lure token' };
+    }
+    return { pass: true, lure: null };
+  }
+
+  // ---------------------------------------------------------------- gate 2/3
+  // Evaluated together because the fingerprint cookie is what completes the
+  // challenge. Returns one of:
+  //   { pass: true }
+  //   { pass: false, action: 'challenge-redirect', cookie, location }
+  //   { pass: false, action: 'challenge-page', html }
+  //   { pass: false, action: 'decoy', reason }
+  checkChallenge(config, ctx) {
+    const { cookies, sessionId, url } = ctx;
+
+    if (!config.js_challenge.enabled && !config.fingerprint.enabled) return { pass: true };
+
+    const chalCookie = config.js_challenge.cookie;
+    const fpCookie = config.fingerprint.cookie;
+
+    const chal = cookies[chalCookie];
+    if (config.js_challenge.enabled && !chal) {
+      const attempts = (this.attempts.get(sessionId) || 0) + 1;
+      this.attempts.set(sessionId, attempts);
+      if (attempts > config.js_challenge.max_attempts) {
+        return { pass: false, action: 'decoy', reason: `JS challenge not satisfied after ${attempts} attempts` };
+      }
+      const token = signedValue(this.secret, `chal:${sessionId}:${attempts}`);
+      return {
+        pass: false,
+        action: 'challenge-redirect',
+        reason: `JS challenge issued (attempt ${attempts})`,
+        cookie: `${chalCookie}=${token}; Path=/; Secure; SameSite=Lax`,
+        location: url
+      };
+    }
+
+    if (config.js_challenge.enabled && chal) {
+      const payload = verifySigned(this.secret, chal);
+      if (!payload || !payload.startsWith(`chal:${sessionId}:`)) {
+        return { pass: false, action: 'decoy', reason: 'tampered JS challenge cookie' };
+      }
+    }
+
+    if (config.fingerprint.enabled) {
+      const fp = cookies[fpCookie];
+      if (!fp) {
+        return {
+          pass: false,
+          action: 'challenge-page',
+          reason: 'fingerprint not collected yet',
+          html: challengePage({
+            postUrl: '/.aitm/fp',
+            returnTo: url,
+            nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`)
+          })
+        };
+      }
+      const payload = verifySigned(this.secret, fp);
+      if (!payload) return { pass: false, action: 'decoy', reason: 'tampered fingerprint cookie' };
+      let parsed;
+      try {
+        parsed = JSON.parse(payload);
+      } catch (err) {
+        return { pass: false, action: 'decoy', reason: 'malformed fingerprint cookie' };
+      }
+      if (parsed.session !== sessionId) {
+        return { pass: false, action: 'decoy', reason: 'fingerprint bound to another session' };
+      }
+      if (this.clock() - parsed.at > config.fingerprint.max_age_ms) {
+        return { pass: false, action: 'challenge-page', reason: 'fingerprint expired', html: challengePage({ postUrl: '/.aitm/fp', returnTo: url, nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`) }) };
+      }
+      if (parsed.score < config.fingerprint.threshold) {
+        return { pass: false, action: 'decoy', reason: `fingerprint score ${parsed.score} < ${config.fingerprint.threshold}` };
+      }
+    }
+
+    return { pass: true };
+  }
+
+  // Accepts the fingerprint POST and returns the Set-Cookie value (or a
+  // decoy verdict).
+  acceptFingerprint(config, { sessionId, body }) {
+    let fp;
+    try {
+      fp = typeof body === 'string' ? JSON.parse(body) : body;
+    } catch (err) {
+      return { ok: false, reason: 'fingerprint body is not JSON' };
+    }
+    if (!fp || typeof fp !== 'object') return { ok: false, reason: 'fingerprint body is not an object' };
+
+    const noncePayload = verifySigned(this.secret, fp.nonce);
+    if (!noncePayload || !noncePayload.startsWith(`fp:${sessionId}:`)) {
+      return { ok: false, reason: 'fingerprint nonce is not ours for this session' };
+    }
+
+    const { score, reasons } = scoreFingerprint(fp);
+    const record = {
+      session: sessionId,
+      at: this.clock(),
+      score,
+      reasons: reasons.slice(0, 8),
+      ua: String(fp.ua || '').slice(0, 300),
+      canvas: String(fp.canvas || '').slice(0, 128),
+      webglVendor: String(fp.webglVendor || '').slice(0, 128),
+      webglRenderer: String(fp.webglRenderer || '').slice(0, 128),
+      pluginCount: Number(fp.pluginCount) || 0,
+      timezoneOffset: Number(fp.timezoneOffset),
+      webdriver: fp.webdriver
+    };
+    this.fingerprints.set(sessionId, record);
+
+    const payload = JSON.stringify({ session: sessionId, at: record.at, score, returnTo: String(fp.returnTo || '/').slice(0, 2048) });
+    return {
+      ok: true,
+      score,
+      reasons,
+      record,
+      belowThreshold: score < config.fingerprint.threshold,
+      cookie: `${config.fingerprint.cookie}=${signedValue(this.secret, payload)}; Path=/; Secure; SameSite=Lax`,
+      returnTo: fp.returnTo || '/'
+    };
+  }
+
+  // ------------------------------------------------------------------ main
+
+  // Runs gates in order and returns the first terminal decision.
+  evaluate({ phishlet, req, ip, sessionId, cookies }) {
+    const config = this.config(phishlet);
+    if (config.enabled === false) return { decision: 'allow', reason: 'cloak disabled' };
+
+    const ctx = {
+      ua: req.headers?.['user-agent'] || '',
+      url: req.url || '/',
+      headers: req.headers || {},
+      cookies: cookies || {},
+      sessionId,
+      ip
+    };
+
+    for (const gate of ['ua', 'challenge', 'referrer', 'rate']) {
+      const result = gate === 'ua'
+        ? this.checkUserAgent(config, ctx.ua)
+        : gate === 'challenge'
+          ? this.checkChallenge(config, ctx)
+          : gate === 'referrer'
+            ? this.checkReferrer(config, req, null)
+            : this.checkRate(config, ip);
+
+      if (!result.pass) {
+        const reason = result.reason || `${gate} gate failed`;
+        const decision = result.action === 'challenge-redirect' || result.action === 'challenge-page'
+          ? result.action
+          : 'decoy';
+        this.log('cloak', { gate, decision, reason, ip, host: req.headers?.host });
+        return { decision, gate, reason, ...result, config };
+      }
+    }
+
+    return {
+      decision: 'allow',
+      reason: 'all gates passed',
+      config,
+      delayMs: config.delay_ms || 0
+    };
+  }
+
+  decoy(host) {
+    return decoyPage({ host });
+  }
+
+  stats() {
+    return {
+      fingerprints: this.fingerprints.size,
+      sessions: this.attempts.size,
+      ips: this.requests.size
+    };
+  }
+}
+
+module.exports = {
+  Cloak,
+  LureStore,
+  DEFAULT_CONFIG,
+  DEFAULT_UA_DENY,
+  scoreFingerprint,
+  decoyPage,
+  challengePage,
+  signedValue,
+  verifySigned,
+  mergeConfig,
+  FINGERPRINT_WEIGHTS
+};

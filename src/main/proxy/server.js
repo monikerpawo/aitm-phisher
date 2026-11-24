@@ -20,6 +20,7 @@ const { URL } = require('url');
 const { streamHtml, buildHostMap, mapHost, rewriteUrl } = require('./rewrite');
 const { rewriteSetCookieList, JarStore, parseCookieHeader } = require('./cookies');
 const { runCapture, runCookieCapture, isAuthRequest, safeJson } = require('./capture');
+const { Cloak } = require('./cloak');
 const { getCA } = require('../certs');
 const crypto = require('crypto');
 
@@ -94,6 +95,9 @@ class ProxyServer {
     this.db = options.db || null;
     this.jars = options.jars || new JarStore();
     this.sessionCookie = options.sessionCookie || '__aitm_sid';
+    this.cloak = options.cloak || new Cloak({
+      log: (t, d) => this.log(t, d)
+    });
     this.timeout = options.timeout || 25000;
     this.hostOverrides = new Map();
     this.httpServer = null;
@@ -274,6 +278,69 @@ class ProxyServer {
     record.phishlet = phishlet.name;
     const jar = this.jars.get(sessionId);
 
+    // Anti-bot gates run before anything is proxied, so a scanner never
+    // touches the IdP and never appears as a session.
+    const cookies = parseCookieHeader(req.headers.cookie || '')
+      .reduce((acc, c) => {
+        acc[c.name] = c.value;
+        return acc;
+      }, {});
+
+    // The fingerprint endpoint is ours, not the IdP's: answer it before the
+    // gate loop (which would otherwise challenge the challenge).
+    if (url === '/.aitm/fp') {
+      return this.handleFingerprint(req, res, record, phishlet, sessionId, host);
+    }
+
+    const verdict = this.cloak.evaluate({
+      phishlet,
+      req,
+      ip: this.clientIp(req),
+      sessionId,
+      cookies
+    });
+    record.cloak = { decision: verdict.decision, gate: verdict.gate, reason: verdict.reason };
+
+    if (verdict.decision === 'challenge-redirect') {
+      record.status = 302;
+      // The session cookie was already queued by sessionFrom(); appending to it
+      // is mandatory. Overwriting it would make the next request look like a
+      // different session, and the signed challenge cookie would then read as
+      // tampered.
+      const queued = [].concat(res.getHeader('set-cookie') || []);
+      res.writeHead(302, {
+        location: verdict.location,
+        'set-cookie': [...queued, verdict.cookie],
+        'cache-control': 'no-store',
+        'content-length': 0
+      });
+      return res.end();
+    }
+    if (verdict.decision === 'challenge-page') {
+      record.status = 200;
+      const body = Buffer.from(verdict.html, 'utf8');
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-length': body.length,
+        'cache-control': 'no-store'
+      });
+      return res.end(body);
+    }
+    if (verdict.decision === 'decoy') {
+      record.status = 404;
+      return this.sendDecoy(res, 404, 'Not Found');
+    }
+    if (verdict.delayMs) {
+      // Delay is applied after the cheap gates so it only costs real visitors.
+      setTimeout(() => this.continueSecure(req, res, record, phishlet, host, url, sessionId, jar), verdict.delayMs);
+      return undefined;
+    }
+
+    return this.continueSecure(req, res, record, phishlet, host, url, sessionId, jar);
+  }
+
+  // Everything after the gates, kept separate so the delay path can re-enter.
+  continueSecure(req, res, record, phishlet, host, url, sessionId, jar) {
     if (this.db) {
       this.db.ensureSession({
         sessionId,
@@ -313,6 +380,29 @@ class ProxyServer {
     });
   }
 
+  handleFingerprint(req, res, record, phishlet, sessionId, host) {
+    const config = this.cloak.config(phishlet);
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks).toString('utf8');
+      const result = this.cloak.acceptFingerprint(config, { sessionId, body });
+      if (!result.ok) {
+        record.status = 404;
+        return this.sendDecoy(res, 404, 'Not Found');
+      }
+      record.status = 204;
+      record.note = `fingerprint score ${result.score}`;
+      const headers = {
+        'cache-control': 'no-store',
+        'content-length': 0,
+        'set-cookie': result.cookie
+      };
+      res.writeHead(result.belowThreshold ? 204 : 204, headers);
+      res.end();
+    });
+  }
+
   clientIp(req) {
     const fwd = req.headers['x-forwarded-for'];
     if (typeof fwd === 'string' && fwd.trim()) return fwd.split(',')[0].trim();
@@ -340,16 +430,13 @@ class ProxyServer {
     return id;
   }
 
-  sendDecoy(res, status, title) {
-    const body = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>` +
-      '<style>body{font-family:Segoe UI,system-ui,sans-serif;background:#fafafa;color:#333;' +
-      'display:flex;align-items:center;justify-content:center;height:100vh;margin:0}' +
-      'main{text-align:center}h1{font-weight:400;font-size:22px}p{color:#777;font-size:14px}</style>' +
-      `</head><body><main><h1>${title}</h1><p>The page you requested could not be found.</p></main></body></html>`;
+  sendDecoy(res, status, title, host) {
+    const body = this.cloak.decoy(host || '');
     res.writeHead(status, {
       'content-type': 'text/html; charset=utf-8',
       'content-length': Buffer.byteLength(body),
-      'cache-control': 'no-store'
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff'
     });
     res.end(body);
   }

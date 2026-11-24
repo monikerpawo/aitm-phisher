@@ -1,0 +1,331 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+const {
+  Cloak,
+  LureStore,
+  scoreFingerprint,
+  decoyPage,
+  challengePage,
+  signedValue,
+  verifySigned,
+  mergeConfig,
+  DEFAULT_CONFIG
+} = require('../src/main/proxy/cloak');
+
+const BROWSER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+
+function clockAt(t) {
+  return () => t;
+}
+
+test('UA deny list blocks known crawlers and headless markers', () => {
+  const cloak = new Cloak({ secret: 's' });
+  const cfg = cloak.config({});
+  for (const ua of [
+    'Googlebot/2.1',
+    'curl/8.4.0',
+    'Wget/1.21',
+    'python-requests/2.31.0',
+    'HeadlessChrome/140.0.0.0',
+    'Mozilla/5.0 (compatible; bingbot/2.0)',
+    'Puppeteer/1.0'
+  ]) {
+    assert.strictEqual(cloak.checkUserAgent(cfg, ua).pass, false, ua);
+  }
+});
+
+test('UA deny list passes real browsers', () => {
+  const cloak = new Cloak({ secret: 's' });
+  const cfg = cloak.config({});
+  for (const ua of [
+    BROWSER,
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+  ]) {
+    assert.strictEqual(cloak.checkUserAgent(cfg, ua).pass, true, ua);
+  }
+});
+
+test('an empty UA is rejected', () => {
+  const cloak = new Cloak({ secret: 's' });
+  assert.strictEqual(cloak.checkUserAgent(cloak.config({}), '').pass, false);
+});
+
+test('an allow list is authoritative', () => {
+  const cloak = new Cloak({ secret: 's' });
+  const cfg = cloak.config({ cloak: { ua: { allow: ['CorporateBrowser/'] } } });
+  assert.strictEqual(cloak.checkUserAgent(cfg, BROWSER).pass, false);
+  assert.strictEqual(cloak.checkUserAgent(cfg, 'CorporateBrowser/3.1').pass, true);
+});
+
+test('every rejection carries a human reason', () => {
+  const cloak = new Cloak({ secret: 's' });
+  const res = cloak.checkUserAgent(cloak.config({}), 'curl/8');
+  assert.match(res.reason, /curl|deny/);
+});
+
+test('signed values round-trip and detect tampering', () => {
+  const signed = signedValue('k', 'payload');
+  assert.strictEqual(verifySigned('k', signed), 'payload');
+  assert.strictEqual(verifySigned('k', `${signed}extra`), null);
+  assert.strictEqual(verifySigned('other', signed), null);
+  assert.strictEqual(verifySigned('k', 'no-dot'), null);
+});
+
+test('fingerprint: an ordinary desktop scores above the threshold', () => {
+  const { score } = scoreFingerprint({
+    canvas: 'hashvalue1', webglVendor: 'Google Inc. (NVIDIA)', webglRenderer: 'ANGLE (NVIDIA)',
+    pluginCount: 5, timezoneOffset: 300, webdriver: false,
+    languages: ['en-US'], hardwareConcurrency: 8, deviceMemory: 8, ua: BROWSER
+  });
+  assert.ok(score >= 50, `score ${score}`);
+});
+
+test('fingerprint: headless markers sink the score', () => {
+  const { score, reasons } = scoreFingerprint({
+    canvas: '', webglVendor: 'Google Inc. (Google)',
+    webglRenderer: 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)',
+    pluginCount: 0, timezoneOffset: 0, webdriver: true, languages: [],
+    hardwareConcurrency: 0, deviceMemory: 0, ua: 'HeadlessChrome/140'
+  });
+  assert.ok(score < 50, `score ${score}`);
+  assert.ok(reasons.some((r) => /HeadlessChrome|webdriver/.test(r)));
+});
+
+test('fingerprint: software GPU is penalised', () => {
+  const hardware = scoreFingerprint({ canvas: 'x'.repeat(10), webglVendor: 'NVIDIA', webglRenderer: 'GTX', pluginCount: 3, timezoneOffset: 0, webdriver: false, languages: ['en'], hardwareConcurrency: 8, deviceMemory: 8 }).score;
+  const software = scoreFingerprint({ canvas: 'x'.repeat(10), webglVendor: 'SwiftShader', webglRenderer: 'llvmpipe', pluginCount: 3, timezoneOffset: 0, webdriver: false, languages: ['en'], hardwareConcurrency: 8, deviceMemory: 8 }).score;
+  assert.ok(software < hardware, `${software} should be below ${hardware}`);
+});
+
+test('fingerprint: webdriver false is worth more than missing', () => {
+  const base = { canvas: 'x'.repeat(10), webglVendor: 'v', pluginCount: 3, timezoneOffset: 0, languages: ['en'] };
+  const explicit = scoreFingerprint({ ...base, webdriver: false }).score;
+  const missing = scoreFingerprint({ ...base }).score;
+  const yes = scoreFingerprint({ ...base, webdriver: true }).score;
+  assert.ok(explicit > missing);
+  assert.ok(missing > yes);
+});
+
+test('config merge is deep and does not mutate defaults', () => {
+  const merged = mergeConfig(DEFAULT_CONFIG, { ua: { allow: ['x'] }, delay_ms: 250 });
+  assert.deepStrictEqual(merged.ua.allow, ['x']);
+  assert.strictEqual(merged.delay_ms, 250);
+  assert.ok(DEFAULT_CONFIG.ua.deny.length > 10);
+  assert.deepStrictEqual(DEFAULT_CONFIG.ua.allow, []);
+  assert.ok(Array.isArray(merged.ua.deny), 'deny list survives a partial merge');
+});
+
+test('challenge redirects once, then serves the fingerprint page', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  const first = cloak.checkChallenge(cfg, { cookies: {}, sessionId: 'sess1', url: '/' });
+  assert.strictEqual(first.action, 'challenge-redirect');
+  assert.match(first.cookie, /__aitm_chal=/);
+
+  const signedChal = first.cookie.split(';')[0].split('=')[1];
+  const second = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: signedChal }, sessionId: 'sess1', url: '/' });
+  assert.strictEqual(second.action, 'challenge-page');
+  assert.match(second.html, /Checking your browser/);
+});
+
+test('a tampered challenge cookie is a decoy, not a bypass', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: 'garbage.value' }, sessionId: 's1', url: '/' });
+  assert.strictEqual(res.action, 'decoy');
+  assert.match(res.reason, /tampered/);
+});
+
+test('a challenge cookie from another session is rejected', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  const other = signedValue('s', 'chal:other-session:1');
+  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: other }, sessionId: 's1', url: '/' });
+  assert.strictEqual(res.action, 'decoy');
+});
+
+test('repeated challenge failures turn into a decoy', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  let res;
+  for (let i = 0; i < 5; i++) res = cloak.checkChallenge(cfg, { cookies: {}, sessionId: 's1', url: '/' });
+  assert.strictEqual(res.action, 'decoy');
+  assert.match(res.reason, /not satisfied after/);
+});
+
+test('acceptFingerprint issues a cookie for a good fingerprint', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  const nonce = signedValue('s', 'fp:sess1:1000');
+  const res = cloak.acceptFingerprint(cfg, {
+    sessionId: 'sess1',
+    body: JSON.stringify({
+      nonce, returnTo: '/x', canvas: 'hashvalue1', webglVendor: 'NVIDIA', webglRenderer: 'GTX',
+      pluginCount: 5, timezoneOffset: 300, webdriver: false, languages: ['en'], hardwareConcurrency: 8, deviceMemory: 8
+    })
+  });
+  assert.strictEqual(res.ok, true);
+  assert.ok(res.score >= 50);
+  assert.match(res.cookie, /__aitm_fp=/);
+  assert.strictEqual(res.belowThreshold, false);
+});
+
+test('acceptFingerprint rejects a nonce from another session', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  const res = cloak.acceptFingerprint(cfg, {
+    sessionId: 'sess1',
+    body: JSON.stringify({ nonce: signedValue('s', 'fp:other:1') })
+  });
+  assert.strictEqual(res.ok, false);
+  assert.match(res.reason, /nonce/);
+});
+
+test('acceptFingerprint rejects a body that is not JSON', () => {
+  const cloak = new Cloak({ secret: 's' });
+  const res = cloak.acceptFingerprint(cloak.config({}), { sessionId: 's', body: '<html>' });
+  assert.strictEqual(res.ok, false);
+});
+
+test('a stored low-score fingerprint stays below threshold on the next hit', () => {
+  const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
+  const cfg = cloak.config({ clock: clockAt(1000) });
+  const chal = signedValue('s', 'chal:sess1:1');
+  const fp = cloak.acceptFingerprint(cfg, {
+    sessionId: 'sess1',
+    body: JSON.stringify({
+      nonce: signedValue('s', 'fp:sess1:1000'),
+      canvas: '', webglVendor: 'SwiftShader', webglRenderer: 'llvmpipe',
+      pluginCount: 0, timezoneOffset: 0, webdriver: true, languages: [],
+      hardwareConcurrency: 0, deviceMemory: 0, ua: 'HeadlessChrome/140'
+    })
+  });
+  const cookie = fp.cookie.split(';')[0].split('=')[1];
+  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: chal, __aitm_fp: cookie }, sessionId: 'sess1', url: '/' });
+  assert.strictEqual(res.action, 'decoy');
+  assert.match(res.reason, /score/);
+});
+
+test('an expired fingerprint asks for collection again', () => {
+  let now = 1000;
+  const cloak = new Cloak({ secret: 's', clock: () => now });
+  const cfg = cloak.config({ clock: () => now });
+  const chal = signedValue('s', 'chal:sess1:1');
+  const fp = cloak.acceptFingerprint(cfg, {
+    sessionId: 'sess1',
+    body: JSON.stringify({
+      nonce: signedValue('s', 'fp:sess1:1000'), canvas: 'hashhashhash', webglVendor: 'NVIDIA',
+      pluginCount: 5, timezoneOffset: 0, webdriver: false, languages: ['en'], hardwareConcurrency: 8, deviceMemory: 8
+    })
+  });
+  const cookie = fp.cookie.split(';')[0].split('=')[1];
+  now = 1000 + cfg.fingerprint.max_age_ms + 1;
+  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: chal, __aitm_fp: cookie }, sessionId: 'sess1', url: '/' });
+  assert.strictEqual(res.action, 'challenge-page');
+  assert.match(res.reason, /expired/);
+});
+
+test('referrer gate requires a lure token when configured', () => {
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const token = lures.create({ label: 'test' });
+  const cloak = new Cloak({ secret: 's', lures, clock: () => 1000 });
+  const cfg = cloak.config({});
+
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/', headers: {} }).pass, false);
+  assert.match(cloak.checkReferrer(cfg, { url: '/', headers: {} }).reason, /direct hit/);
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: `/?l=${token}`, headers: {} }).pass, true);
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/?l=bogus', headers: {} }).pass, false);
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/', headers: { referer: 'https://allowed.example/' } }).pass, false);
+});
+
+test('referrer gate can be relaxed to allow configured referers', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const cfg = cloak.config({ cloak: { referrer: { allow_referers: ['https://intranet\\.example'] } } });
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/', headers: { referer: 'https://intranet.example/home' } }).pass, true);
+});
+
+test('lure TTL and usage are tracked', () => {
+  let now = 1000;
+  const lures = new LureStore({ secret: 's', clock: () => now });
+  const t = lures.create({ ttlMs: 100 });
+  assert.strictEqual(lures.check(t).ok, true);
+  now += 200;
+  const res = lures.check(t);
+  assert.strictEqual(res.ok, false);
+  assert.match(res.reason, /expired/);
+});
+
+test('rate limit is per IP and resets after a minute', () => {
+  let now = 1000;
+  const cloak = new Cloak({ secret: 's', clock: () => now });
+  const cfg = cloak.config({ cloak: { rate_limit: { per_minute: 2, burst: 0 } } });
+  assert.strictEqual(cloak.checkRate(cfg, '1.1.1.1').pass, true);
+  assert.strictEqual(cloak.checkRate(cfg, '1.1.1.1').pass, true);
+  assert.strictEqual(cloak.checkRate(cfg, '1.1.1.1').pass, false);
+  assert.strictEqual(cloak.checkRate(cfg, '2.2.2.2').pass, true);
+  now += 61_000;
+  assert.strictEqual(cloak.checkRate(cfg, '1.1.1.1').pass, true);
+});
+
+test('evaluate short-circuits at the first failing gate', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const v = cloak.evaluate({
+    phishlet: { cloak: { ua: { enabled: true } } },
+    req: { headers: { 'user-agent': 'curl/8' }, url: '/' },
+    ip: '1.1.1.1',
+    sessionId: 's',
+    cookies: {}
+  });
+  assert.strictEqual(v.decision, 'decoy');
+  assert.strictEqual(v.gate, 'ua');
+  assert.ok(v.reason);
+});
+
+test('evaluate honours a per-phishlet disable', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const v = cloak.evaluate({
+    phishlet: { cloak: { enabled: false } },
+    req: { headers: { 'user-agent': 'curl/8' }, url: '/' },
+    ip: '1.1.1.1',
+    sessionId: 's',
+    cookies: {}
+  });
+  assert.strictEqual(v.decision, 'allow');
+});
+
+test('evaluate applies a configured delay only after the gates pass', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const t = lures.create({});
+  cloak.lures = lures;
+  const v = cloak.evaluate({
+    phishlet: { cloak: { delay_ms: 400, fingerprint: { enabled: false } } },
+    req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
+    ip: '1.1.1.1',
+    sessionId: 's',
+    cookies: { __aitm_chal: signedValue('s', 'chal:s:1') }
+  });
+  assert.strictEqual(v.decision, 'allow');
+  assert.strictEqual(v.delayMs, 400);
+});
+
+test('the decoy reads like a plain 404 and never names phishing', () => {
+  const html = decoyPage({ host: 'login.aitm.example' });
+  assert.match(html, /Page not found/);
+  assert.match(html, /could not find the page/);
+  assert.doesNotMatch(html, /phish|suspicious|blocked|captcha/i);
+  assert.match(html, /login\.aitm\.example/);
+});
+
+test('the challenge page is self-contained and posts to the proxy', () => {
+  const html = challengePage({ postUrl: '/.aitm/fp', returnTo: '/x', nonce: 'abc' });
+  assert.match(html, /\.aitm\/fp/);
+  assert.match(html, /canvas/);
+  assert.match(html, /webdriver/);
+  assert.ok(!html.includes('<script src='), 'challenge must not depend on external JS');
+  assert.ok(!/https?:\/\//.test(html), 'challenge must not reference any remote origin');
+});

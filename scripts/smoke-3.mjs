@@ -44,6 +44,7 @@ const doc = {
     { orig_sub: 'aadcdn', domain: 'msftauth.net', phish_sub: 'aadcdn', landing: '/' }
   ],
   inject_js: 'window.__aitm_probe=1;',
+  cloak: { enabled: false },
   rewrite_policy: { strip_integrity: true, rewrite_js: true, rewrite_css: true }
 };
 
@@ -116,7 +117,8 @@ if (unknown.out.trim() !== '404') fail(`unknown host returned ${unknown.out.trim
 server.addPhishlet(compilePhishlet({
   name: 'broken',
   base_domain: 'broken.test',
-  proxy_hosts: [{ orig_sub: 'nonexistent-host-xyz', domain: 'invalid', phish_sub: 'x', landing: '/' }]
+  proxy_hosts: [{ orig_sub: 'nonexistent-host-xyz', domain: 'invalid', phish_sub: 'x', landing: '/' }],
+  cloak: { enabled: false }
 }));
 const broken = await curl(['-k', '--ssl-no-revoke', '-sS', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '40',
   '--resolve', 'x.broken.test:18443:127.0.0.1', 'https://x.broken.test:18443/']);
