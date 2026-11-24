@@ -139,6 +139,22 @@ app.whenReady().then(async () => {
   ipcMain.handle('setup:save', (_e, patch) => engine.saveSetup(patch || {}));
   ipcMain.handle('setup:dns', (_e, d) => engine.setupDnsCheck(d));
   ipcMain.handle('setup:complete', (_e, patch) => engine.saveSetup(patch || {}));
+
+  // --- device code (phase 10) ---------------------------------------------
+  ipcMain.handle('dc:describe', () => engine.dcDescribe());
+  ipcMain.handle('dc:begin', (_e, { provider, options }) => engine.dcBegin(provider, options));
+  ipcMain.handle('dc:cancel', (_e, sessionId) => engine.dcCancel(sessionId));
+  ipcMain.handle('dc:detail', (_e, sessionId) => engine.dcDetail(sessionId));
+  ipcMain.handle('dc:reissue', (_e, sessionId) => engine.devicecode.reissue(sessionId));
+  ipcMain.handle('dc:lure', (_e, { sessionId, options }) => engine.dcWriteLure(sessionId, options));
+  ipcMain.handle('dc:saveLure', (_e, { sessionId, options }) => ({ ...engine.dcWriteLure(sessionId, options), canceled: true }));
+  ipcMain.handle('dc:config', (_e, patch) => engine.dcSaveConfig(patch));
+  ipcMain.handle('dc:export', (_e, { sessionId, format }) => ({ ...engine.dcExport(sessionId, format), copied: true }));
+  ipcMain.handle('dc:openWebmail', (_e, sessionId) => engine.dcOpenWebmail(sessionId));
+  ipcMain.handle('dc:listMail', (_e, { sessionId, limit }) => engine.dcListMail(sessionId, limit));
+  ipcMain.handle('dc:readMail', (_e, { sessionId, id }) => engine.dcReadMail(sessionId, id));
+  ipcMain.handle('dc:identities', () => engine.dcIdentities());
+  ipcMain.handle('dc:identity', (_e, id) => engine.dcIdentity(id));
   ipcMain.handle('log:recent', () => engine.recentRequests());
   ipcMain.handle('clipboard:write', (_e, text) => { clipboard.writeText(String(text || '')); return true; });
   ipcMain.handle('shell:openExternal', async (_e, url) => { await shell.openExternal(url); return true; });
@@ -159,6 +175,11 @@ app.whenReady().then(async () => {
   win.webContents.on('console-message', (_e, level, message) => {
     if (level >= 2) ERRORS.push(`renderer: ${message}`);
   });
+
+  // Mirror the app's engine->renderer wiring for the device-code push events,
+  // so the pane updates by event exactly as it does in the real app.
+  engine.on('log', (entry) => { if (!win.isDestroyed()) win.webContents.send('engine:log', entry); });
+  engine.on('devicecode', (update) => { if (!win.isDestroyed()) win.webContents.send('engine:devicecode', update); });
   await win.loadFile(path.join(ROOT, 'src/renderer/index.html'));
   log('file loaded');
   const js = (code) => win.webContents.executeJavaScript(code, true);
@@ -344,6 +365,46 @@ app.whenReady().then(async () => {
   if (wizard.finalHidden.join(',') !== '4') return done({ ok: false, stage: 'wizard-nav', wizard });
   log('wizard ok');
 
+  // Device-code pane: the tab exists, switching to it renders, and requesting a
+  // code paints the code + verification link.
+  const dcPane = await js(`
+    (async () => {
+      const tab = document.querySelector('[data-tab="devicecode"]');
+      if (!tab) return { ok: false, stage: 'tab-missing' };
+      tab.click();
+      await new Promise((r) => setTimeout(r, 400));
+      const btn = document.querySelector('[data-dc-new="microsoft"]');
+      if (!btn) return { ok: false, stage: 'new-button-missing' };
+      btn.click();
+      const detail = document.getElementById('dc-detail');
+      for (let i = 0; i < 80; i++) {
+        if (document.getElementById('dc-code')) break;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      const code = document.getElementById('dc-code');
+      const list = document.querySelectorAll('#dc-list li[data-dc]').length;
+      const countdown = document.getElementById('dc-countdown');
+      const actions = ['dc-lure', 'dc-savelure'].filter((id) => document.getElementById(id));
+      return {
+        ok: Boolean(code),
+        code: code ? code.textContent.trim() : null,
+        link: (document.querySelector('#dc-open-verify') || {}).textContent || null,
+        countdown: countdown ? countdown.textContent.trim() : null,
+        list,
+        actions,
+        sessions: window.__aitmRenderer.dc.list().length
+      };
+    })()
+  `);
+  if (!dcPane.ok) return done({ ok: false, stage: 'devicecode-pane', dcPane });
+  if (!/\d\d:\d\d/.test(dcPane.countdown || '')) {
+    return done({ ok: false, stage: 'devicecode-countdown', dcPane });
+  }
+  if (dcPane.actions.length !== 2) return done({ ok: false, stage: 'devicecode-actions', dcPane });
+  if (!/^[A-Za-z0-9-]{4,20}$/.test(dcPane.code)) return done({ ok: false, stage: 'devicecode-code', dcPane });
+  if (dcPane.list < 1) return done({ ok: false, stage: 'devicecode-list', dcPane });
+  log('devicecode pane ok');
+
   return done({
     ok: true,
     stage: 'complete',
@@ -352,6 +413,7 @@ app.whenReady().then(async () => {
     secureTagged,
     editor: editorOk,
     wizard,
+    devicecode: dcPane,
     warnings: { count: warningCount, codes: warnCodes },
     exports: {
       jsonKeys: Object.keys(parsed),

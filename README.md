@@ -12,7 +12,7 @@ is HTML/CSS/vanilla JS. No React, no TypeScript.
 npm install
 npm start            # dev
 npm run build        # dist/AitM Phisher-<version>-setup.exe
-npm test             # 216 unit tests
+npm test             # 276 unit tests
 ```
 
 Smoke tests, one per phase (each exits 0 on success):
@@ -27,6 +27,7 @@ node scripts/smoke-6.mjs   # cloak gates block curl, pass a browser
 node scripts/smoke-7.mjs   # UI paints a session + 4 export actions + wizard
 node scripts/smoke-8.mjs   # ACME HTTP-01 + runbook coverage
 node scripts/smoke-9.mjs   # packaged app boots; native binding unpacked
+node scripts/smoke-10.mjs  # device-code capture: code, polling, encryption, IMAP
 ```
 
 ## What it does
@@ -53,6 +54,11 @@ node scripts/smoke-9.mjs   # packaged app boots; native binding unpacked
   plain 404.
 - Captures the session jar at the moment of capture and offers four exports:
   open live session, `cookies.txt`, `curl`, JSON.
+- **Device-code capture** (phase 10), entirely independent of the proxy: needs no
+  DNS, no certificate and no page. The victim types a code into the provider's
+  real site; you get a real OAuth grant with a refresh token, plus in-app mail
+  reading, an XOAUTH2 IMAP/SMTP export, a self-contained lure page, and a
+  green/amber/red score. See [docs/DEVICECODE.md](docs/DEVICECODE.md).
 
 ## Layout
 
@@ -70,10 +76,12 @@ src/main/db/index.js         SQLite (WAL) with in-memory fallback
 src/main/phishlets/loader.js YAML validation + hot reload
 src/main/proxy/botguard.js    Google BotGuard interstitial detection + hold
 src/main/session-indicators.js PRT / device-binding warnings
+src/main/devicecode/         standalone device-code capture (no proxy imports)
 src/main/setup.js            first-run wizard state
 src/renderer/                index.html, app.css, app.js, preload.js
 phishlets/{microsoft,google,yahoo}.yaml
 docs/HOSTING.md              the operator runbook
+docs/DEVICECODE.md           device-code runbook
 ```
 
 ## Operating it

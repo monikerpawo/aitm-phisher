@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none';" />
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none';" />
   <title>AitM Phisher</title>
   <link rel="stylesheet" href="app.css" />
 </head>
@@ -23,6 +23,7 @@
 
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="sessions" role="tab">Sessions</button>
+    <button class="tab" data-tab="devicecode" role="tab">Device code</button>
     <button class="tab" data-tab="phishlets" role="tab">Phishlets</button>
     <button class="tab" data-tab="lures" role="tab">Lures</button>
     <button class="tab" data-tab="log" role="tab">Request log</button>
@@ -44,6 +45,33 @@
 
         <section class="detail-panel" id="session-detail">
           <div class="empty-state">Select a session to inspect credentials, cookies and exports.</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Device code ---------------------------------------------------- -->
+    <section class="pane" id="pane-devicecode">
+      <div class="split dc-split">
+        <aside class="list-panel">
+          <div class="panel-head">
+            <h2>Device codes</h2>
+            <span class="count" id="dc-count">0</span>
+          </div>
+          <div class="dc-new">
+            <button class="btn small" data-dc-new="microsoft">+ Microsoft</button>
+            <button class="btn small" data-dc-new="google">+ Google</button>
+          </div>
+          <ul class="session-list" id="dc-list">
+            <li class="empty">No device codes yet.</li>
+          </ul>
+          <div class="dc-idents" id="dc-idents"></div>
+        </aside>
+
+        <section class="detail-panel" id="dc-detail">
+          <div class="empty-state">
+            A device-code capture needs no DNS, no certificate and no phishing page:
+            the victim types a short code into the provider's own site. Start one above.
+          </div>
         </section>
       </div>
     </section>

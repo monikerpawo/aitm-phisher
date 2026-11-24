@@ -173,3 +173,61 @@ tripped the `captures.session_id` foreign key. `persistHits` now guarantees the
 row for every path. Alternative: a separate session-create call in each
 endpoint - three places to forget.
 
+## D21 - The device-code module is deliberately standalone
+
+Phase 10 forbids imports from src/main/proxy/, route registration, and any
+HTTPS listener. The module therefore has its own http helper, errors, providers,
+crypto and mail client rather than reusing the proxy's. The only shared surfaces
+are the DB file, the session schema and the sidebar. A smoke assertion walks
+every require() under src/main/devicecode and fails if any resolves into proxy/.
+The cost is some duplicated plumbing; the benefit is that the whole path can be
+tested, and shipped, with an empty phishlets/ directory.
+
+## D22 - captures are unique per (session, channel, name)
+
+Migration v1 adds a unique index on (captures.session_id, captures.method,
+captures.name) and backfills legacy rows with method='proxy'. `method` on a
+capture is the *channel*, not the HTTP verb (legacy rows stored the verb), so the
+two channels coexist on one session without overwriting each other. This
+supersedes the append-only rule in D6: the current value lives in captures, the
+immutability lives in snapshots. Rows that would violate the index are collapsed
+to the newest before the index is created, so the migration is safe on an
+existing database.
+
+## D23 - Migration runs before prepare(), and is asserted before use
+
+The upsert statements name columns only the migration adds, so on a pre-phase-10
+database preparing first fails with "no column named method". The constructor now
+runs migrate() before prepare(). engine.start() calls db.migrate() +
+db.assertSchema() before anything else may start, and the device-code module is
+only constructed once that passes. The migration is idempotent (user_version
+gate, table_info-guarded ALTERs) and both the SQL and memory stores implement it.
+
+## D24 - Google's device flow cannot request Gmail scopes
+
+Verified live: requesting https://mail.google.com/ (and every gmail.* scope)
+against oauth2.googleapis.com/device/code returns "invalid_scope: Invalid device
+flow scope", which 400s the *whole* request. Google's allow-list for this flow is
+openid/email/profile (plus drive/youtube, which then fail with restricted_client
+unless the client is enabled). Also verified: the client must be of type "TVs and
+Limited Input devices" - a web or desktop client id gives "invalid_client: Invalid
+client type", which reads like a bad id but is a bad type. The default Google scope
+list is therefore openid/email/profile/offline_access and the Google scope note
+says so. The distinction matters for diagnosis: invalid_scope is flow-level,
+restricted_client is client-level.
+
+## D25 - Keepalive is bounded and never fatal
+
+One timer per session, refreshing 5 minutes before expiry, with exponential
+backoff on transient failures and a hard stop on invalid_grant (status
+'revoked'). Every tick is wrapped so an unexpected throw cannot kill the module,
+and the timer is unref'd so it never holds a process open.
+
+## D26 - Tokens are AES-256-GCM under a keychain-wrapped key
+
+A random 32-byte data key is wrapped by Electron safeStorage (DPAPI / Keychain /
+libsecret) and stored in data/devicekey; the tokens themselves are AES-256-GCM
+with a fresh IV per value. When safeStorage is unavailable (headless smoke run)
+the key is stored unwrapped at 0600 and the same cipher still applies, so the
+ciphertext format never changes and moving to a keychain later only re-wraps the
+key. safeStorage is injected, so the module has no electron dependency.

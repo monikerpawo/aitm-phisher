@@ -47,6 +47,23 @@ contextBridge.exposeInMainWorld('api', {
     complete: (patch) => ipcRenderer.invoke('setup:complete', patch)
   },
 
+  dc: {
+    describe: () => ipcRenderer.invoke('dc:describe'),
+    begin: (provider, options) => ipcRenderer.invoke('dc:begin', { provider, options }),
+    cancel: (sessionId) => ipcRenderer.invoke('dc:cancel', sessionId),
+    detail: (sessionId) => ipcRenderer.invoke('dc:detail', sessionId),
+    reissue: (sessionId) => ipcRenderer.invoke('dc:reissue', sessionId),
+    lure: (sessionId, options) => ipcRenderer.invoke('dc:lure', { sessionId, options }),
+    saveLure: (sessionId, options) => ipcRenderer.invoke('dc:saveLure', { sessionId, options }),
+    config: (patch) => ipcRenderer.invoke('dc:config', patch),
+    export: (sessionId, format) => ipcRenderer.invoke('dc:export', { sessionId, format }),
+    openWebmail: (sessionId) => ipcRenderer.invoke('dc:openWebmail', sessionId),
+    listMail: (sessionId, limit) => ipcRenderer.invoke('dc:listMail', { sessionId, limit }),
+    readMail: (sessionId, id) => ipcRenderer.invoke('dc:readMail', { sessionId, id }),
+    identities: () => ipcRenderer.invoke('dc:identities'),
+    identity: (identityId) => ipcRenderer.invoke('dc:identity', identityId)
+  },
+
   log: {
     tail: (limit) => ipcRenderer.invoke('log:tail', limit),
     recent: () => ipcRenderer.invoke('log:recent')
@@ -58,7 +75,7 @@ contextBridge.exposeInMainWorld('api', {
   on: (channel, handler) => {
     const allowed = new Set([
       'engine:log', 'engine:request', 'engine:capture', 'engine:sessions',
-      'engine:phishlets', 'engine:status'
+      'engine:phishlets', 'engine:status', 'engine:devicecode'
     ]);
     if (!allowed.has(channel)) throw new Error(`channel not allowed: ${channel}`);
     const wrapped = (_event, payload) => handler(payload);

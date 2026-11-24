@@ -71,8 +71,7 @@ if (report.errorLog && report.errorLog.length) {
   fail('uncaught errors while driving the app');
 }
 if (exitCode !== 0) fail(`driver exited ${exitCode}`);
-if (!report.wizard || !report.wizard.opened) fail('first-run wizard did not open');
-if (report.wizard.pages !== 4) fail(`wizard has ${report.wizard.pages} steps, expected 4`);
+if (!report.wizard || !report.wizard.opened) fail('first-run wizard did not open');if (report.wizard.pages !== 4) fail(`wizard has ${report.wizard.pages} steps, expected 4`);
 if (report.wizard.finalHidden.join(',') !== '4') fail('wizard did not reach the final step');
 const checks = report.wizard.checkText || [];
 const domainCheck = checks.find((c) => c.startsWith('wz-domain-check=')) || '';
@@ -82,11 +81,17 @@ if (!/(wizard-check ok|wizard-check warn)/.test(domainCheck)) {
   fail(`wizard domain check did not validate: ${domainCheck}`);
 }
 
+if (!report.devicecode) fail('device-code pane was not exercised');
+if (!report.devicecode.code) fail('device-code pane rendered no code');
+if (report.devicecode.list < 1) fail('device-code session did not appear in the list');
+if (!/\d\d:\d\d/.test(report.devicecode.countdown)) fail(`countdown not rendered: ${report.devicecode.countdown}`);
+
 process.stdout.write(
   `SMOKE-7-PASS sessions=${report.sessions.length} hostTag=${report.hostTagged} ` +
   `secureTag=${report.secureTagged} jsonKeys=${report.exports.jsonKeys.length} ` +
   `cookies=${report.exports.cookies} liveCookies=${report.exports.liveCookies} ` +
   `editor=${report.editor.name}/${report.editor.bytes}B wizard=${report.wizard.steps || 4}steps ` +
-  `warnings=${report.warnings.count}(${report.warnings.codes.join(',')})\n`
+  `warnings=${report.warnings.count}(${report.warnings.codes.join(',')}) ` +
+  `devicecode=${report.devicecode.code}\n`
 );
 process.exit(0);

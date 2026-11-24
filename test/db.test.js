@@ -30,14 +30,32 @@ test('sqlite store creates schema and persists a session', () => {
   reopened.close();
 });
 
-test('captures are append-only: a second write never mutates the first', () => {
+test('captures are unique per (session, channel, name); the newest wins', () => {
+  // Phase 10 made this an upsert: one row per (session, channel, name), so a
+  // re-captured field updates in place instead of piling up, and the two
+  // channels can coexist on one session. The immutable record lives in
+  // snapshots; this table is the current value.
   const db = openDb(tmpFile('t.sqlite'));
   db.ensureSession({ sessionId: 's1', phishlet: 'google', host: 'h', at: 1000 });
   db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'password', value: 'one' });
   db.addCapture({ sessionId: 's1', at: 2000, kind: 'credential', name: 'password', value: 'two' });
   const got = db.getSession('s1');
-  assert.deepStrictEqual(got.captures.map((c) => c.value), ['one', 'two']);
-  assert.strictEqual(got.creds_count, 2);
+  assert.deepStrictEqual(got.captures.map((c) => c.value), ['two']);
+  assert.strictEqual(got.captures[0].at, 2000, 'the newest write is the one kept');
+
+  // A different name, and a different channel, each get their own row.
+  db.addCapture({ sessionId: 's1', at: 3000, kind: 'credential', name: 'username', value: 'u' });
+  db.addCapture({ sessionId: 's1', at: 4000, kind: 'token', name: 'password', value: 'dc', method: 'devicecode' });
+  const rows = db.getSession('s1').captures.map((c) => `${c.method}:${c.name}=${c.value}`);
+  assert.deepStrictEqual(rows.sort(), ['devicecode:password=dc', 'proxy:password=two', 'proxy:username=u']);
+  db.close();
+});
+
+test('captures default to the proxy channel', () => {
+  const db = openDb(tmpFile('t.sqlite'));
+  db.ensureSession({ sessionId: 's1', phishlet: 'google', host: 'h', at: 1000 });
+  db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'u', value: 'v' });
+  assert.strictEqual(db.getSession('s1').captures[0].method, 'proxy');
   db.close();
 });
 
@@ -153,8 +171,28 @@ test('openDb falls back to memory when the native binding is broken', () => {
 
 test('SqliteStore uses WAL journal mode', () => {
   const db = openDb(tmpFile('wal.sqlite'));
-  if (db.kind === 'sqlite') {
-    assert.strictEqual(db.db.pragma('journal_mode', { simple: true }), 'wal');
-  }
+  assert.strictEqual(db.kind, 'sqlite');
+  assert.strictEqual(db.db.pragma('journal_mode', { simple: true }), 'wal');
   db.close();
+});
+
+test('migration is idempotent and sets the schema version', () => {
+  const file = tmpFile('migrate.sqlite');
+  const db = openDb(file);
+  assert.strictEqual(db.schemaVersion(), 1);
+  assert.strictEqual(db.migrate(), 1, 'a second migration is a no-op');
+  assert.strictEqual(db.assertSchema(), true);
+  db.close();
+  const again = openDb(file);
+  assert.strictEqual(again.schemaVersion(), 1, 'version survives a reopen');
+  assert.strictEqual(again.migrate(), 1);
+  again.close();
+});
+
+test('assertSchema throws on an unmigrated store', () => {
+  const { MemoryStore } = require('../src/main/db');
+  const store = new MemoryStore(tmpFile('assert.db'));
+  assert.throws(() => store.assertSchema(), /not migrated/);
+  store.migrate();
+  assert.strictEqual(store.assertSchema(), true);
 });

@@ -15,6 +15,7 @@ const { ProxyServer, compilePhishlet } = require('./proxy/server');
 const { Cloak, LureStore } = require('./proxy/cloak');
 const { BotGuard } = require('./proxy/botguard');
 const { sessionWarnings, indicatorsFor } = require('./session-indicators');
+const { DeviceCodeManager } = require('./devicecode');
 const { CookieJar, JarStore } = require('./proxy/cookies');
 const { AcmeManager, STAGING, PRODUCTION } = require('./certs/acme');
 const { Setup, validateDomain, validatePorts, checkDns } = require('./setup');
@@ -46,6 +47,10 @@ class Engine extends EventEmitter {
     this.requests = [];
     this.maxRequests = options.maxRequests || 500;
     this.openExternal = options.openExternal || ((url) => shell.openExternal(url));
+    this.lureDir = options.lureDir || path.join(this.root, 'lures');
+    // Injected from Electron's safeStorage; absent under a plain-node smoke run.
+    this.safeStorage = options.safeStorage || null;
+    this.clock = options.clock || (() => Date.now());
   }
 
   // ------------------------------------------------------------------ boot
@@ -56,6 +61,11 @@ class Engine extends EventEmitter {
     fs.mkdirSync(this.certDir, { recursive: true });
 
     this.db = openDb(path.join(this.dataDir, 'aitm.sqlite'));
+    // Schema first, before anything else may start. A pre-phase-10 database is
+    // migrated here; an already-migrated one is a no-op. If the assertion
+    // fails, boot fails loudly rather than half-working.
+    this.db.migrate();
+    this.db.assertSchema();
     this.db.setMeta('startedAt', Date.now());
 
     this.lures = new LureStore({});
@@ -104,6 +114,21 @@ class Engine extends EventEmitter {
       log: (type, detail) => this.emit('log', { type, ...detail })
     });
 
+    // Phase 10. Constructed only after the schema assertion above has passed.
+    // It shares the DB file and the session schema and nothing else: it does
+    // not import the proxy and owns no HTTPS listener.
+    this.devicecode = new DeviceCodeManager({
+      db: this.db,
+      dataDir: this.dataDir,
+      lureDir: this.lureDir,
+      safeStorage: this.safeStorage,
+      openExternal: (url) => this.openExternal(url),
+      clock: this.clock,
+      log: (type, detail) => this.emit('log', { type, ...detail })
+    });
+    this.devicecode.onUpdate = (update) => this.emit('devicecode', update);
+    await this.devicecode.start();
+
     await this.proxy.start();
     this.started = true;
     this.emit('started', this.status());
@@ -115,6 +140,7 @@ class Engine extends EventEmitter {
     this.started = false;
     this.loader.unwatch();
     await this.proxy.stop();
+    if (this.devicecode) await this.devicecode.stop();
     await this.live.stop();
     this.db.close();
     this.emit('stopped');
@@ -133,7 +159,9 @@ class Engine extends EventEmitter {
       sessions: this.db ? this.db.count() : 0,
       certs: this.proxy ? this.proxy.ca.list() : [],
       caFingerprint: this.proxy ? this.proxy.ca.fingerprint() : null,
-      certReport: this.started ? this.certReport() : []
+      certReport: this.started ? this.certReport() : [],
+      devicecode: this.devicecode ? this.devicecode.describe() : null,
+      schemaVersion: this.db ? this.db.schemaVersion() : null
     };
   }
 
@@ -360,6 +388,74 @@ class Engine extends EventEmitter {
 
   caPem() {
     return this.proxy ? this.proxy.ca.caPem() : null;
+  }
+
+  // -------------------------------------------------------------- devicecode
+  // Thin delegates. The module owns its own state; the engine just exposes it
+  // over IPC and projects its results into the shared DB.
+
+  dcDescribe() {
+    if (!this.devicecode) return null;
+    return { ...this.devicecode.describe(), sessions: this.devicecode.listSessions() };
+  }
+
+  dcBegin(provider, options) {
+    const started = this.devicecode.begin(provider, options || {});
+    return { ...started, sessions: this.devicecode.listSessions() };
+  }
+
+  dcCancel(sessionId) {
+    this.devicecode.cancel(sessionId);
+    return this.devicecode.listSessions();
+  }
+
+  dcDetail(sessionId) {
+    return this.devicecode.sessionDetail(sessionId);
+  }
+
+  dcWriteLure(sessionId, options) {
+    const result = this.devicecode.writeLure(sessionId, options || {});
+    return { ...result, filename: result.path ? path.basename(result.path) : null };
+  }
+
+  dcSaveConfig(patch) {
+    const config = this.devicecode.saveConfig(patch || {});
+    return { config, providers: this.devicecode.providerInfo() };
+  }
+
+  dcExport(sessionId, format) {
+    if (format === 'json') {
+      const content = JSON.stringify(this.devicecode.exportJson(sessionId), null, 2);
+      return { format, filename: `devicecode-${sessionId}.json`, content };
+    }
+    if (format === 'curl') {
+      return { format, filename: `devicecode-${sessionId}.sh`, content: this.devicecode.exportCurl(sessionId) };
+    }
+    if (format === 'mailconfig') {
+      const content = JSON.stringify(this.devicecode.buildMailConfig(sessionId), null, 2);
+      return { format, filename: `mailconfig-${sessionId}.json`, content };
+    }
+    throw new Error(`unknown device-code export: ${format}`);
+  }
+
+  dcIdentity(identityId) {
+    return this.devicecode.identityDetail(identityId);
+  }
+
+  dcIdentities() {
+    return this.devicecode.identities();
+  }
+
+  dcListMail(sessionId, limit) {
+    return this.devicecode.listMail(sessionId, limit);
+  }
+
+  dcReadMail(sessionId, id) {
+    return this.devicecode.readMail(sessionId, id);
+  }
+
+  dcOpenWebmail(sessionId) {
+    return this.devicecode.openWebmail(sessionId);
   }
 
   // ------------------------------------------------------------------ setup

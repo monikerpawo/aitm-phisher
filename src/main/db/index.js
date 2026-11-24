@@ -23,6 +23,16 @@ PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS identities (
+  id            TEXT PRIMARY KEY,
+  upn           TEXT NOT NULL UNIQUE,
+  provider      TEXT NOT NULL,
+  display_name  TEXT,
+  created_at    INTEGER NOT NULL,
+  last_seen     INTEGER NOT NULL,
+  notes         TEXT
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   id            TEXT PRIMARY KEY,
   phishlet      TEXT NOT NULL,
@@ -85,6 +95,24 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 `;
 
+// Columns later migrations add. Kept as data so the migration is a loop rather
+// than a wall of near-identical ALTERs.
+const SESSION_COLUMNS = [
+  ['method', "TEXT NOT NULL DEFAULT 'proxy'"],
+  ['provider', "TEXT NOT NULL DEFAULT 'proxy'"],
+  ['identity_id', 'TEXT'],
+  ['score', 'TEXT'],
+  ['expires_at', 'INTEGER'],
+  ['upn', 'TEXT'],
+  ['state', 'TEXT']
+];
+
+// The one index phase 10 hangs off. Captures become "one row per (session,
+// channel, name)" so a proxy capture and a device-code capture can coexist on
+// the same session without either overwriting the other.
+const CAPTURE_UNIQUE = 'idx_captures_channel_name';
+const CAPTURE_METHODS = ['proxy', 'devicecode'];
+
 class SqliteStore {
   constructor(file) {
     this.file = file;
@@ -94,6 +122,10 @@ class SqliteStore {
     this.db = new Database(file);
     this.db.pragma('journal_mode = WAL');
     this.db.exec(SCHEMA);
+    // Migration must run before prepare(): the upsert statements name columns
+    // that only the migration adds to a pre-phase-10 database, so preparing
+    // first fails with "no column named method".
+    this.migrate();
     this.prepare();
   }
 
@@ -101,14 +133,28 @@ class SqliteStore {
     const db = this.db;
     this.stmt = {
       upsertSession: db.prepare(`
-        INSERT INTO sessions (id, phishlet, host, first_seen, last_seen, ip, user_agent, referer)
-        VALUES (@id, @phishlet, @host, @at, @at, @ip, @ua, @referer)
+        INSERT INTO sessions (id, phishlet, host, first_seen, last_seen, ip, user_agent, referer, method, provider, upn, state, expires_at, score)
+        VALUES (@id, @phishlet, @host, @at, @at, @ip, @ua, @referer, @method, @provider, @upn, @state, @expires_at, @score)
         ON CONFLICT (id) DO UPDATE SET
           last_seen = excluded.last_seen,
           ip = COALESCE(excluded.ip, sessions.ip),
           user_agent = COALESCE(excluded.user_agent, sessions.user_agent),
-          referer = COALESCE(excluded.referer, sessions.referer)
+          referer = COALESCE(excluded.referer, sessions.referer),
+          upn = COALESCE(excluded.upn, sessions.upn),
+          state = COALESCE(excluded.state, sessions.state),
+          expires_at = COALESCE(excluded.expires_at, sessions.expires_at),
+          score = COALESCE(excluded.score, sessions.score)
       `),
+      linkIdentity: db.prepare('UPDATE sessions SET identity_id = @identity_id, upn = COALESCE(@upn, upn) WHERE id = @id'),
+      setScore: db.prepare('UPDATE sessions SET score = @score, last_seen = @at WHERE id = @id'),
+      rewriteMethod: db.prepare("UPDATE captures SET method = 'proxy' WHERE method IS NULL OR method NOT IN ('proxy','devicecode')"),
+      dropDuplicateCaptures: db.prepare(`
+        DELETE FROM captures WHERE rowid NOT IN (
+          SELECT MAX(rowid) FROM captures GROUP BY session_id, method, name
+        )
+      `),
+      indexExists: db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name = ?"),
+      getVersion: db.prepare('PRAGMA user_version'),
       bumpCounts: db.prepare(`
         UPDATE sessions SET
           creds_count = (SELECT COUNT(*) FROM captures WHERE session_id = sessions.id AND kind = 'credential'),
@@ -120,7 +166,26 @@ class SqliteStore {
       insertCapture: db.prepare(`
         INSERT INTO captures (id, session_id, at, kind, name, value, source, url, method, phishlet)
         VALUES (@id, @session_id, @at, @kind, @name, @value, @source, @url, @method, @phishlet)
+        ON CONFLICT (session_id, method, name) DO UPDATE SET
+          at = excluded.at,
+          kind = excluded.kind,
+          value = excluded.value,
+          source = excluded.source,
+          url = excluded.url,
+          phishlet = excluded.phishlet
       `),
+      upsertIdentity: db.prepare(`
+        INSERT INTO identities (id, upn, provider, display_name, created_at, last_seen, notes)
+        VALUES (@id, @upn, @provider, @display_name, @at, @at, @notes)
+        ON CONFLICT (upn) DO UPDATE SET
+          last_seen = excluded.last_seen,
+          display_name = COALESCE(excluded.display_name, identities.display_name)
+      `),
+      getIdentity: db.prepare('SELECT * FROM identities WHERE upn = ?'),
+      getIdentityById: db.prepare('SELECT * FROM identities WHERE id = ?'),
+      listIdentities: db.prepare('SELECT * FROM identities ORDER BY last_seen DESC LIMIT ?'),
+      sessionIdentity: db.prepare('SELECT identity_id FROM sessions WHERE id = ?'),
+      sessionsForIdentity: db.prepare('SELECT * FROM sessions WHERE identity_id = ? ORDER BY last_seen DESC'),
       insertSnapshot: db.prepare(`
         INSERT INTO snapshots (id, session_id, at, reason, cookies_json)
         VALUES (@id, @session_id, @at, @reason, @cookies_json)
@@ -147,7 +212,7 @@ class SqliteStore {
     };
   }
 
-  ensureSession({ sessionId, phishlet, host, at, ip, ua, referer }) {
+  ensureSession({ sessionId, phishlet, host, at, ip, ua, referer, method, provider, upn, state, expiresAt, score }) {
     this.stmt.upsertSession.run({
       id: sessionId,
       phishlet: phishlet || 'unknown',
@@ -155,8 +220,63 @@ class SqliteStore {
       at: at || Date.now(),
       ip: ip || null,
       ua: ua || null,
-      referer: referer || null
+      referer: referer || null,
+      method: method || 'proxy',
+      provider: provider || phishlet || 'proxy',
+      upn: upn || null,
+      state: state || null,
+      expires_at: expiresAt || null,
+      score: score || null
     });
+  }
+
+  // Identity is the only layer proxy and device-code sessions merge at, and
+  // only once a UPN is known.
+  upsertIdentity({ upn, provider, displayName, at, notes }) {
+    if (!upn) return null;
+    const clean = String(upn).trim().toLowerCase();
+    if (!clean) return null;
+    this.stmt.upsertIdentity.run({
+      id: uuid(),
+      upn: clean,
+      provider: provider || 'unknown',
+      display_name: displayName || null,
+      at: at || Date.now(),
+      notes: notes || null
+    });
+    return this.stmt.getIdentity.get(clean);
+  }
+
+  getIdentity(upn) {
+    if (!upn) return null;
+    return this.stmt.getIdentity.get(String(upn).trim().toLowerCase()) || null;
+  }
+
+  getIdentityById(id) {
+    return id ? this.stmt.getIdentityById.get(id) || null : null;
+  }
+
+  listIdentities(limit = 200) {
+    return this.stmt.listIdentities.all(limit);
+  }
+
+  sessionsForIdentity(identityId) {
+    return this.stmt.sessionsForIdentity.all(identityId);
+  }
+
+  linkSessionIdentity(sessionId, identityId, upn) {
+    this.stmt.linkIdentity.run({ id: sessionId, identity_id: identityId, upn: upn || null });
+  }
+
+  setScore(sessionId, score, at) {
+    this.stmt.setScore.run({ id: sessionId, score, at: at || Date.now() });
+  }
+
+  // Status is the session lifecycle ('pending'|'captured'|'revoked'|...).
+  // setStatus is distinct from the internal statement name to keep callers
+  // readable.
+  setStatus(sessionId, status, at) {
+    this.stmt.setStatus.run({ id: sessionId, status, at: at || Date.now() });
   }
 
   addCapture(c) {
@@ -169,7 +289,10 @@ class SqliteStore {
       value: c.value === undefined || c.value === null ? null : String(c.value),
       source: c.source || '',
       url: c.url || '',
-      method: c.method || '',
+      // `method` on a capture is the *channel*, not the HTTP verb: 'proxy' or
+      // 'devicecode'. Legacy rows stored the verb and are backfilled by the
+      // migration.
+      method: c.method || 'proxy',
       phishlet: c.phishlet || ''
     };
     this.stmt.insertCapture.run(row);
@@ -249,6 +372,88 @@ class SqliteStore {
     return this.stmt.countSessions.get().n;
   }
 
+  // ------------------------------------------------------------------ migrate
+
+  hasColumn(table, column) {
+    return this.db.pragma(`table_info(${table})`).some((c) => c.name === column);
+  }
+  // Idempotent. `user_version` gates the versioned steps; the ALTERs are
+  // guarded by table_info so a database created from the current SCHEMA (which
+  // already has the columns) migrates to the same place as an old one.
+  //
+  // Uses its own short-lived prepared statements rather than `this.stmt`,
+  // because it runs before `prepare()`.
+  migrate() {
+    const db = this.db;
+    const version = db.prepare('PRAGMA user_version').get().user_version || 0;
+
+    // --- step 1: captures become unique per (session, channel, name) --------
+    // Backfill legacy rows (which stored an HTTP verb) with the proxy channel,
+    // then drop the duplicates the unique index cannot tolerate. The surviving
+    // row per group is the most recently inserted, which is the one a reader
+    // would expect.
+    db.prepare("UPDATE captures SET method = 'proxy' WHERE method IS NULL OR method NOT IN ('proxy','devicecode')").run();
+    db.prepare(`
+      DELETE FROM captures WHERE rowid NOT IN (
+        SELECT MAX(rowid) FROM captures GROUP BY session_id, method, name
+      )
+    `).run();
+
+    const hasColumn = (table, column) => db.pragma(`table_info(${table})`).some((c) => c.name === column);
+    for (const [name, decl] of SESSION_COLUMNS) {
+      if (!hasColumn('sessions', name)) {
+        db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${decl}`);
+      }
+    }
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS identities (
+        id            TEXT PRIMARY KEY,
+        upn           TEXT NOT NULL UNIQUE,
+        provider      TEXT NOT NULL,
+        display_name  TEXT,
+        created_at    INTEGER NOT NULL,
+        last_seen     INTEGER NOT NULL,
+        notes         TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS ${CAPTURE_UNIQUE} ON captures (session_id, method, name);
+      CREATE INDEX IF NOT EXISTS idx_captures_method ON captures (method, at DESC);
+      CREATE INDEX IF NOT EXISTS idx_sessions_method ON sessions (method, last_seen DESC);
+      CREATE INDEX IF NOT EXISTS idx_sessions_identity ON sessions (identity_id, last_seen DESC);
+      CREATE INDEX IF NOT EXISTS idx_identities_upn ON identities (upn);
+    `);
+
+    if (version < 1) db.exec('PRAGMA user_version = 1');
+    return db.prepare('PRAGMA user_version').get().user_version || 0;
+  }
+
+  // Throws when the surfaces phase 10 depends on are absent. Called before the
+  // device-code module is constructed.
+  assertSchema() {
+    const missing = [];
+    if (!this.stmt.indexExists.get(CAPTURE_UNIQUE)) missing.push(CAPTURE_UNIQUE);
+    if (!this.stmt.indexExists.get('idx_identities_upn')) missing.push('idx_identities_upn');
+    if (!this.hasColumn('sessions', 'identity_id')) {
+      missing.push('sessions.identity_id');
+    }
+    if (!this.hasColumn('sessions', 'method')) {
+      missing.push('sessions.method');
+    }
+    if (!this.hasColumn('captures', 'method')) {
+      missing.push('captures.method');
+    }
+    const version = this.schemaVersion();
+    if (version < 1) missing.push('user_version<1');
+    if (missing.length) {
+      throw new Error(`schema assertion failed, missing: ${missing.join(', ')}`);
+    }
+    return true;
+  }
+
+  schemaVersion() {
+    return this.stmt.getVersion.get().user_version || 0;
+  }
+
   setMeta(key, value) {
     this.stmt.setMeta.run(key, JSON.stringify(value));
   }
@@ -278,8 +483,7 @@ class SqliteStore {
 
 // In-memory + JSONL fallback with the same public surface. Deliberately not a
 // SQL engine: it exists so a missing native binding never bricks the app.
-class MemoryStore {
-  constructor(file) {
+class MemoryStore {  constructor(file) {
     this.file = file;
     this.kind = 'memory';
     this.sessions = new Map();
@@ -287,6 +491,8 @@ class MemoryStore {
     this.snapshots = [];
     this.log = [];
     this.meta = new Map();
+    this.identities = new Map();
+    this.version = 0;
     if (file) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       this.journal = `${file}.jsonl`;
@@ -305,6 +511,8 @@ class MemoryStore {
         if (e.type === 'snapshot') this.snapshots.push(e.data);
         if (e.type === 'log') this.log.push(e.data);
         if (e.type === 'meta') this.meta.set(e.data.key, e.data.value);
+        if (e.type === 'identity') this.identities.set(e.data.upn, e.data);
+        if (e.type === 'version') this.version = e.data;
       } catch (err) {
         // Torn line from a crash: skip it.
       }
@@ -320,34 +528,108 @@ class MemoryStore {
     }
   }
 
-  ensureSession({ sessionId, phishlet, host, at, ip, ua, referer }) {
+  ensureSession({ sessionId, phishlet, host, at, ip, ua, referer, method, provider, upn, state, expiresAt, score }) {
     const now = at || Date.now();
     const prev = this.sessions.get(sessionId);
     const row = prev
-      ? { ...prev, last_seen: now, ip: ip || prev.ip, user_agent: ua || prev.user_agent, referer: referer || prev.referer }
+      ? {
+        ...prev,
+        last_seen: now,
+        ip: ip || prev.ip,
+        user_agent: ua || prev.user_agent,
+        referer: referer || prev.referer,
+        upn: upn || prev.upn,
+        state: state || prev.state,
+        expires_at: expiresAt || prev.expires_at,
+        score: score || prev.score
+      }
       : {
         id: sessionId, phishlet: phishlet || 'unknown', host: host || '',
         first_seen: now, last_seen: now, ip: ip || null, user_agent: ua || null,
-        referer: referer || null, creds_count: 0, cookie_count: 0, status: 'open'
+        referer: referer || null, creds_count: 0, cookie_count: 0, status: 'open',
+        method: method || 'proxy', provider: provider || phishlet || 'proxy',
+        upn: upn || null, state: state || null, expires_at: expiresAt || null,
+        score: score || null, identity_id: null
       };
     this.sessions.set(sessionId, row);
     this.append({ type: 'session', data: row });
   }
 
+  upsertIdentity({ upn, provider, displayName, at, notes }) {
+    if (!upn) return null;
+    const clean = String(upn).trim().toLowerCase();
+    if (!clean) return null;
+    const now = at || Date.now();
+    const prev = this.identities.get(clean);
+    const row = prev
+      ? { ...prev, last_seen: now, display_name: displayName || prev.display_name }
+      : {
+        id: uuid(), upn: clean, provider: provider || 'unknown',
+        display_name: displayName || null, created_at: now, last_seen: now, notes: notes || null
+      };
+    this.identities.set(clean, row);
+    this.append({ type: 'identity', data: row });
+    return row;
+  }
+
+  getIdentity(upn) {
+    return upn ? this.identities.get(String(upn).trim().toLowerCase()) || null : null;
+  }
+
+  getIdentityById(id) {
+    if (!id) return null;
+    for (const row of this.identities.values()) if (row.id === id) return row;
+    return null;
+  }
+
+  listIdentities(limit = 200) {
+    return [...this.identities.values()].sort((a, b) => b.last_seen - a.last_seen).slice(0, limit);
+  }
+
+  sessionsForIdentity(identityId) {
+    return [...this.sessions.values()]
+      .filter((s) => s.identity_id === identityId)
+      .sort((a, b) => b.last_seen - a.last_seen);
+  }
+
+  linkSessionIdentity(sessionId, identityId, upn) {
+    const s = this.sessions.get(sessionId);
+    if (!s) return;
+    s.identity_id = identityId;
+    if (upn) s.upn = upn;
+  }
+
+  setScore(sessionId, score, at) {
+    const s = this.sessions.get(sessionId);
+    if (!s) return;
+    s.score = score;
+    s.last_seen = at || Date.now();
+  }
+
+  setStatus(sessionId, status, at) {
+    const s = this.sessions.get(sessionId);
+    if (!s) return;
+    s.status = status;
+    s.last_seen = at || Date.now();
+  }
+
+  // Mirrors the SQL unique index: one row per (session, channel, name).
   addCapture(c) {
-    const row = {
-      id: c.id || uuid(),
-      session_id: c.sessionId,
-      at: c.at || Date.now(),
-      kind: c.kind,
-      name: c.name,
-      value: c.value === undefined || c.value === null ? null : String(c.value),
-      source: c.source || '',
-      url: c.url || '',
-      method: c.method || '',
-      phishlet: c.phishlet || ''
+    const method = c.method || 'proxy';
+    const existing = this.captures.find(
+      (x) => x.session_id === c.sessionId && x.method === method && x.name === c.name
+    );
+    const row = existing || {
+      id: c.id || uuid(), session_id: c.sessionId, at: c.at || Date.now(),
+      kind: c.kind, name: c.name, value: null, source: '', url: '', method, phishlet: ''
     };
-    this.captures.push(row);
+    row.at = c.at || Date.now();
+    row.kind = c.kind;
+    row.value = c.value === undefined || c.value === null ? null : String(c.value);
+    row.source = c.source || '';
+    row.url = c.url || '';
+    row.phishlet = c.phishlet || '';
+    if (!existing) this.captures.push(row);
     this.append({ type: 'capture', data: row });
     const s = this.sessions.get(row.session_id);
     if (s) {
@@ -416,6 +698,39 @@ class MemoryStore {
 
   count() {
     return this.sessions.size;
+  }
+
+  // Memory parity for the SQL migration. There is no user_version to set, so
+  // the version is tracked in memory and the journal records it.
+  migrate() {
+    for (const c of this.captures) {
+      if (!c.method || !['proxy', 'devicecode'].includes(c.method)) c.method = 'proxy';
+    }
+    // Enforce the same uniqueness the SQL index enforces, keeping the newest.
+    const byKey = new Map();
+    for (const c of this.captures) {
+      byKey.set(`${c.session_id}\u0000${c.method}\u0000${c.name}`, c);
+    }
+    this.captures = [...byKey.values()].sort((a, b) => a.at - b.at);
+    for (const s of this.sessions.values()) {
+      if (!s.method) s.method = 'proxy';
+      if (!s.provider) s.provider = s.phishlet || 'proxy';
+      if (s.identity_id === undefined) s.identity_id = null;
+    }
+    this.version = Math.max(this.version, 1);
+    this.append({ type: 'version', data: this.version });
+    return this.version;
+  }
+
+  assertSchema() {
+    this.version = this.version || 0;
+    if (this.version < 1) throw new Error('schema assertion failed: memory store not migrated');
+    if (!this.identities) throw new Error('schema assertion failed: identities missing');
+    return true;
+  }
+
+  schemaVersion() {
+    return this.version || 0;
   }
 
   setMeta(key, value) {

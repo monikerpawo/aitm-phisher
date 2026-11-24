@@ -103,6 +103,7 @@ function wireEngine() {
   engine.on('phishlets', (report) => send('engine:phishlets', report));
   engine.on('started', (status) => send('engine:status', status));
   engine.on('stopped', () => send('engine:status', { started: false }));
+  engine.on('devicecode', (update) => send('engine:devicecode', update));
 }
 
 function registerIpc() {
@@ -163,14 +164,42 @@ function registerIpc() {
 
   ipcMain.handle('sessions:openLive', (_e, id) => engine.openLiveSession(id));
 
-  ipcMain.handle('certs:list', () => (engine ? engine.certReport() : []));
-  ipcMain.handle('certs:ca', () => (engine ? engine.caPem() : null));
+  ipcMain.handle('certs:list', () => (engine ? engine.certReport() : []));  ipcMain.handle('certs:ca', () => (engine ? engine.caPem() : null));
   ipcMain.handle('certs:issue', (_e, spec) => engine.issueCert(spec || {}));
 
   ipcMain.handle('setup:status', () => engine.setupStatus());
   ipcMain.handle('setup:save', (_e, patch) => engine.saveSetup(patch || {}));
   ipcMain.handle('setup:dns', (_e, domain) => engine.setupDnsCheck(domain));
   ipcMain.handle('setup:complete', (_e, patch) => engine.completeSetup(patch || {}));
+
+  // --- device code (phase 10) ---------------------------------------------
+  ipcMain.handle('dc:describe', () => (engine ? engine.dcDescribe() : null));
+  ipcMain.handle('dc:begin', (_e, { provider, options }) => engine.dcBegin(provider, options));
+  ipcMain.handle('dc:cancel', (_e, sessionId) => engine.dcCancel(sessionId));
+  ipcMain.handle('dc:detail', (_e, sessionId) => engine.dcDetail(sessionId));
+  ipcMain.handle('dc:reissue', (_e, sessionId) => engine.devicecode.reissue(sessionId));
+  ipcMain.handle('dc:lure', (_e, { sessionId, options }) => engine.dcWriteLure(sessionId, options));
+  ipcMain.handle('dc:saveLure', async (_e, { sessionId, options }) => {
+    const result = engine.dcWriteLure(sessionId, options);
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: 'Save device-code lure',
+      defaultPath: result.filename || 'lure.html'
+    });
+    if (canceled || !filePath) return { ...result, canceled: true };
+    fs.writeFileSync(filePath, result.html, 'utf8');
+    return { ...result, canceled: false, savedTo: filePath };
+  });
+  ipcMain.handle('dc:config', (_e, patch) => engine.dcSaveConfig(patch));
+  ipcMain.handle('dc:export', (_e, { sessionId, format }) => {
+    const result = engine.dcExport(sessionId, format);
+    clipboard.writeText(result.content);
+    return { ...result, copied: true };
+  });
+  ipcMain.handle('dc:openWebmail', (_e, sessionId) => engine.dcOpenWebmail(sessionId));
+  ipcMain.handle('dc:listMail', (_e, { sessionId, limit }) => engine.dcListMail(sessionId, limit));
+  ipcMain.handle('dc:readMail', (_e, { sessionId, id }) => engine.dcReadMail(sessionId, id));
+  ipcMain.handle('dc:identities', () => (engine ? engine.dcIdentities() : []));
+  ipcMain.handle('dc:identity', (_e, identityId) => engine.dcIdentity(identityId));
 
   ipcMain.handle('log:tail', (_e, limit = 200) => (engine ? engine.requestLog(limit) : []));
   ipcMain.handle('log:recent', () => (engine ? engine.recentRequests() : []));
