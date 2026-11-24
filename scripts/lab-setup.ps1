@@ -9,9 +9,14 @@
 $ErrorActionPreference = 'Stop'
 
 # --- config ---------------------------------------------------------------
-# Keep in sync with phishlets/*.yaml (base_domain) and the app's ports.
-$BaseDomain = 'aitm.test'
-$HttpsPort  = 8443
+# Base domain comes from the app's saved first-run setup (the wizard), falling
+# back to the shipped default. Ports likewise.
+$SetupFile = Join-Path $env:APPDATA 'AitM Phisher\data\setup.json'
+$Setup = if (Test-Path $SetupFile) { Get-Content $SetupFile -Raw | ConvertFrom-Json } else { $null }
+$BaseDomain = if ($Setup -and $Setup.baseDomain) { $Setup.baseDomain } else { 'aitm.test' }
+$HttpsPort  = if ($Setup -and $Setup.httpsPort)  { [int]$Setup.httpsPort }  else { 8443 }
+Write-Output "base domain (from wizard setup): $BaseDomain"
+Write-Output "https port                      : $HttpsPort"
 
 $HostsGroups = @{
   'microsoft' = @(

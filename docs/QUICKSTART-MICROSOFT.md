@@ -13,9 +13,10 @@ Three things make the lab work, and none of them are optional:
 3. **a lure token** — the referrer gate treats a bare hostname as a direct hit
    and serves a decoy, so you enter through a lure URL.
 
-Already-running app assumed (ports **8443** / **8080**, base domain
-`aitm.test`). If the wizard is open, press **Skip wizard** — it writes nothing
-you need and that field is inert anyway.
+Already-running app assumed (ports **8443** / **8080**). The **base domain comes
+from the first-run wizard** and wins over the YAML files, so whatever you typed
+there is what your lure URLs use — `scripts\lab-setup.ps1` reads it from
+`data\setup.json` automatically.
 
 ---
 
@@ -233,15 +234,16 @@ without a restart, and `https://login.aitm.test:8443/` then works directly.
 
 ## Using a real domain instead
 
-Same steps, but:
+Point the apex and a `*.` wildcard A record at this box's public IP, type the
+apex into the wizard, and move the ports to **80** and **443** so URLs have no
+port and ACME issuance can work. The wizard **renames every phish host
+immediately** (verified by `test/wizard-domain.test.js`) — no YAML edits needed,
+since the wizard's value overrides the shipped `base_domain:` default. Drop the
+hosts entries once DNS resolves.
 
-- point the apex and a `*.` wildcard A record at this box's public IP;
-- type that apex into the wizard — and be aware the phishlet YAMLs each
-  hardcode `base_domain: aitm.test`, so **also** update `base_domain:` in
-  `phishlets\microsoft.yaml` (and the other two) or host names will not change;
-- move the ports to **80** and **443** in the wizard so URLs have no port and
-  ACME issuance can work;
-- drop the hosts entries once DNS resolves.
+To keep testing locally before DNS propagates, re-run
+`scripts\lab-setup.ps1`: it reads the domain from `data\setup.json` and adds the
+matching `127.0.0.1` entries.
 
 ## Not touching DNS at all
 

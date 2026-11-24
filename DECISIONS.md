@@ -231,3 +231,17 @@ with a fresh IV per value. When safeStorage is unavailable (headless smoke run)
 the key is stored unwrapped at 0600 and the same cipher still applies, so the
 ciphertext format never changes and moving to a keychain later only re-wraps the
 key. safeStorage is injected, so the module has no electron dependency.
+
+## D27 - The wizard's base domain is authoritative over the YAML
+
+`compilePhishlet` takes `options.baseDomain` first, and the engine's compile
+closure re-reads `this.baseDomain` on every load. Before this, the header could
+show the wizard's domain while every phish host still answered on the shipped
+YAML default - a lure would carry a hostname nothing served, and the operator
+had no way to see it. The YAML value remains the documented default for a bare
+`compilePhishlet(doc)`, and the lab script derives its hosts list from
+`data/setup.json` for the same reason.
+
+Relatedly, `createLure` now appends the real port unless it is 443, so the
+copied URL is openable as-is - which removes the "paste it and add :8443" gotcha
+from the quickstart for everyone running on non-443 ports.

@@ -1038,7 +1038,12 @@ class ProxyServer {
 
 // Build the runtime shape the proxy expects out of a raw phishlet document.
 function compilePhishlet(doc, options = {}) {
-  const baseDomain = doc.base_domain || options.baseDomain || 'aitm.test';
+  // The runtime base domain comes from the first-run wizard (options), falling
+  // back to the YAML default. This is deliberate: an operator who types a
+  // domain into the wizard expects every phish host to rename accordingly
+  // without hand-editing three YAML files. The YAML value remains the
+  // documented default and is what a bare compilePhishlet(doc) yields.
+  const baseDomain = options.baseDomain || doc.base_domain || 'aitm.test';
   const hosts = (doc.proxy_hosts || []).map((h) => ({
     orig_sub: h.orig_sub || '',
     phish_sub: h.phish_sub || '',

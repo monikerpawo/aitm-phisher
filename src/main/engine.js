@@ -80,7 +80,10 @@ class Engine extends EventEmitter {
     this.loader = new PhishletLoader({
       dir: this.phishletDir,
       baseDomain: this.baseDomain,
-      compile: (doc) => compilePhishlet(doc),
+      // The wizard's domain is authoritative: this closure re-reads
+      // this.baseDomain on every (re)load, so a domain change in completeSetup
+      // renames the hosts without touching YAML.
+      compile: (doc) => compilePhishlet(doc, { baseDomain: this.baseDomain }),
       onChange: (change) => this.onPhishletChange(change),
       onError: (err) => this.emit('log', { type: 'phishlet-error', ...err })
     });
@@ -236,7 +239,9 @@ class Engine extends EventEmitter {
     if (!this.loader.get(phishlet)) throw new Error(`unknown phishlet: ${phishlet}`);
     const token = this.lures.create({ label, target: lurePath, maxUses, ttlMs });
     const phishHost = this.primaryHost(phishlet);
-    const base = `https://${phishHost}`;
+    // Carries the real port so the URL is openable as-copied. On 443 it is
+    // implicit and stays clean.
+    const base = `https://${phishHost}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}`;
     return {
       token,
       label,
