@@ -1,16 +1,19 @@
 # AitM Phisher - one-time lab setup for testing against real Microsoft.
 #
-# Adds hosts entries for the phish base domain and every phish host, then
-# verifies resolution and that the proxy answers. Idempotent: re-running adds
-# nothing and changes nothing.
+# Adds hosts entries for the phish base domain (read from the app's saved
+# first-run setup) and every phish host, then verifies resolution and that the
+# proxy answers. Idempotent: re-running adds nothing and changes nothing.
 #
 # Run elevated (hosts editing requires admin).
 
 $ErrorActionPreference = 'Stop'
+Start-Transcript -Path (Join-Path $env:TEMP 'aitm-lab-setup.log') -Force | Out-Null
+
+try {
 
 # --- config ---------------------------------------------------------------
-# Base domain comes from the app's saved first-run setup (the wizard), falling
-# back to the shipped default. Ports likewise.
+# Base domain and port come from the wizard (data/setup.json) so this script
+# never drifts from what the app is actually serving.
 $SetupFile = Join-Path $env:APPDATA 'AitM Phisher\data\setup.json'
 $Setup = if (Test-Path $SetupFile) { Get-Content $SetupFile -Raw | ConvertFrom-Json } else { $null }
 $BaseDomain = if ($Setup -and $Setup.baseDomain) { $Setup.baseDomain } else { 'aitm.test' }
@@ -18,31 +21,26 @@ $HttpsPort  = if ($Setup -and $Setup.httpsPort)  { [int]$Setup.httpsPort }  else
 Write-Output "base domain (from wizard setup): $BaseDomain"
 Write-Output "https port                      : $HttpsPort"
 
-$HostsGroups = @{
-  'microsoft' = @(
-    'aitm.test',
-    'login.aitm.test','live.aitm.test','mslogin.aitm.test',
-    'aadcdn.aitm.test','logincdn.aitm.test',
-    'outlook.aitm.test','office.aitm.test','outlooklive.aitm.test',
-    'outlook365.aitm.test','sharepoint.aitm.test','cloud.aitm.test'
-  )
-  'google' = @(
-    'accounts.aitm.test','myaccount.aitm.test',
-    'ssl.aitm.test','www.aitm.test','yt.aitm.test'
-  )
-  'yahoo' = @(
-    'ylogin.aitm.test','api.aitm.test','guce.aitm.test',
-    'img.aitm.test','mail.aitm.test'
-  )
-}
-$Marker = '# AitM Phisher lab'
+# Per-phishlet label -> phish_sub. Keep in step with phishlets/*.yaml.
+# (Servers only; the wildcard-ish CDN/asset hosts matter for page rendering.)
+$Labels = @(
+  @{ phishlet = 'microsoft'; subs = @('', 'login', 'live', 'mslogin', 'aadcdn', 'logincdn',
+                                      'outlook', 'office', 'outlooklive', 'outlook365',
+                                      'sharepoint', 'cloud') },
+  @{ phishlet = 'google';    subs = @('accounts', 'myaccount', 'ssl', 'www', 'yt') },
+  @{ phishlet = 'yahoo';     subs = @('ylogin', 'api', 'guce', 'img', 'mail') }
+)
+$AllNames = @($Labels | ForEach-Object { $_.subs } | ForEach-Object {
+  if ($_ -eq '') { $BaseDomain } else { "$_.$BaseDomain" }
+} | Select-Object -Unique)
+Write-Output ("names to ensure  : {0}" -f $AllNames.Count)
+
+$Marker   = '# AitM Phisher lab'
 
 # --- sanity ---------------------------------------------------------------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
            ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-  Write-Error "Not elevated. Right-click PowerShell -> Run as administrator."
-}
+if (-not $isAdmin) { throw "Not elevated. Right-click PowerShell -> Run as administrator." }
 
 # --- back up --------------------------------------------------------------
 $HostsFile = "$env:SystemRoot\System32\drivers\etc\hosts"
@@ -51,18 +49,21 @@ if (-not (Test-Path $Backup)) { Copy-Item $HostsFile $Backup -Force }
 Write-Output "hosts file : $HostsFile"
 Write-Output "backup     : $Backup"
 
-# --- add entries ----------------------------------------------------------
-$AllNames = $HostsGroups.Values | ForEach-Object { $_ }
-$Have = Get-Content $HostsFile |
-        Where-Object { $_ -match '^\s*127\.0\.0\.1\s' } |
-        ForEach-Object { ($_ -split '\s+')[1] }
+# --- add entries (idempotent, per-domain) ---------------------------------
+# Old-domain entries from a previous setup stay put (harmless); this only
+# makes sure every name for the CURRENT domain exists.
+$Have = @(Get-Content $HostsFile |
+          Where-Object { $_ -match '^\s*127\.0\.0\.1\s' } |
+          ForEach-Object { ($_ -split '\s+')[1] })
 $ToAdd = @($AllNames | Where-Object { $Have -notcontains $_ })
 
 if ($ToAdd.Count -gt 0) {
-  Add-Content $HostsFile ("`r`n$Marker`r`n" + (($ToAdd | ForEach-Object { "127.0.0.1`t$_" }) -join "`r`n"))
-  Write-Output ("added {0} entr{1}" -f $ToAdd.Count, ($(if ($ToAdd.Count -eq 1) {'y'} else {'ies'})))
+  Add-Content $HostsFile ("`r`n$Marker ($BaseDomain)`r`n" +
+    (($ToAdd | ForEach-Object { "127.0.0.1`t$_" }) -join "`r`n"))
+  Write-Output ("added {0} entr{1} for {2}" -f $ToAdd.Count,
+    ($(if ($ToAdd.Count -eq 1) {'y'} else {'ies'})), $BaseDomain)
 } else {
-  Write-Output "hosts already complete - nothing to add"
+  Write-Output "hosts already complete for $BaseDomain - nothing to add"
 }
 
 ipconfig /flushdns | Out-Null
@@ -71,11 +72,12 @@ ipconfig /flushdns | Out-Null
 Write-Output "`n--- resolution ---"
 $Failed = @()
 foreach ($name in $AllNames) {
+  $ok = $false
   try {
-    $ips = (Resolve-DnsName $name -Type A -ErrorAction Stop).IPAddress |
-           Where-Object { $_ -match '^127\.0\.0\.1$' }
-    if (-not $ips) { $Failed += $name }
-  } catch { $Failed += $name }
+    $ips = @((Resolve-DnsName $name -Type A -ErrorAction Stop) | ForEach-Object { $_.IPAddress })
+    $ok = $ips -contains '127.0.0.1'
+  } catch { $ok = $false }
+  if (-not $ok) { $Failed += $name }
 }
 if ($Failed.Count) {
   Write-Warning "did not resolve to 127.0.0.1: $($Failed -join ', ')"
@@ -84,11 +86,17 @@ if ($Failed.Count) {
 }
 
 # --- verify the proxy answers --------------------------------------------
-Write-Output "`n--- proxy check (login.aitm.test:$HttpsPort) ---"
+# curl writes to stderr on connectivity errors; divert it and branch on the
+# exit code, otherwise ErrorActionPreference=Stop turns a routine probe into a
+# terminating error.
+Write-Output "`n--- proxy check (login.$BaseDomain`:$HttpsPort) ---"
 $Probe = "https://login.$BaseDomain`:$HttpsPort/"
-& curl.exe -k --ssl-no-revoke --max-time 15 -sS -o NUL -w "status=%{http_code}`n" $Probe 2>$null
+$out = & curl.exe -k --ssl-no-revoke --max-time 15 -sS -o NUL -w "%{http_code}" $Probe 2>$null
+$code = "$out".Trim()
 if ($LASTEXITCODE -ne 0) {
-  Write-Warning "curl could not reach $Probe - is the app running?"
+  Write-Warning "curl could not reach $Probe (exit $LASTEXITCODE) - is the app running?"
+} else {
+  Write-Output "status=$code (302 = challenge, 404 = mapped host without lure, both fine)"
 }
 
 # --- CA trust ------------------------------------------------------------
@@ -103,7 +111,7 @@ if (Test-Path $CaPath) {
   else { Write-Output "already trusted" }
   $store.Close()
 } else {
-  Write-Warning "no CA at $CaPath - start the app once, then re-run this step"
+  Write-Warning "no CA at $CaPath - start the app once, then re-run this script"
 }
 
 # --- summary -------------------------------------------------------------
@@ -111,10 +119,14 @@ Write-Output @"
 
 DONE. Next steps, in the app:
   1. Lures tab -> phishlet 'microsoft' -> Create lure
-  2. Take the copied URL and ADD THE PORT, e.g.
+  2. The copied URL already carries port $HttpsPort, e.g.
        https://login.$BaseDomain`:$HttpsPort/?l=<token>
   3. Open it in Chrome/Edge, pass 'Checking your browser...', sign in
   4. Sessions tab -> click the row -> Open live session
 
 Rollback: delete from '$Marker' down in $HostsFile, or restore $Backup
 "@
+
+} finally {
+  Stop-Transcript | Out-Null
+}
