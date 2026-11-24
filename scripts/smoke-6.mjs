@@ -229,16 +229,50 @@ if (/Checking your browser/.test(realBody)) fail('still serving the challenge pa
 if (/could not find the page/i.test(realBody)) fail('human visitor got the decoy');
 if (!/Sign in|loginfmt|Redirecting|Microsoft/i.test(realBody)) fail('proxied page is unrecognizable');
 
-// 4g. direct hit with no lure token -> decoy
+// 4g. the session is already qualified by the lure, so a later request with no
+//     token and no referer must now PASS — this is the behaviour that makes
+//     Microsoft's redirect chain survivable.
 const direct = await curl([...base, '-A', BROWSER_UA, '-b', path.join(tmp, 'cj2.txt'),
-  '-b', `__aitm_fp=${fpCookie2[1]}`, '-o', 'NUL', '-w', '%{http_code}',
+  '-b', `__aitm_fp=${fpCookie2[1]}`, '-o', path.join(tmp, 'direct.html'), '-w', '%{http_code}',
   'https://login.aitm.test:18445/']);
-if (direct.out.trim() !== '404') fail(`direct hit got ${direct.out.trim()}, expected 404`);
+if (direct.out.trim() !== '200') fail(`already-lured direct hit got ${direct.out.trim()}, expected 200`);
+if (/could not find the page/i.test(fs.readFileSync(path.join(tmp, 'direct.html'), 'utf8'))) {
+  fail('already-lured session was served a decoy');
+}
 
-// 4h. an unknown lure token -> decoy
-const badLure = await curl([...base, '-A', BROWSER_UA, '-b', path.join(tmp, 'cj2.txt'),
-  '-b', `__aitm_fp=${fpCookie2[1]}`, '-o', 'NUL', '-w', '%{http_code}',
-  'https://login.aitm.test:18445/?l=notarealtoken']);
+// 4h. a FRESH session, no token, no referer -> decoy. This isolates the gate
+//     from the latch, and is the "direct hit" the spec describes.
+const freshFlow = async (urlForFp, finalUrl) => {
+  const jarFile = path.join(tmp, `cj-${Math.random().toString(36).slice(2)}.txt`);
+  const step = await curl([...base, '-A', BROWSER_UA, '-c', jarFile, '-o', 'NUL', '-w', '%{http_code}', urlForFp]);
+  if (step.out.trim() !== '302') fail(`fresh challenge returned ${step.out.trim()}`);
+  const page = await curl([...base, '-A', BROWSER_UA, '-b', jarFile,
+    '-o', path.join(tmp, 'pw.html'), '-w', '%{http_code}', urlForFp]);
+  if (page.out.trim() !== '200') fail(`fresh fingerprint page returned ${page.out.trim()}`);
+  const n = /nonce:\s*"([^"]+)"/.exec(fs.readFileSync(path.join(tmp, 'pw.html'), 'utf8'));
+  if (!n) fail('fresh session: fingerprint nonce not found');
+  const body = JSON.stringify({
+    nonce: n[1], returnTo: '/', canvas: 'Zm9vYmFyYmF6cXV4', webglVendor: 'Google Inc. (NVIDIA)',
+    webglRenderer: 'ANGLE (NVIDIA)', pluginCount: 5, timezoneOffset: 300, webdriver: false,
+    languages: ['en-US'], hardwareConcurrency: 16, deviceMemory: 8, ua: BROWSER_UA
+  });
+  const fpPost = await curl([...base, '-A', BROWSER_UA, '-b', jarFile,
+    '-H', 'Content-Type: application/json', '-X', 'POST', '--data', body, '-o', 'NUL', '-w', '%{http_code}',
+    '-D', path.join(tmp, 'fresh-fp.txt'), 'https://login.aitm.test:18445/.aitm/fp']);
+  if (fpPost.out.trim() !== '204') fail(`fresh fingerprint post returned ${fpPost.out.trim()}`);
+  const fpc = /__aitm_fp=([^;\s]+)/.exec(fs.readFileSync(path.join(tmp, 'fresh-fp.txt'), 'utf8'));
+  return curl([...base, '-A', BROWSER_UA, '-b', jarFile, '-b', `__aitm_fp=${fpc[1]}`,
+    '-o', 'NUL', '-w', '%{http_code}', finalUrl]);
+};
+const freshDirect = await freshFlow('https://login.aitm.test:18445/', 'https://login.aitm.test:18445/');
+if (freshDirect.out.trim() !== '404') fail(`fresh direct hit got ${freshDirect.out.trim()}, expected 404`);
+
+// 4h2. the same fresh path, but the first hit carries a lure token -> 200
+const freshLured = await freshFlow(`https://login.aitm.test:18445/?l=${lureToken}`, `https://login.aitm.test:18445/?l=${lureToken}`);
+if (freshLured.out.trim() !== '200') fail(`fresh lured hit got ${freshLured.out.trim()}, expected 200`);
+
+// 4h3. an unknown token on a fresh session -> decoy
+const badLure = await freshFlow('https://login.aitm.test:18445/?l=notarealtoken', 'https://login.aitm.test:18445/?l=notarealtoken');
 if (badLure.out.trim() !== '404') fail(`unknown lure got ${badLure.out.trim()}, expected 404`);
 
 // 4i. rate limit kicks in for a distinct IP bucket

@@ -82,6 +82,7 @@ src/renderer/                index.html, app.css, app.js, preload.js
 phishlets/{microsoft,google,yahoo}.yaml
 docs/HOSTING.md              the operator runbook
 docs/DEVICECODE.md           device-code runbook
+docs/QUICKSTART-MICROSOFT.md how to run it against M365, step by step
 ```
 
 ## Operating it

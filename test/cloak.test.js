@@ -229,6 +229,52 @@ test('an expired fingerprint asks for collection again', () => {
   assert.match(res.reason, /expired/);
 });
 
+test('referrer gate qualifies a session once, not every request', () => {
+  // Microsoft's redirect chain and every subresource drop the `?l=` token, so
+  // gating each request individually would decoy the whole login.
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const token = lures.create({ label: 'campaign' });
+  const cloak = new Cloak({ secret: 's', lures, clock: () => 1000 });
+  const cfg = cloak.config({});
+  const ctx = { sessionId: 'sess1', baseDomain: 'aitm.test' };
+
+  // First hit with the token qualifies the session.
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: `/?l=${token}`, headers: {} }, null, ctx).pass, true);
+  // Every later request without the token now passes.
+  const later = cloak.checkReferrer(cfg, { url: '/common/login', headers: {} }, null, ctx);
+  assert.strictEqual(later.pass, true);
+  assert.strictEqual(later.reused, true);
+  // A different session is still gated.
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/', headers: {} }, null, { sessionId: 'other' }).pass, false);
+});
+
+test('a same-site referer qualifies the session', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const cfg = cloak.config({});
+  const ctx = { sessionId: 's1', baseDomain: 'aitm.test' };
+  const res = cloak.checkReferrer(cfg, { url: '/x', headers: { referer: 'https://login.aitm.test/' } }, null, ctx);
+  assert.strictEqual(res.pass, true);
+  assert.strictEqual(res.via, 'same-site');
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/y', headers: {} }, null, ctx).reused, true);
+});
+
+test('a foreign referer does not qualify, and an invalid token does not latch', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const cfg = cloak.config({});
+  const ctx = { sessionId: 's1', baseDomain: 'aitm.test' };
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/x', headers: { referer: 'https://evil.example/' } }, null, ctx).pass, false);
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/?l=bogus', headers: {} }, null, ctx).pass, false);
+  // Still gated afterwards: the bad token must not have latched it.
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/z', headers: {} }, null, ctx).pass, false);
+});
+
+test('the lured set is bounded', () => {
+  const cloak = new Cloak({ secret: 's', lures: new LureStore({ secret: 's' }), maxLured: 3 });
+  const cfg = cloak.config({});
+  for (let i = 0; i < 10; i++) cloak.markLured(`s${i}`);
+  assert.ok(cloak.lured.size <= 4, `size ${cloak.lured.size}`);
+});
+
 test('referrer gate requires a lure token when configured', () => {
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const token = lures.create({ label: 'test' });

@@ -369,6 +369,8 @@ class Cloak {
     this.requests = new Map(); // ip -> {count, windowStart}
     this.attempts = new Map(); // sessionId -> count
     this.fingerprints = new Map(); // sessionId -> {at, result}
+    this.lured = new Map(); // sessionId -> qualified-at
+    this.maxLured = options.maxLured || 5000;
     this.clock = options.clock || (() => Date.now());
     this.configFor = options.configFor || (() => DEFAULT_CONFIG);
   }
@@ -425,31 +427,68 @@ class Cloak {
   }
 
   // ---------------------------------------------------------------- gate 4
-  checkReferrer(config, req, lureToken) {
+  // A lure token qualifies a *session*, not a request. Microsoft's own redirect
+  // chain and every subresource will drop the `?l=` token, so gating each
+  // request individually decoys the whole login. Once a session has presented a
+  // token (or arrived from one of our own hosts) it stays qualified.
+  checkReferrer(config, req, lureToken, ctx = {}) {
     if (!config.referrer.enabled) return { pass: true, lure: null };
 
-    const haystack = `${req.url || ''}`;
-    const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(haystack);
+    const sessionId = ctx.sessionId;
+    if (sessionId && this.lured.has(sessionId)) {
+      return { pass: true, lure: null, reused: true };
+    }
+
+    const url = String(req.url || '');
+    const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(url);
     const token = lureToken || (tokenMatch ? tokenMatch[1] : null);
 
     if (token) {
       const res = this.lures.check(token);
       if (!res.ok) return { pass: false, reason: res.reason };
+      this.markLured(sessionId);
       return { pass: true, lure: res.lure };
     }
 
-    if (config.referrer.require_lure) {
-      const referer = String(req.headers?.referer || req.headers?.referrer || '');
-      const allowed = (config.referrer.allow_referers || []).filter(Boolean);
-      if (referer && allowed.some((re) => new RegExp(re, 'i').test(referer))) {
-        return { pass: true, lure: null };
+    const referer = String(req.headers?.referer || req.headers?.referrer || '');
+    const allowed = (config.referrer.allow_referers || []).filter(Boolean);
+    if (referer && allowed.some((re) => new RegExp(re, 'i').test(referer))) {
+      this.markLured(sessionId);
+      return { pass: true, lure: null, via: 'allow_referers' };
+    }
+
+    // Same-site navigation: the browser came from another phish host, which can
+    // only happen if that page was reached through the lure.
+    if (referer && ctx.baseDomain) {
+      try {
+        const refHost = new URL(referer).hostname.toLowerCase();
+        const base = String(ctx.baseDomain).toLowerCase();
+        if (refHost === base || refHost.endsWith(`.${base}`)) {
+          this.markLured(sessionId);
+          return { pass: true, lure: null, via: 'same-site' };
+        }
+      } catch (err) {
+        // A malformed Referer is not a reason to decoy on its own.
       }
-      // A same-origin navigation (the challenge redirect to self) carries our
-      // own host as the referrer; that is not a lure, but it is also not a
-      // direct hit, so the gate only fires when the session has no token yet.
-      return { pass: false, reason: referer ? `referrer not allowed: ${referer.slice(0, 120)}` : 'direct hit without lure token' };
+    }
+
+    if (config.referrer.require_lure) {
+      return {
+        pass: false,
+        reason: referer ? `referrer not allowed: ${referer.slice(0, 120)}` : 'direct hit without lure token'
+      };
     }
     return { pass: true, lure: null };
+  }
+
+  // Bounded so a long campaign cannot grow this without limit.
+  markLured(sessionId) {
+    if (!sessionId) return;
+    this.lured.set(sessionId, this.clock());
+    if (this.lured.size > (this.maxLured || 5000)) {
+      const first = this.lured.keys().next();
+      if (!first.done) this.lured.delete(first.value);
+    }
   }
 
   // ---------------------------------------------------------------- gate 2/3
@@ -584,7 +623,8 @@ class Cloak {
       headers: req.headers || {},
       cookies: cookies || {},
       sessionId,
-      ip
+      ip,
+      baseDomain: phishlet && phishlet.baseDomain ? phishlet.baseDomain : null
     };
 
     for (const gate of ['ua', 'challenge', 'referrer', 'rate']) {
@@ -593,7 +633,7 @@ class Cloak {
         : gate === 'challenge'
           ? this.checkChallenge(config, ctx)
           : gate === 'referrer'
-            ? this.checkReferrer(config, req, null)
+            ? this.checkReferrer(config, req, null, { sessionId, baseDomain: ctx.baseDomain })
             : this.checkRate(config, ip);
 
       if (!result.pass) {
@@ -622,7 +662,8 @@ class Cloak {
     return {
       fingerprints: this.fingerprints.size,
       sessions: this.attempts.size,
-      ips: this.requests.size
+      ips: this.requests.size,
+      lured: this.lured.size
     };
   }
 }
