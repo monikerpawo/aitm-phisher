@@ -597,7 +597,7 @@ class ProxyServer {
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString('utf8');
-      const result = this.cloak.acceptFingerprint(config, { sessionId, body });
+      const result = this.cloak.acceptFingerprint(config, { sessionId, body, baseDomain: phishlet.baseDomain });
       if (!result.ok) {
         record.status = 404;
         return this.sendDecoy(res, 404, 'Not Found');

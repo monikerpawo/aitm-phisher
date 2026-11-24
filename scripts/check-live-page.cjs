@@ -103,8 +103,8 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
   const localNames = new Set(hostsFile.split('\n')
     .filter((l) => /^\s*127\.0\.0\.1\s/.test(l)).map((l) => l.trim().split(/\s+/)[1]).filter(Boolean));
 
-  let broken = 0, missingPort = 0;
-  console.log('referenced hosts / URLs:');
+  let broken = 0, missingPort = 0, failing = 0;
+  console.log('referenced hosts / URLs (ours are FETCHED):');
   for (const href of [...refs].sort()) {
     try {
       const uu = new URL(href);
@@ -112,24 +112,31 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
       let status;
       if (ours) {
         const hostOk = localNames.has(uu.hostname);
-        // Ports are compared against THIS audit's instance (PROBE_PORT); its
-        // pages are byte-identical to the app's modulo the port number.
         const portOk = uu.port === String(PROBE_PORT) || (uu.port === '' && PROBE_PORT === 443);
         if (!hostOk) { status = 'NO-HOSTS-ENTRY'; broken++; }
         else if (!portOk) { status = 'MISSING-PORT'; missingPort++; }
-        else status = 'OK';
+        else {
+          // Actually fetch it: a 302 here is the signature of a gate looping
+          // (challenge cookie not presented) and it never showed up in a
+          // reachability-only check.
+          const probe = await req(PROBE_PORT, uu.hostname, uu.pathname + uu.search);
+          if (probe.status === 200) status = 'OK 200';
+          // A CDN's bare root legitimately 404s (aadcdn.msauth.net/ always has).
+          else if (probe.status === 404 && uu.pathname === '/') status = 'OK 404(root)';
+          else { status = `FAIL ${probe.status}`; failing++; }
+        }
       } else {
         try { await require('dns').promises.resolve4(uu.hostname); status = 'public'; }
         catch (e) { status = 'UNRESOLVABLE'; broken++; }
       }
-      console.log(`  ${status.padEnd(16)} ${href.slice(0, 110)}`);
+      console.log(`  ${status.padEnd(16)} ${href.slice(0, 100)}`);
     } catch (e) {}
   }
-  console.log(`\n${refs.size} referenced URLs, ${broken} unreachable, ${missingPort} missing port`);
-  if (broken === 0 && missingPort === 0) {
+  console.log(`\n${refs.size} referenced URLs, ${broken} unreachable, ${missingPort} missing port, ${failing} not-200`);
+  if (broken === 0 && missingPort === 0 && failing === 0) {
     const port = PORT === 443 ? '' : `:${PORT}`;
     console.log(`\nOPEN THIS IN YOUR BROWSER:\n  https://login.${BASE}${port}/?l=<fresh token from the Lures tab>`);
   }
   await engine.stop();
-  process.exit(broken === 0 && missingPort === 0 ? 0 : 1);
+  process.exit(broken === 0 && missingPort === 0 && failing === 0 ? 0 : 1);
 })();

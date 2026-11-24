@@ -229,6 +229,49 @@ test('an expired fingerprint asks for collection again', () => {
   assert.match(res.reason, /expired/);
 });
 
+test('challenge and fingerprint cookies are scoped to the base domain', () => {
+  // Host-only cookies are only sent back to the host that set them, so assets
+  // on aadcdn.<base> never carried them and 302-looped against the challenge.
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const cfg = cloak.config({ clock: () => 1000 });
+  const ctx = { cookies: {}, sessionId: 's1', url: '/x', baseDomain: 'bobelocks.com' };
+
+  const first = cloak.checkChallenge(cfg, ctx);
+  assert.strictEqual(first.action, 'challenge-redirect');
+  assert.match(first.cookie, /; Domain=bobelocks\.com/, first.cookie);
+
+  const chal = first.cookie.split(';')[0].split('=')[1];
+  const second = cloak.checkChallenge(cfg, { ...ctx, cookies: { __aitm_chal: chal } });
+  assert.strictEqual(second.action, 'challenge-page');
+
+  const nonce = /nonce:\s*"([^"]+)"/.exec(second.html)[1];
+  const fp = cloak.acceptFingerprint(cfg, {
+    sessionId: 's1', baseDomain: 'bobelocks.com',
+    body: JSON.stringify({
+      nonce, returnTo: '/x', canvas: 'hashhashhash', webglVendor: 'NVIDIA', webglRenderer: 'GTX',
+      pluginCount: 5, timezoneOffset: 300, webdriver: false, languages: ['en'], hardwareConcurrency: 8, deviceMemory: 8
+    })
+  });
+  assert.match(fp.cookie, /; Domain=bobelocks\.com/, fp.cookie);
+});
+
+test('without a base domain the cookies stay host-only (back-compat)', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const cfg = cloak.config({});
+  const res = cloak.checkChallenge(cfg, { cookies: {}, sessionId: 's1', url: '/' });
+  assert.doesNotMatch(res.cookie, /domain=/i);
+});
+
+test('rate limit default tolerates a real page\'s subresource burst', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const cfg = cloak.config({});
+  const budget = cfg.rate_limit.per_minute + cfg.rate_limit.burst;
+  assert.ok(budget >= 100, `budget ${budget} is too low for a 40-asset page`);
+  for (let i = 0; i < 80; i++) {
+    assert.strictEqual(cloak.checkRate(cfg, '1.2.3.4').pass, true, `request ${i + 1} was limited`);
+  }
+});
+
 test('referrer gate qualifies a session once, not every request', () => {
   // Microsoft's redirect chain and every subresource drop the `?l=` token, so
   // gating each request individually would decoy the whole login.
