@@ -742,8 +742,8 @@ class Cloak {
     };
   }
 
-  decoy(host) {
-    return decoyPage({ host });
+  decoy(host, title) {
+    return decoyPage({ host, title });
   }
 
   stats() {
