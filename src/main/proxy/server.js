@@ -168,7 +168,7 @@ class ProxyServer {
     // keystroke is noise in the timeline.
     this.captureDedupeMs = options.captureDedupeMs === undefined ? 15000 : options.captureDedupeMs;
     this.recentCaptures = new Map();
-    this.timeout = options.timeout || 25000;
+    this.timeout = options.timeout || 45000;
     this.hostOverrides = new Map();
     this.acmeTokens = new Map();
     this.httpServer = null;
@@ -970,30 +970,41 @@ class ProxyServer {
         maxHeaderSize: 65536
       };
 
-      let upstream;
-      try {
-        upstream = https.request(opts);
-      } catch (err) {
-        this.upstreamErrors++;
-        record.status = 502;
-        return this.sendDecoy(res, 502, 'Bad Gateway');
-      }
+      // One retry for idempotent requests. Microsoft's edge intermittently times
+      // out or resets on a cold first hit (outlook /mail/), and a single retry
+      // stops the browser from bouncing into a re-auth loop.
+      const sendUpstream = (attempt) => {
+        let upstream;
+        try {
+          upstream = https.request(opts);
+        } catch (err) {
+          this.upstreamErrors++;
+          record.status = 502;
+          record.error = err.message;
+          if (attempt === 0 && req.method === 'GET') return sendUpstream(1);
+          return this.sendDecoy(res, 502, 'Bad Gateway');
+        }
 
-      upstream.on('timeout', () => upstream.destroy(new Error('upstream timeout')));
-      upstream.on('error', (err) => {
-        this.upstreamErrors++;
-        record.status = 502;
-        record.error = err.message;
-        if (!res.headersSent) this.sendDecoy(res, 502, 'Bad Gateway');
-        else res.end();
-      });
+        upstream.on('timeout', () => upstream.destroy(new Error('upstream timeout')));
+        upstream.on('error', (err) => {
+          if (attempt === 0 && (req.method === 'GET' || req.method === 'HEAD')) return sendUpstream(1);
+          this.upstreamErrors++;
+          record.status = 502;
+          record.error = err.message;
+          if (!res.headersSent) this.sendDecoy(res, 502, 'Bad Gateway');
+          else res.end();
+        });
 
-      upstream.on('response', (upRes) => {
-        this.relay(upRes, res, record, ctx, body);
-      });
+        upstream.on('response', (upRes) => {
+          record.error = '';
+          this.relay(upRes, res, record, ctx, body);
+        });
 
-      if (body.length) upstream.write(body);
-      upstream.end();
+        if (body.length) upstream.write(body);
+        upstream.end();
+      };
+
+      sendUpstream(0);
     });
   }
 

@@ -195,7 +195,7 @@ class SqliteStore {
         VALUES (@session_id, @at, @method, @host, @url, @status, @upstream, @bytes, @ms, @phishlet, @note)
       `),
       listSessions: db.prepare(`
-        SELECT * FROM sessions ORDER BY last_seen DESC LIMIT @limit OFFSET @offset
+        SELECT * FROM sessions ORDER BY last_seen DESC, id ASC LIMIT @limit OFFSET @offset
       `),
       getSession: db.prepare('SELECT * FROM sessions WHERE id = ?'),
       listCaptures: db.prepare('SELECT * FROM captures WHERE session_id = ? ORDER BY at ASC'),
@@ -680,7 +680,7 @@ class MemoryStore {  constructor(file) {
 
   listSessions({ limit = 200, offset = 0 } = {}) {
     return [...this.sessions.values()]
-      .sort((a, b) => b.last_seen - a.last_seen)
+      .sort((a, b) => (b.last_seen - a.last_seen) || (a.id < b.id ? -1 : 1))
       .slice(offset, offset + limit)
       .map((s) => ({ ...s, cookie_count: this.snapshotCookieCount(s.id) }));
   }

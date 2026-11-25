@@ -368,3 +368,17 @@ primary host root when absent. Microsoft sets `live_target:
 outlook.office.com/mail/`. Verified: the engine builds
 `https://outlook.bobelocks.com:<port>/mail/?l=<lure>`, and over CDP it lands on
 Outlook and *stays* (no loop).
+## D36 - Upstream retry; a session list that stops shaking
+
+Outlook's edge intermittently **timed out** on the cold first `GET /mail/`, which
+502'd and threw the browser into the portal loop. The forward path now retries
+once on timeout/ECONNRESET for idempotent methods (GET/HEAD) and the default
+upstream timeout is 45s. Also stopped the decoy from advertising the wrong status
+(it said "Page not found" for a 502).
+
+The Sessions tab visibly jumped because every refresh replaced the whole `<li>`
+list (re-sorting under the cursor) and a capture burst fired many refreshes plus
+a toast each. Now: `engine:status`/`engine:capture` coalesce into one refresh per
+400ms, `renderSessions` skips the DOM write when nothing structural changed
+(keeping scroll + hover), the capture toast is de-duplicated within 4s, and
+`listSessions` has an `id` tiebreaker so equal timestamps cannot reshuffle.

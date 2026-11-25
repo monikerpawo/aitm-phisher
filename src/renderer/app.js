@@ -31,6 +31,10 @@
   }
 
   let toastTimer = null;
+  // Coalescing state for the live sessions list. Without this every request
+  // rebuilt the <li> list, which re-sorted under the cursor ("shaking").
+  let sessionsRefreshTimer = null;
+  let sessionsSig = '';
   function toast(message, bad) {
     const el = $('#toast');
     el.textContent = message;
@@ -110,9 +114,21 @@
     const list = $('#session-list');
     $('#session-count').textContent = state.sessions.length;
     if (state.sessions.length === 0) {
+      if (sessionsSig === 'empty') return;
+      sessionsSig = 'empty';
       list.innerHTML = '<li class="empty">No sessions yet. Send a lure.</li>';
       return;
     }
+    // Only redraw when something structural changed. Re-rendering on every
+    // relative-time tick replaced the whole list and made it jump; this keeps
+    // the scroll position and any hovered row intact.
+    const sig = `${state.selectedSession}::` + state.sessions
+      .map((s) => `${s.id}:${s.status}:${s.creds_count}:${s.cookie_count}:${s.last_seen}`)
+      .join('|');
+    if (sig === sessionsSig) return;
+    sessionsSig = sig;
+
+    const scrollTop = list.scrollTop;
     list.innerHTML = state.sessions.map((s) => {
       const active = state.selectedSession === s.id ? 'active' : '';
       const badge = s.status === 'captured'
@@ -131,6 +147,7 @@
         </div>
       </li>`;
     }).join('');
+    list.scrollTop = scrollTop;
 
     list.querySelectorAll('li[data-id]').forEach((li) => {
       li.addEventListener('click', () => selectSession(li.dataset.id));
@@ -334,6 +351,16 @@
       state.detail = await window.api.sessions.detail(state.selectedSession);
       renderDetail();
     }
+  }
+
+  // Collapse bursts of refresh triggers (status ticks + captures) into one
+  // refresh, so the list cannot thrash.
+  function scheduleSessionsRefresh() {
+    if (sessionsRefreshTimer) return;
+    sessionsRefreshTimer = setTimeout(() => {
+      sessionsRefreshTimer = null;
+      refreshSessions();
+    }, 400);
   }
 
   // -------------------------------------------------------------- phishlets
@@ -576,18 +603,26 @@
   });
 
   // Live events.
+  let lastCaptureKey = '';
+  let lastCaptureAt = 0;
   window.api.on('engine:status', (status) => {
     state.status = status;
     renderStatus();
-    refreshSessions();
+    scheduleSessionsRefresh();
   });
   window.api.on('engine:sessions', (list) => {
     state.sessions = list;
     renderSessions();
   });
   window.api.on('engine:capture', (capture) => {
-    toast(`Captured ${capture.hits.map((h) => h.name).join(', ')} on ${capture.phishlet}`);
-    refreshSessions();
+    const key = capture.hits.map((h) => h.name).join(',') + '@' + capture.phishlet;
+    const now = Date.now();
+    if (key !== lastCaptureKey || now - lastCaptureAt > 4000) {
+      toast(`Captured ${capture.hits.map((h) => h.name).join(', ')} on ${capture.phishlet}`);
+    }
+    lastCaptureKey = key;
+    lastCaptureAt = now;
+    scheduleSessionsRefresh();
   });
   window.api.on('engine:request', (r) => {
     state.log.unshift(r);
