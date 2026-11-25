@@ -111,3 +111,26 @@ test('an empty jar never writes a snapshot', async () => {
   db.close();
   await s.stop();
 });
+
+// The reported bug: a healthy Microsoft jar is mostly cookies the phishlet does
+// not name (esctx, fpc, MSPRequ, ...). Counting only declared names made the
+// session card read "0 cookies" while the snapshot held ten.
+test('every jar cookie is captured and counted, not only declared ones', async () => {
+  const db = tmpDb();
+  const s = server(db);
+  const phishlet = s.phishlets[0];
+  db.ensureSession({ sessionId: 'sess-undenominated', phishlet: 'microsoft', host: 'login.aitm.test', at: Date.now() });
+  const jar = s.jars.get('sess-undenominated');
+  const ctx = { baseDomain: 'aitm.test', phishHost: 'login.aitm.test', origHost: 'login.microsoftonline.com', origDomains: ['microsoftonline.com'] };
+  jar.store('esctx=abc; Path=/; Secure', ctx);
+  jar.store('fpc=xyz; Path=/; Secure; HttpOnly', ctx);
+  jar.store('ESTSAUTH=declared; Path=/; Secure', ctx);
+
+  assert.strictEqual(s.snapshotSession('sess-undenominated', phishlet, 'response-cookies'), true);
+  const detail = db.getSession('sess-undenominated');
+  const cookieNames = detail.captures.filter((c) => c.kind === 'cookie').map((c) => c.name).sort();
+  assert.deepStrictEqual(cookieNames, ['ESTSAUTH', 'esctx', 'fpc']);
+  assert.strictEqual(detail.cookie_count, 3, 'the card count must reflect the real jar');
+  db.close();
+  await s.stop();
+});

@@ -335,12 +335,24 @@ class SqliteStore {
   }
 
   listSessions({ limit = 200, offset = 0 } = {}) {
-    return this.stmt.listSessions.all({ limit, offset });
+    const rows = this.stmt.listSessions.all({ limit, offset });
+    for (const r of rows) r.cookie_count = this.snapshotCookieCount(r.id);
+    return rows;
+  }
+
+  // The card's "cookies" number must reflect the jar we actually hold, not the
+  // subset of names a phishlet happened to declare. Derived from the latest
+  // snapshot so existing rows read correctly too.
+  snapshotCookieCount(sessionId) {
+    const snap = this.stmt.latestSnapshot.get(sessionId);
+    return snap ? JSON.parse(snap.cookies_json).length : 0;
   }
 
   getSession(id) {
     const session = this.stmt.getSession.get(id);
-    if (!session) return null;    return {
+    if (!session) return null;
+    session.cookie_count = this.snapshotCookieCount(id);
+    return {
       ...session,
       captures: this.stmt.listCaptures.all(id),
       snapshots: this.stmt.listSnapshots.all(id).map((s) => ({
@@ -669,7 +681,15 @@ class MemoryStore {  constructor(file) {
   listSessions({ limit = 200, offset = 0 } = {}) {
     return [...this.sessions.values()]
       .sort((a, b) => b.last_seen - a.last_seen)
-      .slice(offset, offset + limit);
+      .slice(offset, offset + limit)
+      .map((s) => ({ ...s, cookie_count: this.snapshotCookieCount(s.id) }));
+  }
+
+  snapshotCookieCount(sessionId) {
+    const snaps = this.snapshots.filter((s) => s.session_id === sessionId);
+    if (snaps.length === 0) return 0;
+    snaps.sort((a, b) => b.at - a.at);
+    return (snaps[0].cookies || []).length;
   }
 
   getSession(id) {
@@ -677,6 +697,7 @@ class MemoryStore {  constructor(file) {
     if (!session) return null;
     return {
       ...session,
+      cookie_count: this.snapshotCookieCount(id),
       captures: this.captures.filter((c) => c.session_id === id).sort((a, b) => a.at - b.at),
       snapshots: this.snapshots.filter((s) => s.session_id === id).sort((a, b) => b.at - a.at)
     };

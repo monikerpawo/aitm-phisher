@@ -272,3 +272,27 @@ the jar changed, and persistHits - not one call site - marks the session
 captured on any fresh non-cookie hit, so the beacon path no longer leaves a
 logged-in session stuck open. A fresh credential capture may record the still-
 empty jar (allowEmpty) so the export reflects the moment of capture.
+## D30 - Rewrite JSON (and other non-HTML text) response bodies
+
+The account-picker / passkey branch was leaving the phish domain. Entra's
+`GetCredentialType` answers with `AcmaProperties.SignInUrl` pointing at
+`https://login.microsoft.com/common/bridge/fido?cancelUrl=<encoded
+login.microsoftonline.com/common/reprocess>`, and the client navigates there.
+`relay` only whole-body rewrote html/js/css, so the JSON slipped through and the
+browser jumped onto the real Microsoft hosts (proved over CDP: document
+navigations to `login.microsoft.com` and `fpt.microsoft.com`, `bobelocks.com`
+absent from the body). `relay` now whole-body rewrites `application/json` and any
+`text/*` that is not html through the same host replacer; JSON is small enough to
+buffer. Regression: `test/json-rewrite.test.js`.
+
+Relatedly, the session card's "N cookies" read from captures named by the
+phishlet only, so a healthy 10-cookie pre-auth jar showed "0 cookies". Every jar
+cookie is now captured and the count is derived from the latest snapshot.
+## D31 - Passkeys want the proxy on port 443
+
+With D30 the picker/bridge/FIDO flow stays on `*.bobelocks.com`, but AAD then
+answers the FIDO step with `AADSTS135004: Invalid postBackUrl parameter`. The
+same flow on port 443 passes and proceeds to `/common/reprocess`. The only
+difference is the `:8443` the rewriter stamps into the cancelUrl/postBackUrl, so
+AAD's postBackUrl validation rejects an explicit non-443 port. The password path
+is unaffected; passkey support wants the lab on 443.
