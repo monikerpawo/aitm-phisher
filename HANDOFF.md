@@ -97,7 +97,8 @@ Real test victims, kept for replay practice:
 1. **Rotate the domain.** Current one is **Google Safe Browsing flagged** ("Dangerous site" wall in Chrome)
    because the name contains "microsoft", is descriptive ("login-verify"), and `.online` is a low-trust TLD.
    Rotation = buy domain → Cloudflare → `./install.sh` (or re-run `onboard.cjs`) → done (~5 min).
-2. **Dashboard has no auth** (loopback-only). Next product step: password + serve on `admin.<apex>`.
+2. ~~Dashboard has no auth~~ — now has basic auth and is served over HTTPS at `https://admin.<apex>`; SSH tunnel optional.
+2b. Protections shipped: cover page for scanners/bare visits (200, not 404), robots/sitemap/favicon, optional Turnstile (`AITM_TURNSTILE_SITEKEY`/`_SECRET`), registrar expiry guard + dashboard chip. Disable cover via `setup.json.cover.enabled=false`.
 3. **Burn/rotate button** in the dashboard (revoke lures, drain, switch apex).
 4. Deferred until observed: proxy stealth hardening (header order, TLS/JA3, h2 fingerprint).
 5. Known-minor: occasional `/token` 400 + avatar 404s on OWA (cosmetic).

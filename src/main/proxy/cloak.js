@@ -51,7 +51,16 @@ const DEFAULT_CONFIG = {
   rate_limit: { enabled: true, per_minute: 120, burst: 60 },
   delay_ms: 0,
   decoy_status: 404,
-  decoy_title: 'Page not found'
+  decoy_title: 'Page not found',
+  // A plausible business landing page served to (a) bare-domain visitors with
+  // no lure, (b) known scanners/crawlers, (c) anyone the gates would otherwise
+  // 404. A scanner that indexes a real-looking site reads as less suspicious
+  // than one that hits a 404, and a human who types the domain sees a portal
+  // instead of "not found". 200, not the 404 decoy.
+  cover: { enabled: true, org: '', tagline: 'Sign in to your account' },
+  // Cloudflare Turnstile (optional): set siteKey+secret to gate the cover's
+  // "sign in" behind a bot check. Free, and adds a trust signal.
+  turnstile: { siteKey: '', secret: '' }
 };
 
 function mergeConfig(base, override) {
@@ -126,6 +135,76 @@ function decoyPage(options = {}) {
   <hr>
   <small>Check the address for typos, or go back and try again.</small>
 </main>
+</body>
+</html>`;
+}
+
+// ------------------------------------------------------------------ cover
+
+function prettify(domain) {
+  const base = String(domain || '').replace(/^www\./, '').split('.').slice(0, -1).join(' ') || domain || 'Company';
+  return base.split(/[.\-\s]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') || 'Company';
+}
+
+// A bland, plausible SME landing page. Served with 200 so scanners index a real
+// site. The button carries a stable "cover" lure token, so a bare visit that
+// turns into a real login still gets captured.
+function coverPage(options = {}) {
+  const org = options.org || prettify(options.domain) || 'Company';
+  const tagline = options.tagline || 'Sign in to your account';
+  const next = options.next || '';
+  const turnstile = options.turnstile && options.turnstile.siteKey ? options.turnstile : null;
+  const action = next ? `/.aitm/cover?next=${encodeURIComponent(next)}` : '/';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${org}</title>
+<meta name="description" content="${org} — company portal">
+${turnstile ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ''}
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.6 "Segoe UI", system-ui, -apple-system, sans-serif; color: #1b1b1f; background: #f7f8fa; }
+  header { padding: 18px 28px; border-bottom: 1px solid #e7e9ee; background: #fff; display: flex; align-items: center; gap: 10px; }
+  .mark { width: 26px; height: 26px; border-radius: 6px; background: linear-gradient(135deg,#2b6cff,#6aa1ff); }
+  header b { font-weight: 600; letter-spacing: -.01em; }
+  main { max-width: 30rem; margin: 12vh auto; padding: 0 1.5rem; }
+  .card { background: #fff; border: 1px solid #e7e9ee; border-radius: 12px; padding: 28px; }
+  h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 .35rem; letter-spacing: -.01em; }
+  p.sub { margin: 0 0 1.3rem; color: #5b6270; }
+  form { margin: 0; }
+  button { width: 100%; padding: 11px 16px; font: inherit; font-weight: 600; color: #fff; background: #2b6cff;
+           border: 0; border-radius: 8px; cursor: pointer; }
+  button:hover { background: #3f7bff; }
+  button:disabled { opacity: .55; cursor: default; }
+  footer { max-width: 30rem; margin: 2rem auto; padding: 0 1.5rem; color: #8a90a0; font-size: .85rem; }
+  ul { padding-left: 18px; margin: .4rem 0 0; }
+  li { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<header><span class="mark"></span><b>${org}</b></header>
+<main>
+  <div class="card">
+    <h1>${org}</h1>
+    <p class="sub">${tagline}.</p>
+    <form method="post" action="${action}">
+      ${turnstile ? `<div class="cf-turnstile" data-sitekey="${turnstile.siteKey}" data-callback="tsOk" data-size="flexible"></div>` : ''}
+      <button type="submit" id="go" ${turnstile ? 'disabled' : ''}>Sign in with Microsoft 365</button>
+    </form>
+  </div>
+  <p class="sub" style="margin-top:1rem">Use your work account to continue.</p>
+</main>
+<footer>
+  <b>${org}</b> — internal systems
+  <ul>
+    <li>Microsoft 365 and business apps</li>
+    <li>Single sign-on for staff</li>
+  </ul>
+</footer>
+${turnstile ? `<script>function tsOk(){var b=document.getElementById('go'); if(b) b.disabled=false;}</script>` : ''}
 </body>
 </html>`;
 }
@@ -421,6 +500,35 @@ class Cloak {
     this.maxLured = options.maxLured || 5000;
     this.clock = options.clock || (() => Date.now());
     this.configFor = options.configFor || (() => DEFAULT_CONFIG);
+    // Global (install-wide) cover/turnstile settings, merged over the defaults.
+    this.baseDomain = options.baseDomain || '';
+    this.global = mergeConfig(DEFAULT_CONFIG, {
+      cover: options.cover || {},
+      turnstile: options.turnstile || {}
+    });
+  }
+
+  // Cover is served instead of the 404 decoy when enabled (reputation + UX).
+  coverConfig() { return this.global.cover || DEFAULT_CONFIG.cover; }
+  turnstile() { return this.global.turnstile || DEFAULT_CONFIG.turnstile; }
+
+  // A stable lure token for the cover button, so a bare visit is still tracked.
+  coverToken() {
+    for (const l of this.lures.tokens.values()) {
+      if (l.label === 'cover') return l.token;
+    }
+    return this.lures.create({ label: 'cover', target: '/', phishlet: '' }).token;
+  }
+
+  cover(host) {
+    const cfg = this.coverConfig();
+    return coverPage({
+      org: cfg.org || prettify(this.baseDomain || host),
+      tagline: cfg.tagline,
+      domain: this.baseDomain || host,
+      turnstile: this.turnstile(),
+      next: this.coverToken()
+    });
   }
 
   config(phishlet) {
@@ -764,6 +872,8 @@ class Cloak {
 module.exports = {
   Cloak,
   LureStore,
+  coverPage,
+  prettify,
   DEFAULT_CONFIG,
   DEFAULT_UA_DENY,
   scoreFingerprint,

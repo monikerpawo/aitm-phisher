@@ -19,6 +19,7 @@ const path = require('path');
 const https = require('https');
 const { Cloudflare, apiRequest } = require('../src/main/certs/cloudflare');
 const { Engine } = require('../src/main/engine');
+const { prettify } = require('../src/main/proxy/cloak');
 const { dataDir, certDir } = require('../src/main/paths');
 
 const DOMAIN = (process.argv[2] || process.env.AITM_DOMAIN || '').trim().toLowerCase();
@@ -117,7 +118,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cfZone: DOMAIN,
     // Dashboard credentials (used when served over the proxy at admin.<domain>).
     adminUser: setup.adminUser || 'admin',
-    adminPass: process.env.AITM_ADMIN_PASS || setup.adminPass || crypto.randomBytes(9).toString('base64url')
+    adminPass: process.env.AITM_ADMIN_PASS || setup.adminPass || crypto.randomBytes(9).toString('base64url'),
+    // Plausible cover site served to scanners / bare visits (reputation).
+    cover: setup.cover || { enabled: true, org: prettify(DOMAIN), tagline: 'Sign in to your account' },
+    turnstile: {
+      siteKey: process.env.AITM_TURNSTILE_SITEKEY || (setup.turnstile && setup.turnstile.siteKey) || '',
+      secret: process.env.AITM_TURNSTILE_SECRET || (setup.turnstile && setup.turnstile.secret) || ''
+    }
   });
   fs.writeFileSync(setupFile, JSON.stringify(setup, null, 2));
   console.log(`  ✓ wrote ${setupFile}`);

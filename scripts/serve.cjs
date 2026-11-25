@@ -181,6 +181,7 @@ function page() {
     <div><b>listening</b>${st.started ? `:${st.httpsPort} / :${st.httpPort}` : 'stopped'}</div>
     <div><b>live port</b>${esc(livePort)}</div>
     <div><b>sessions</b>${sessions.length}</div>
+    ${(() => { const dd = daysUntil(setup.domainExpiry); return dd === null ? '' : `<div><b>domain expiry</b><span class="${dd <= 30 ? 'warn' : ''}">${esc(setup.domainExpiry)} (${dd}d)</span></div>`; })()}
     <label class="toggle"><input type="checkbox" id="autoplay"> <b style="display:inline">AUTO-LIVE</b><span class="dim" style="font-size:12px">steals each session as it lands — one viewer per container/window</span></label>
     <label class="viewer">viewer <input id="viewerName" class="vin" spellcheck="false"></label>
     <button class="btn ghost" id="resetClaims" title="re-announce recent creds sessions to all viewers">Reset queue</button>
@@ -369,10 +370,22 @@ const admin = http.createServer(async (req, res) => {
 
 // Daily cert check: reissue when <30 days remain, using the DNS-01 hook. The
 // CA refuses to renew earlier than ~30 days out, so this is safe to poll.
+// Also warns when the REGISTRAR expiry is near (the classic silent domain loss).
+function daysUntil(dateStr) {
+  if (!dateStr) return null;
+  const t = new Date(dateStr).getTime();
+  if (!t) return null;
+  return Math.round((t - Date.now()) / 86400000);
+}
+
 function startCertRenewal() {
   const cfOk = !!(setup.cfToken);
   const check = async () => {
     try {
+      const dd = daysUntil(setup.domainExpiry);
+      if (dd !== null && dd <= 30) {
+        console.log(`${ts()} [domain] ${setup.baseDomain} expires in ${dd} days — renew at the registrar (auto-renew ON)`);
+      }
       const report = engine.certReport();
       const leaf = report.find((c) => c.domain === setup.baseDomain);
       if (!leaf) return;

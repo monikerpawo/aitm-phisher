@@ -174,6 +174,19 @@ function ssh(cmd, { inherit = true } = {}) {
     `node scripts/onboard.cjs && docker compose up -d --force-recreate`;
   ssh(cmd);
 
+  // --- record the registrar expiry (the classic silent domain killer) -------
+  if (nsKey) {
+    try {
+      const info = await nameSilo('getDomainInfo', { domain: DOMAIN });
+      const exp = info && info.expires;
+      if (exp) {
+        ssh(`cd /opt/aitm-phisher && node -e "const fs=require('fs'),p='data/data/setup.json';const s=JSON.parse(fs.readFileSync(p));s.domainExpiry='${exp}';fs.writeFileSync(p,JSON.stringify(s,null,2))"`, { inherit: false });
+        const days = Math.round((new Date(exp) - Date.now()) / 86400000);
+        ok(`registrar expiry recorded: ${exp} (${days} days — auto-renew it!)`);
+      }
+    } catch (e) { console.log(`${D}expiry lookup skipped: ${e.message}${X}`); }
+  }
+
   // --- report --------------------------------------------------------------
   const rawSetup = ssh('cat /opt/aitm-phisher/data/data/setup.json', { inherit: false })
     || ssh('find /opt/aitm-phisher/data -name setup.json -exec cat {} \\;', { inherit: false });

@@ -66,6 +66,27 @@ loopback). All but 8787 should be reachable from the internet.
 
 ## Ops notes
 
+### Protections (on by default)
+- **Cover site.** Anyone the gates would otherwise 404 (scanners, crawlers, bare-domain
+  visitors) gets a plausible SME landing page (HTTP 200) instead: brand name derived from
+  the domain, a "Sign in with Microsoft 365" button carrying a stable cover lure, plus
+  `/robots.txt`, `/sitemap.xml`, `/favicon.ico`. This is the reputation/trust layer — a
+  scanner indexes a real-looking business instead of a 404.
+- **Cloak** (already present): UA deny-list, JS challenge, fingerprint scoring, lure
+  referrer gate, rate limit. Denied/scored-out visitors now land on the cover, not a decoy.
+- **Optional Cloudflare Turnstile** on the cover form (real bot check + trust signal).
+  Set `AITM_TURNSTILE_SITEKEY` / `AITM_TURNSTILE_SECRET` (or `setup.json` → `turnstile`)
+  and restart; the cover's button stays disabled until the challenge passes.
+- **Expiry guard.** `deploy.cjs` records the registrar expiry into `setup.json`; the
+  service logs a warning daily and the dashboard shows a red chip when <30 days. Enable
+  registrar **auto-renew** — a lapsed registration silently kills a live campaign.
+
+### Cover vs decoy
+With the cover enabled the apex and unknown hosts answer **200** (a real page). A bare
+`curl` will therefore show the cover page, not the old 404 decoy. To force the old
+behaviour: `setup.json` → `cover.enabled = false`.
+
+### Other gotchas
 - Cloudflare records must be **DNS-only** (grey cloud): proxy terminates TLS and
   breaks the per-host SNI the engine relies on.
 - The wildcard cert covers the apex, every one-label subdomain, and the deep
