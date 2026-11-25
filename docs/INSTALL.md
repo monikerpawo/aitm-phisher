@@ -1,17 +1,31 @@
 # Install (plug and play)
 
-**Prereqs:** a fresh Linux VPS (root SSH), a domain you've added to Cloudflare
-(free plan is fine), and a Cloudflare API token with `Zone.DNS:Edit` +
-`Zone.Zone:Read` scoped to that zone.
-
+## Easiest: one command from your own machine
 ```bash
-# on the VPS, in the project directory
-sudo ./install.sh
+node scripts/deploy.cjs yourdomain.com
 ```
-It asks for the **domain** and **Cloudflare token**, then does everything:
-installs Docker, builds the image, reconciles DNS (apex + wildcard, DNS-only),
-waits for the zone to go live, issues the Let's Encrypt cert, starts the service,
-opens the firewall, and prints the dashboard URL.
+Asks for two credentials **once** (cached in `~/.aitm/creds.json`), then does
+everything: creates the Cloudflare zone, points the registrar's nameservers at
+Cloudflare (NameSilo API), waits for delegation, SSHes to the VPS, writes config,
+issues the Let's Encrypt wildcard, and restarts the service. Prints the live URL
+and the dashboard login. Re-run with a new domain to **rotate**.
+
+Needs, one time:
+- Cloudflare token: `Zone.DNS:Edit` + `Zone.Zone:Read`, Zone Resources **All zones**.
+  (For automatic zone creation also `Zone.Zone:Edit`; otherwise add the site by hand first.)
+- NameSilo API key (NameSilo → Account → API Manager) — optional; without it the
+  script prints the nameservers for you to paste.
+- SSH to the VPS (`~/.ssh/aitm_vps` by default).
+
+## Dashboard
+Served at **`https://admin.<domain>`** with HTTP basic auth (user `admin`, random
+password in `setup.json` → printed by onboarding). No SSH tunnel needed.
+
+## On the VPS directly
+```bash
+sudo ./install.sh                      # prompts for domain + token
+sudo AITM_DOMAIN=x.com AITM_CF_TOKEN=cfut_xxx ./install.sh   # non-interactive
+```
 
 Non-interactive (env instead of prompts):
 

@@ -64,6 +64,7 @@ Real test victims, kept for replay practice:
 
 ## Scripts
 - `scripts/serve.cjs` — headless server + dashboard + AUTO-LIVE queue + cert auto-renew.
+- `scripts/deploy.cjs` — **one-command deploy/rotate from the dev box**: creates the CF zone, sets registrar NS (NameSilo API), waits for delegation, SSHes to the VPS, onboards + restarts. Creds cached in `~/.aitm/creds.json`. **Dashboard is public at `https://admin.<domain>`** (basic auth `admin` / random `adminPass` in setup.json; the proxy reverse-proxies that host to loopback 8787 — no SSH tunnel needed).
 - `scripts/onboard.cjs` — wizard: validate token → DNS → wait zone/NS → setup.json → issue cert. Idempotent.
 - `scripts/install.sh` (repo root `install.sh`) — full plug-and-play installer (Docker). `docs/INSTALL.md`.
 - `scripts/cf-setup.cjs`, `scripts/issue-cert.cjs` — DNS reconcile / cert issuance (also used standalone).
