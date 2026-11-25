@@ -30,9 +30,21 @@ $Labels = @(
   @{ phishlet = 'google';    subs = @('accounts', 'myaccount', 'ssl', 'www', 'yt') },
   @{ phishlet = 'yahoo';     subs = @('ylogin', 'api', 'guce', 'img', 'mail') }
 )
+# IdP drift: hosts the live pages reference that the phishlet never named.
+# mapHost sends an unknown sub of a mapped domain to <sub>.<base>, and Windows
+# hosts has no wildcards, so each one needs an entry. On a real domain a single
+# wildcard A record covers all of this.
+$DriftNames = @(
+  'portal',               # portal.microsoft.com
+  'browser.events.data',  # telemetry SDK
+  'aadcdn.msauth',        # aadcdn.msauth.net
+  'logincdn.msftauth'
+)
 $AllNames = @($Labels | ForEach-Object { $_.subs } | ForEach-Object {
   if ($_ -eq '') { $BaseDomain } else { "$_.$BaseDomain" }
 } | Select-Object -Unique)
+$AllNames += @($DriftNames | ForEach-Object { "$_.$BaseDomain" })
+$AllNames = @($AllNames | Select-Object -Unique)
 Write-Output ("names to ensure  : {0}" -f $AllNames.Count)
 
 $Marker   = '# AitM Phisher lab'

@@ -169,6 +169,43 @@ test('openDb falls back to memory when the native binding is broken', () => {
   }
 });
 
+test('migration survives verb-method rows WITH the unique index in place', () => {
+  // The real-world case: a database that already has the unique index, and
+  // capture rows whose `method` is an HTTP verb. Rewriting them to 'proxy' while
+  // the index exists collides, the store constructor throws, and openDb falls
+  // back to memory - losing every lure and session on the next boot.
+  const Database = require('better-sqlite3');
+  const file = tmpFile('legacy-indexed.sqlite');
+  const raw = new Database(file);
+  raw.exec(`
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, phishlet TEXT NOT NULL, host TEXT NOT NULL,
+      first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, ip TEXT, user_agent TEXT, referer TEXT,
+      creds_count INTEGER NOT NULL DEFAULT 0, cookie_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open');
+    CREATE TABLE captures (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL,
+      name TEXT NOT NULL, value TEXT, source TEXT, url TEXT, method TEXT, phishlet TEXT);
+    CREATE TABLE snapshots (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT NOT NULL, cookies_json TEXT NOT NULL);
+    CREATE TABLE request_log (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, at INTEGER NOT NULL, method TEXT, host TEXT, url TEXT, status INTEGER, upstream TEXT, bytes INTEGER, ms INTEGER, phishlet TEXT, note TEXT);
+    CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE UNIQUE INDEX idx_captures_channel_name ON captures (session_id, method, name);
+    PRAGMA user_version = 1;
+  `);
+  raw.prepare('INSERT INTO sessions (id,phishlet,host,first_seen,last_seen) VALUES (?,?,?,?,?)').run('s1', 'microsoft', 'h', 1, 1);
+  // Two rows, same name, DIFFERENT verb methods - fine while they differ, a
+  // collision the moment both become 'proxy'.
+  raw.prepare('INSERT INTO captures (id,session_id,at,kind,name,value,method) VALUES (?,?,?,?,?,?,?)').run('c1', 's1', 1, 'credential', 'username', 'old', 'GET');
+  raw.prepare('INSERT INTO captures (id,session_id,at,kind,name,value,method) VALUES (?,?,?,?,?,?,?)').run('c2', 's1', 2, 'credential', 'username', 'new', 'POST');
+  raw.close();
+
+  const db = openDb(file);
+  assert.strictEqual(db.kind, 'sqlite', `fell back to memory: ${db.fallbackReason}`);
+  const caps = db.getSession('s1').captures;
+  assert.strictEqual(caps.length, 1, 'duplicates must collapse');
+  assert.strictEqual(caps[0].method, 'proxy');
+  assert.strictEqual(caps[0].value, 'new', 'the newest row survives');
+  assert.strictEqual(db.assertSchema(), true);
+  db.close();
+});
+
 test('SqliteStore uses WAL journal mode', () => {
   const db = openDb(tmpFile('wal.sqlite'));
   assert.strictEqual(db.kind, 'sqlite');

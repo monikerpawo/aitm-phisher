@@ -111,10 +111,19 @@ const plainStatus = (plain.out.match(/^HTTP\/[\d.]+ (\d{3})/) || [])[1];
 if (plainStatus !== '301') fail(`plain HTTP did not redirect: ${plain.out.slice(0, 200)}`);
 if (!/https:\/\/login\.aitm\.test:18443\/some\/path/.test(plain.out)) fail('redirect target wrong');
 
-// 5. Unknown host gets a decoy 404, not a crash.
-const unknown = await curl(['-k', '--ssl-no-revoke', '-sS', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '20',
+// 5. A subdomain of the base that no phishlet named is IdP drift, so it is
+//    proxied (302 challenge) rather than decoyed - otherwise the page's own
+//    drift hosts 404 mid-flow.
+const driftHost = await curl(['-k', '--ssl-no-revoke', '-sS', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '20',
   '--resolve', 'nope.aitm.test:18443:127.0.0.1', 'https://nope.aitm.test:18443/']);
-if (unknown.out.trim() !== '404') fail(`unknown host returned ${unknown.out.trim()}`);
+if (!['200', '302'].includes(driftHost.out.trim())) {
+  fail(`drift host returned ${driftHost.out.trim()}, expected a proxied response`);
+}
+
+// A host outside the base entirely is still a decoy.
+const foreign = await curl(['-k', '--ssl-no-revoke', '-sS', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '20',
+  '--resolve', 'nope.example.com:18443:127.0.0.1', 'https://nope.example.com:18443/']);
+if (foreign.out.trim() !== '404') fail(`foreign host returned ${foreign.out.trim()}, expected 404`);
 
 // 6. Upstream failure path must stay a clean 502 (no hang, no stack trace).
 server.addPhishlet(compilePhishlet({

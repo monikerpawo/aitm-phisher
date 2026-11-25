@@ -201,17 +201,107 @@ class CertAuthority {
     return entry;
   }
 
+  // Does any cached leaf cover this host? Wildcards match exactly one label, so
+  // a deep drift name like browser.events.data.<base> is NOT covered by
+  // *.<base> and needs its own SAN.
+  coveringLeaf(host) {
+    for (const leaf of this.cache.values()) {
+      for (const name of leaf.altNames || []) {
+        if (name === host) return leaf;
+        if (name.startsWith('*.')) {
+          const suffix = name.slice(1); // ".base"
+          const labels = host.split('.').length;
+          if (host.endsWith(suffix) && labels === name.split('.').length) return leaf;
+        }
+      }
+    }
+    return null;
+  }
+
+  // Issue (or reuse) a leaf that is valid for this exact host. Deep drift names
+  // reach here; issuing the exact SAN keeps every host name-valid without
+  // pretending a one-label wildcard covers a three-label name.
+  leafForHost(host, baseDomain) {
+    const h = String(host || '').toLowerCase();
+    const base = String(baseDomain || h).toLowerCase().replace(/^\*\./, '');
+    const cached = this.coveringLeaf(h);
+    if (cached) return cached;
+
+    const key = `${base}|${h}`;
+    if (this.hostCache && this.hostCache.has(key)) return this.hostCache.get(key);
+    if (!this.hostCache) this.hostCache = new Map();
+
+    const file = path.join(this.dir, `host-${h.replace(/[^a-z0-9.-]/g, '_')}.json`);
+    const onDisk = readIfExists(file);
+    if (onDisk) {
+      try {
+        const parsed = JSON.parse(onDisk);
+        if (new Date(parsed.notAfter).getTime() > this.clock().getTime() + 24 * 3600 * 1000) {
+          const entry = { ...parsed, notAfter: new Date(parsed.notAfter) };
+          this.hostCache.set(key, entry);
+          this.cache.set(`host:${h}`, entry);
+          return entry;
+        }
+      } catch (err) { /* reissue */ }
+    }
+
+    if (!this.caCert) this.load();
+
+    const keys = rsaKeyPair(2048);
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = keys.publicKey;
+    cert.serialNumber = serial();
+    const now = this.clock();
+    cert.validity.notBefore = new Date(now.getTime() - 24 * 3600 * 1000);
+    cert.validity.notAfter = new Date(now.getTime() + 397 * 24 * 3600 * 1000);
+
+    const altNames = [{ type: 2, value: h }];
+    if (base && base !== h) {
+      altNames.push({ type: 2, value: base }, { type: 2, value: `*.${base}` });
+    }
+
+    cert.setSubject([{ name: 'commonName', value: h }]);
+    cert.setIssuer(this.caCert.subject.attributes);
+    cert.setExtensions([
+      { name: 'basicConstraints', cA: false, critical: true },
+      { name: 'keyUsage', critical: true, digitalSignature: true, keyEncipherment: true },
+      { name: 'extKeyUsage', serverAuth: true },
+      { name: 'subjectAltName', altNames },
+      { name: 'subjectKeyIdentifier' }
+    ]);
+    cert.sign(this.caKey, forge.md.sha256.create());
+
+    const entry = {
+      domain: h,
+      certPem: toPem(cert),
+      keyPem: keyToPem(keys.privateKey),
+      notAfter: cert.validity.notAfter,
+      altNames: altNames.map((a) => a.value)
+    };
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({
+        domain: h, certPem: entry.certPem, keyPem: entry.keyPem,
+        notAfter: entry.notAfter.toISOString(), altNames: entry.altNames
+      }, null, 2));
+    } catch (err) { /* cache write is best-effort */ }
+
+    this.hostCache.set(key, entry);
+    this.cache.set(`host:${h}`, entry);
+    return entry;
+  }
+
   // SNI callback: `host` is the requested server name. Falls back to the first
   // issued leaf so a bare-IP TLS probe still completes a handshake (and then
   // fails the Host check, which is the visible behaviour we want).
   secureContextFor(host, tls) {
     const h = String(host || '').toLowerCase();
-    let entry = null;
-    for (const [base, leaf] of this.cache) {
-      if (h === base || h.endsWith(`.${base}`)) {
-        entry = leaf;
-        break;
-      }
+    let entry = this.coveringLeaf(h);
+    if (!entry) {
+      // Deep drift name: give it an exact-SAN leaf rather than serving a cert
+      // that does not match (ERR_CERT_COMMON_NAME_INVALID in the browser).
+      const base = [...this.cache.keys()].find((k) => !k.startsWith('host:') && (h === k || h.endsWith(`.${k}`)));
+      entry = this.leafForHost(h, base || h);
     }
     if (!entry) {
       const first = this.cache.values().next();

@@ -340,8 +340,7 @@ class SqliteStore {
 
   getSession(id) {
     const session = this.stmt.getSession.get(id);
-    if (!session) return null;
-    return {
+    if (!session) return null;    return {
       ...session,
       captures: this.stmt.listCaptures.all(id),
       snapshots: this.stmt.listSnapshots.all(id).map((s) => ({
@@ -372,6 +371,12 @@ class SqliteStore {
     return this.stmt.countSessions.get().n;
   }
 
+  // Cheap existence check: getSession() also loads captures and snapshots,
+  // which is wasteful on the hot path.
+  hasSession(id) {
+    return Boolean(this.stmt.getSession.get(id));
+  }
+
   // ------------------------------------------------------------------ migrate
 
   hasColumn(table, column) {
@@ -388,11 +393,13 @@ class SqliteStore {
     const version = db.prepare('PRAGMA user_version').get().user_version || 0;
 
     // --- step 1: captures become unique per (session, channel, name) --------
-    // Backfill legacy rows (which stored an HTTP verb) with the proxy channel,
-    // then drop the duplicates the unique index cannot tolerate. The surviving
-    // row per group is the most recently inserted, which is the one a reader
-    // would expect.
+    // Order matters: drop the unique index BEFORE rewriting channels. On a
+    // database that already has the index, the UPDATE can itself create a
+    // duplicate group and the index rejects the transaction - which made the
+    // whole store fall back to memory on a second boot.
+    db.exec(`DROP INDEX IF EXISTS ${CAPTURE_UNIQUE}`);
     db.prepare("UPDATE captures SET method = 'proxy' WHERE method IS NULL OR method NOT IN ('proxy','devicecode')").run();
+    // Keep the newest row per group, then rebuild the index.
     db.prepare(`
       DELETE FROM captures WHERE rowid NOT IN (
         SELECT MAX(rowid) FROM captures GROUP BY session_id, method, name
@@ -698,6 +705,10 @@ class MemoryStore {  constructor(file) {
 
   count() {
     return this.sessions.size;
+  }
+
+  hasSession(id) {
+    return this.sessions.has(id);
   }
 
   // Memory parity for the SQL migration. There is no user_version to set, so

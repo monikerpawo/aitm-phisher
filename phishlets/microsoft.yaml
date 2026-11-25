@@ -132,6 +132,26 @@ proxy_hosts:
       rewrite_js: true
       rewrite_css: true
 
+  # Drift hosts the live pages reference (verified against the real page):
+  # portal.microsoft.com and the OneCollector telemetry endpoint. Declaring
+  # them (rather than letting them drift) keeps routing exact, so their CORS
+  # headers come from the right upstream and the browser console stays clean.
+  - phish_sub: portal
+    orig_sub: portal
+    domain: microsoft.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
+  - phish_sub: browser.events.data
+    orig_sub: browser.events.data
+    domain: microsoft.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
   # Drift host: www.office.com/ 301s to https://m365.cloud.microsoft/ (200).
   - phish_sub: cloud
     orig_sub: ''

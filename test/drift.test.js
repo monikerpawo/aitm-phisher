@@ -69,6 +69,41 @@ test('the apex still resolves to the first host (and does not crash)', () => {
   assert.strictEqual(r.origHost, 'login.microsoftonline.com');
 });
 
+test('drift hosts route instead of decoying, and foreign hosts still decoy', () => {
+  // phishletForHost used to only match exact phish hosts, so a drift name the
+  // page referenced 404'd ("Page not found") before CORS even mattered.
+  const path = require('node:path');
+  const { ProxyServer } = require('../src/main/proxy/server');
+  const { loadFile } = require('../src/main/phishlets/loader');
+  const docs = ['microsoft', 'google', 'yahoo']
+    .map((n) => compilePhishlet(loadFile(path.resolve(__dirname, '..', 'phishlets', `${n}.yaml`)), {
+      baseDomain: 'bobelocks.com', httpsPort: 8443
+    }));
+  const server = new ProxyServer({ phishlets: docs, certDir: require('node:os').tmpdir() });
+
+  // Declared drift hosts must route to their exact upstream.
+  assert.strictEqual(server.phishletForHost('browser.events.data.bobelocks.com').name, 'microsoft');
+  assert.strictEqual(server.phishletForHost('portal.bobelocks.com').name, 'microsoft');
+  assert.strictEqual(resolveUpstream(server.phishletForHost('portal.bobelocks.com'), 'portal.bobelocks.com', '/').origHost,
+    'portal.microsoft.com');
+
+  // Unknown drift still resolves (to the primary target) rather than decoying.
+  assert.ok(server.phishletForHost('something.new.bobelocks.com'));
+
+  // A host outside every base domain is still a decoy.
+  assert.strictEqual(server.phishletForHost('nope.example.com'), null);
+});
+
+test('the microsoft phishlet declares the drift hosts the live page needs', () => {
+  const path = require('node:path');
+  const { loadFile } = require('../src/main/phishlets/loader');
+  const p = compilePhishlet(loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml')));
+  const origs = p.hosts.map((h) => (h.orig_sub ? `${h.orig_sub}.${h.domain}` : h.domain));
+  for (const need of ['portal.microsoft.com', 'browser.events.data.microsoft.com']) {
+    assert.ok(origs.includes(need), `missing ${need}`);
+  }
+});
+
 test('a host outside every base domain still returns null', () => {
   const p = compilePhishlet({ name: 'ms', base_domain: 'bobelocks.com', proxy_hosts: MS_HOSTS });
   assert.strictEqual(resolveUpstream(p, 'unrelated.example', '/x'), null);

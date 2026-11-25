@@ -76,6 +76,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const consoleErrors = [];
   const failed = [];
   const responses = [];
+  const requestUrls = new Map(); // requestId -> url, so a failure can name it
+  const missingHosts = new Set();
 
   await new Promise((res) => { ws.onopen = res; });
   ws.onmessage = (ev) => {
@@ -91,8 +93,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     if (method === 'Log.entryAdded' && p.entry.level === 'error') {
       consoleErrors.push('log/' + p.entry.source + ': ' + String(p.entry.text).slice(0, 240));
     }
+    if (method === 'Network.requestWillBeSent') {
+      requestUrls.set(p.requestId, p.request.url);
+    }
     if (method === 'Network.loadingFailed' && !/favicon/.test(p.type)) {
-      failed.push(`${p.type} ${p.errorText} ${p.blockedReason || ''}`.trim());
+      const url = requestUrls.get(p.requestId) || '(unknown)';
+      failed.push(`${p.errorText} ${url}`);
+      if (/ERR_NAME_NOT_RESOLVED/.test(p.errorText)) {
+        try { missingHosts.add(new URL(url).hostname); } catch (e) { /* opaque */ }
+      }
     }
     if (method === 'Network.responseReceived') {
       responses.push(`${p.response.status} ${p.type} ${p.response.url.slice(0, 100)}`);
@@ -129,6 +138,42 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const imgList = JSON.parse(state.images || '[]');
   const decoded = imgList.filter((x) => x.startsWith('1')).length;
 
+  // Walk the flow: type an address, press Next, and keep clicking the primary
+  // action, reporting the rendered state at every step. A blank step anywhere
+  // (the reported "blank after submit") shows up as a short body.
+  const steps = [];
+  if (state.userField) {
+    await evalJs(`
+      (function () {
+        var i = document.querySelector('input[name=loginfmt], input[type=email]');
+        i.focus();
+        i.value = 'someone@example.com';
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+        i.dispatchEvent(new Event('change', { bubbles: true }));
+        var b = document.querySelector('#idSIButton9, button[type=submit], input[type=submit]');
+        if (b) b.click();
+        return true;
+      })()
+    `);
+    for (let step = 0; step < 3; step++) {
+      await sleep(7000);
+      const snap = {
+        url: await evalJs('location.href'),
+        title: await evalJs('document.title'),
+        len: await evalJs('document.body ? document.body.innerText.length : 0'),
+        text: await evalJs('(document.body ? document.body.innerText : "").slice(0,120)'),
+        next: await evalJs(`(function(){
+          var b = document.querySelector('#idSIButton9, button[type=submit], input[type=submit], .table[role=button], .tile');
+          if (b && b.offsetParent !== null) { b.click(); return true; }
+          return false;
+        })()`)
+      };
+      snap.blank = snap.len < 20;
+      steps.push(snap);
+      if (!snap.next) break;
+    }
+  }
+
   const nonOk = responses.filter((r) => !/^(200|204|302|304) /.test(r));
   console.log(`url: ${URL_TO_LOAD}\n`);
   console.log(`title    : ${JSON.stringify(state.title)}`);
@@ -139,10 +184,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log(`assets   : ${responses.length} responses, ${nonOk.length} non-200/302`);
   for (const r of nonOk.slice(0, 8)) console.log('   ' + r);
   if (failed.length) { console.log('failed:'); failed.slice(0, 8).forEach((f) => console.log('   ' + f)); }
+  if (missingHosts.size) {
+    console.log('hosts missing from the hosts file (add these):');
+    for (const h of missingHosts) console.log('   127.0.0.1\t' + h);
+  }
   if (consoleErrors.length) { console.log('console:'); consoleErrors.slice(0, 8).forEach((c) => console.log('   ' + c)); }
 
-  const ok = state.userField && state.passwordField && !/could not find the page/.test(state.body || '');
-  console.log('\n' + (ok ? 'PASS - a real browser renders the sign-in form' : 'FAIL - sign-in form did not render'));
+  if (steps.length) {
+    console.log('\n=== flow walk (each step after a click) ===');
+    steps.forEach((s, i) => {
+      console.log(`  step ${i + 1}: ${s.blank ? 'BLANK' : 'ok'} len=${s.len} ${s.url.replace(/^https:\/\/[^/]+/, '')}`);
+      console.log(`           ${JSON.stringify(s.text.slice(0, 100))}`);
+    });
+    if (steps.some((s) => s.blank)) console.log('  >> a step rendered blank');
+  }
+
+  const ok = state.userField && state.passwordField &&
+    !/could not find the page/.test(state.body || '') && !steps.some((s) => s.blank);
+  console.log('\n' + (ok ? 'PASS - real browser renders the form and walks the flow' : 'FAIL'));
   if (imgList.length && decoded !== imgList.length) {
     console.log(`       ${imgList.length - decoded} image(s) failed to decode`);
   }

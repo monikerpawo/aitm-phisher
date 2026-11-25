@@ -114,6 +114,34 @@ test('compilePhishlet threads the port onto the host map', () => {
   assert.strictEqual(without.hostMap.port, undefined);
 });
 
+test('the JS/CSS text path adds the port too (one shared replacer)', () => {
+  // compilePhishlet used to carry its own ad-hoc host replacer, which mapped
+  // hosts but dropped the port. Any JS bundle building an absolute URL then
+  // dialled 443 and got ERR_CONNECTION_REFUSED.
+  const fs = require('node:fs');
+  const pathMod = require('node:path');
+  const { loadFile } = require('../src/main/phishlets/loader');
+  const doc = loadFile(pathMod.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml'));
+  const p = compilePhishlet(doc, { baseDomain: 'bobelocks.com', httpsPort: 8443 });
+
+  assert.strictEqual(
+    p.rewriteText('var h="browser.events.data.microsoft.com";'),
+    'var h="browser.events.data.bobelocks.com:8443";'
+  );
+  assert.strictEqual(
+    p.rewriteText('x="https://login.microsoftonline.com/common/login"'),
+    'x="https://login.bobelocks.com:8443/common/login"'
+  );
+  assert.strictEqual(
+    p.rewriteText('continue=https%3A%2F%2Flogin.microsoftonline.com%2F'),
+    'continue=https%3A%2F%2Flogin.bobelocks.com:8443%2F'
+  );
+  // Nothing origin-side may survive in a string the page will use as a URL.
+  const out = p.rewriteText('"aadcdn.msauth.net" "aadcdn.msftauth.net" "login.live.com"');
+  assert.ok(!/\.(msauth|msftauth|microsoftonline|live)\.(net|com)/.test(out), out);
+  assert.strictEqual((out.match(/bobelocks\.com:8443/g) || []).length, 3, out);
+});
+
 test('the engine exposes the port through the compiled phishlets', async () => {
   const fs = require('node:fs');
   const os = require('node:os');
