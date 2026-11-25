@@ -298,9 +298,13 @@ app.whenReady().then(async () => {
   });
   if (navigated.error) return done({ ok: false, stage: 'live-fetch', err: navigated.error });
   if (navigated.status !== 302) return done({ ok: false, stage: 'live-status', status: navigated.status });
-  if (!/^https:\/\/accounts\.aitm\.test/.test(navigated.headers.location || '')) {
-    return done({ ok: false, stage: 'live-location', loc: navigated.headers.location });
+  const liveLoc = navigated.headers.location || '';
+  if (!/^https:\/\/accounts\.aitm\.test/.test(liveLoc)) {
+    return done({ ok: false, stage: 'live-location', loc: liveLoc });
   }
+  // The cloak's referrer gate 404s a first hit without a lure token, so the live
+  // target must carry one.
+  if (!/[?&]l=[A-Za-z0-9_-]+/.test(liveLoc)) return done({ ok: false, stage: 'live-lure', loc: liveLoc });
   const planted = [].concat(navigated.headers['set-cookie'] || []);
   if (planted.length !== 4) return done({ ok: false, stage: 'live-cookies', n: planted.length, planted });
   const gaps = planted.find((c) => c.startsWith('__Host-GAPS='));

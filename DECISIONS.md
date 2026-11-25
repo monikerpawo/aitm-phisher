@@ -310,3 +310,8 @@ shape landed. The injector now serves https from `<base>` on its own random port
 resolve. Verified: the captured ESTSAUTH lands on `.bobelocks.com` and the
 browser lands logged in on the phish host. `scripts/smoke7-driver.cjs` follows the
 scheme.
+
+The target also carries a lure token (`?l=`): the cloak's referrer gate treats a
+first hit without one as a scanner and serves the 404 decoy, so the live browser
+saw "Page not found" even once the host/port were right. A single reusable lure
+labelled `live` is minted per phishlet.

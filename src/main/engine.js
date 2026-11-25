@@ -396,12 +396,25 @@ class Engine extends EventEmitter {
     const latest = this.db.latestCookies(id);
     if (!latest) throw new Error('session has no cookie snapshot yet');
     const primary = this.primaryHost(session.phishlet);
-    const targetUrl = `https://${primary}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}/`;
+    // A lure token is what makes the cloak's referrer gate pass on the first
+    // hit; without it the live browser gets the 404 decoy. One stable lure per
+    // phishlet, reused.
+    const lure = this.liveLure(session.phishlet);
+    const targetUrl = `https://${primary}${this.httpsPort === 443 ? '' : `:${this.httpsPort}`}/?l=${lure}`;
     const token = this.live.register({ cookies: latest.cookies, targetUrl, phishHost: primary });
     const url = this.live.url(token);
     this.emit('log', { type: 'open-live', sessionId: id, url, target: targetUrl });
     await this.openExternal(url);
     return { url, target: targetUrl, cookieCount: latest.cookies.length, expiresInMs: this.live.ttlMs };
+  }
+
+  // A reusable lure for live-session targets. `label: 'live'` keeps it out of the
+  // way of campaign lures and lets us find it again on the next open.
+  liveLure(phishletName) {
+    const existing = this.lures.list().find((l) => l.phishlet === phishletName && l.label === 'live');
+    if (existing) return existing.token;
+    if (!this.loader.get(phishletName)) return '';
+    return this.createLure({ phishlet: phishletName, path: '/', label: 'live' }).token;
   }
 
   requestLog(limit = 200) {
