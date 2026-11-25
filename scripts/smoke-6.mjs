@@ -312,7 +312,8 @@ const bgReq = (method, path, headers = {}, body) => new Promise((resolve) => {
     method, path,
     headers: { host: 'accounts.bg.test:18448', 'user-agent': BROWSER_UA, ...headers },
     ca: fs.readFileSync(caPem),
-    timeout: 15000
+    // Generous: the deliberately-bogus upstream resolves slowly when DNS is cold.
+    timeout: 30000
   }, (res) => {
     res.resume();
     res.on('end', () => resolve({ status: res.statusCode }));

@@ -38,7 +38,8 @@ $DriftNames = @(
   'portal',               # portal.microsoft.com
   'browser.events.data',  # telemetry SDK
   'aadcdn.msauth',        # aadcdn.msauth.net
-  'logincdn.msftauth'
+  'logincdn.msftauth',
+  'outlook.cloud'         # outlook.cloud.microsoft (Outlook Web's home)
 )
 $AllNames = @($Labels | ForEach-Object { $_.subs } | ForEach-Object {
   if ($_ -eq '') { $BaseDomain } else { "$_.$BaseDomain" }

