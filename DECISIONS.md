@@ -329,3 +329,28 @@ JS-challenge attempt cap now re-issue a challenge instead of decoying. The decoy
 reason is also written to `request_log.note`, because a silent decoy is
 indistinguishable from the site's own 404. Verified with corrupted
 `__aitm_fp` + `__aitm_chal`: the live link renders.
+## D34 - The M365 portal redirect chain
+
+With D33 the live link no longer decoyed, but it left the proxy mid-flow and then
+broke four different ways on the way to the portal landing. Each was real:
+
+1. The chain hops through undeclared hosts
+   (`portal.microsoft.com` -> `www.microsoft365.com` -> `m365.cloud.microsoft` ->
+   `login.microsoftonline.com/organizations/.../authorize` ->
+   `copilot.cloud.microsoft`). Declared `www.microsoft365.com`,
+   `m365.cloud.microsoft` and `copilot.cloud.microsoft`.
+2. `scope=` and `redirect_uri=` are **identifier URIs**: AAD validates them by
+   exact string, so rewriting them yields `AADSTS500011` / `AADSTS50011`.
+   `rewriteUrl` now leaves those (and `resource`, `post_logout_redirect_uri`)
+   unrewritten; the browser still lands on our host because the served page's
+   form action *is* rewritten by the HTML rewriter.
+3. M365 sets a fresh `esctx-<random>` cookie almost every hop, so the browser's
+   Cookie header blew past Node's 16 KB default header cap and the proxy 431'd
+   before any handler ran. `maxHeaderSize` is now 64 KB on both listeners.
+4. `resolveUpstream` matched the deepest phish suffix but dropped the extra
+   label, so `copilot.cloud.<base>` was sent to upstream `cloud.microsoft`
+   instead of `copilot.cloud.microsoft` and redirect-looped. It now mirrors
+   `mapHost`'s suffix rule and carries the extra label onto the upstream host.
+
+Verified end to end: the live link lands logged-in on Microsoft Copilot as the
+victim.

@@ -318,3 +318,21 @@ test('no integrity/marker regression: output is well-formed for empty input', ()
   assert.strictEqual(rewriteHtml('', { hostMap: map }), '');
   assert.strictEqual(rewriteHtml('<!DOCTYPE html>', { hostMap: map }), '<!DOCTYPE html>');
 });
+
+// scope/resource/redirect_uri are identifier URIs: AAD/Google resolve them by
+// exact string, so rewriting them produces AADSTS500011 / AADSTS50011.
+test('scope, resource and redirect_uri query values keep the real host', () => {
+  const url = 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'
+    + '?client_id=abc'
+    + '&redirect_uri=https%3A%2F%2Flogin.microsoftonline.com%2Fcb'
+    + '&scope=openid%20https%3A%2F%2Flogin.microsoft.com%2Fv2%2FOfficeHome.All'
+    + '&resource=https%3A%2F%2Flogin.microsoft.com'
+    + '&continue=https%3A%2F%2Flogin.microsoftonline.com%2Fnext';
+  const out = rewriteUrl(url, map);
+  assert.ok(out.startsWith('https://login.aitm.test/common/oauth2/v2.0/authorize'), out);
+  assert.ok(out.includes('redirect_uri=https%3A%2F%2Flogin.microsoftonline.com%2Fcb'), out);
+  assert.ok(out.includes('scope=openid%20https%3A%2F%2Flogin.microsoft.com%2Fv2%2FOfficeHome.All'), out);
+  assert.ok(out.includes('resource=https%3A%2F%2Flogin.microsoft.com'), out);
+  // A non-identifier param is still rewritten.
+  assert.ok(out.includes('continue=https%3A%2F%2Flogin.aitm.test%2Fnext'), out);
+});

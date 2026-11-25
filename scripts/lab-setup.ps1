@@ -40,6 +40,9 @@ $DriftNames = @(
   'aadcdn.msauth',        # aadcdn.msauth.net
   'logincdn.msftauth',
   'outlook.cloud'         # outlook.cloud.microsoft (Outlook Web's home)
+  'ms365'                 # www.microsoft365.com (portal redirect)
+  'm365'                  # m365.cloud.microsoft (portal redirect)
+  'copilot.cloud'         # copilot.cloud.microsoft (portal landing)
 )
 $AllNames = @($Labels | ForEach-Object { $_.subs } | ForEach-Object {
   if ($_ -eq '') { $BaseDomain } else { "$_.$BaseDomain" }

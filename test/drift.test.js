@@ -108,3 +108,18 @@ test('a host outside every base domain still returns null', () => {
   const p = compilePhishlet({ name: 'ms', base_domain: 'bobelocks.com', proxy_hosts: MS_HOSTS });
   assert.strictEqual(resolveUpstream(p, 'unrelated.example', '/x'), null);
 });
+
+// A deep drift host must carry its extra label onto the upstream host - the
+// exact inverse of mapHost's suffix rule. Otherwise `copilot.cloud.<base>`
+// resolved to upstream `cloud.microsoft` and the site redirect-looped.
+test('a deep drift host resolves to the matching deep upstream host', () => {
+  const path = require('node:path');
+  const { loadFile } = require('../src/main/phishlets/loader');
+  const p = compilePhishlet(loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml')), {
+    baseDomain: 'bobelocks.com', httpsPort: 8443
+  });
+  assert.strictEqual(resolveUpstream(p, 'copilot.cloud.bobelocks.com', '/home').origHost, 'copilot.cloud.microsoft');
+  assert.strictEqual(resolveUpstream(p, 'm365.bobelocks.com', '/login').origHost, 'm365.cloud.microsoft');
+  // An exact (non-drift) match is unchanged.
+  assert.strictEqual(resolveUpstream(p, 'login.bobelocks.com', '/').origHost, 'login.microsoftonline.com');
+});

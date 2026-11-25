@@ -213,6 +213,25 @@ function splitUrl(value) {
   return { scheme: m[1] || '', authority: m[2] || null, rest: m[3] || '', hash: m[4] || '' };
 }
 
+// Hosts embedded in a query string usually need rewriting (`continue=`), but
+// `scope=`, `resource=` and `redirect_uri=` are *identifier URIs*: AAD/Google
+// resolve them by exact string, so rewriting yields
+// `AADSTS500011` (scope) or `AADSTS50011` (redirect_uri).
+const KEEP_HOSTS = new Set(['scope', 'resource', 'redirect_uri', 'post_logout_redirect_uri']);
+function rewriteQueryAndFragment(rest, map) {
+  const q = rest.indexOf('?');
+  if (q === -1) return replaceEmbeddedHosts(rest, map);
+  const path = rest.slice(0, q);
+  const query = rest.slice(q + 1);
+  const kept = query.split('&').map((kv) => {
+    const eq = kv.indexOf('=');
+    const key = (eq === -1 ? kv : kv.slice(0, eq)).toLowerCase();
+    if (KEEP_HOSTS.has(key)) return kv;
+    return replaceEmbeddedHosts(kv, map);
+  });
+  return replaceEmbeddedHosts(path, map) + '?' + kept.join('&');
+}
+
 function rewriteUrl(value, map, baseHref) {
   if (typeof value !== 'string') return value;
   const raw = value;
@@ -242,7 +261,7 @@ function rewriteUrl(value, map, baseHref) {
     // Query/fragment may carry a percent-encoded redirect target
     // (`continue=https%3A%2F%2Fmyaccount.google.com`), which also needs the
     // phish host or Google bounces off-site mid-login.
-    const tail = replaceEmbeddedHosts(rest, map) + replaceEmbeddedHosts(hash, map);
+    const tail = rewriteQueryAndFragment(rest, map) + replaceEmbeddedHosts(hash, map);
     if (mapped) {
       // Explicit upstream port is dropped (443/80 are implicit upstream); our
       // own nonstandard port must then be re-applied or the browser dials 443
