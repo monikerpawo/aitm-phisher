@@ -1,0 +1,11 @@
+node_modules
+data
+certs
+lures
+dist
+.git
+test
+testdata
+*.log
+npm-install.log
+HANDOFF.md

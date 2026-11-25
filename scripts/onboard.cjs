@@ -1,0 +1,147 @@
+'use strict';
+
+// Onboarding wizard: domain + Cloudflare token -> live, idempotent.
+//
+//   AITM_DOMAIN=phish.example.com AITM_CF_TOKEN=cfut_... node scripts/onboard.cjs
+//   (or: node scripts/onboard.cjs <domain> <token>)
+//
+// What it does, in order:
+//   1. validates the token and finds the zone
+//   2. reconciles DNS: apex + wildcard A -> this box (DNS-only), pruning junk
+//   3. waits for the zone to be active + publicly resolvable
+//   4. writes setup.json
+//   5. issues a production Let's Encrypt wildcard (*.apex else *.*.apex via SANs)
+//
+// Safe to re-run: DNS is idempotent, a fresh cert just replaces the old one.
+
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const { Cloudflare, apiRequest } = require('../src/main/certs/cloudflare');
+const { Engine } = require('../src/main/engine');
+const { dataDir, certDir } = require('../src/main/paths');
+
+const DOMAIN = (process.argv[2] || process.env.AITM_DOMAIN || '').trim().toLowerCase();
+const TOKEN = (process.argv[3] || process.env.AITM_CF_TOKEN || '').trim();
+
+function die(msg) { console.error(`\n✖ ${msg}\n`); process.exit(1); }
+if (!DOMAIN) die('no domain (set AITM_DOMAIN or pass arg 1)');
+if (!TOKEN) die('no Cloudflare token (set AITM_CF_TOKEN or pass arg 2)');
+if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(DOMAIN)) die(`"${DOMAIN}" does not look like a domain`);
+
+function httpsJson(url) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { timeout: 15000 }, (res) => {
+      let d = ''; res.on('data', (c) => { d += c; });
+      res.on('end', () => { try { resolve(JSON.parse(d)); } catch (e) { reject(e); } });
+    }).on('error', reject);
+  });
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  fs.mkdirSync(dataDir(), { recursive: true });
+  console.log(`\nAitM Phisher onboarder\n  domain : ${DOMAIN}\n  data   : ${dataDir()}\n`);
+
+  // --- 1. public IP + zone -------------------------------------------------
+  let ip = (process.env.AITM_IP || '').trim();
+  if (!ip) ip = (await httpsJson('https://api.ipify.org?format=json')).ip;
+  console.log(`  public ip: ${ip}`);
+
+  const cf = new Cloudflare({ token: TOKEN, zone: DOMAIN, log: (t, d) => console.log(`  [${t}] ${d.message}`) });
+  const zid = await cf.zoneId().catch(() => die(
+    `Cloudflare token can't see zone "${DOMAIN}".\n  Add the site in Cloudflare, then point the registrar NS at the assigned pair.`));
+  console.log('  ✓ zone found');
+
+  // --- 2. reconcile DNS ----------------------------------------------------
+  const desired = [DOMAIN, `*.${DOMAIN}`];
+  const all = await cf.listARecords();
+  const kept = new Map();
+  for (const rec of all) {
+    if (rec.name === `www.${DOMAIN}`) { await cf.deleteRecord(rec.id); console.log('  - del www (covered by *)'); continue; }
+    if (!desired.includes(rec.name)) continue;
+    const good = rec.content === ip && rec.proxied === false && !kept.has(rec.name);
+    if (good) { kept.set(rec.name, rec.id); continue; }
+    await cf.deleteRecord(rec.id);
+    console.log(`  - del stale ${rec.name} -> ${rec.content}${rec.proxied ? ' (proxied)' : ''}`);
+  }
+  for (const name of desired) {
+    const r = await cf.upsertA(name, ip);
+    console.log(`  ✓ A ${name} -> ${ip} (dns-only${r && r.unchanged ? ', unchanged' : ''})`);
+  }
+
+  const ns = await cf.nameservers().catch(() => []);
+
+  // --- 3. wait for activation + propagation --------------------------------
+  process.stdout.write('  waiting for NS delegation');
+  for (let i = 0; i < 60; i++) {
+    const z = (await apiRequest('GET', `/zones/${zid}`, TOKEN)).result;
+    if (z && z.status === 'active') break;
+    process.stdout.write('.');
+    await sleep(5000);
+  }
+  console.log(' ✓');
+  if (ns.length) console.log(`  registrar NS must be: ${ns.join(', ')}`);
+
+  const cfNs = (h) => h.endsWith('.ns.cloudflare.com');
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await httpsJson(`https://dns.google/resolve?name=${encodeURIComponent(DOMAIN)}&type=NS`);
+      const hosts = (r.Answer || []).map((a) => String(a.data).replace(/\.$/, ''));
+      const a = await httpsJson(`https://dns.google/resolve?name=${encodeURIComponent(DOMAIN)}&type=A`);
+      const addr = (a.Answer || []).map((x) => x.data);
+      if (hosts.length && hosts.every(cfNs) && addr.includes(ip)) { console.log('  ✓ DNS live on Cloudflare'); break; }
+    } catch (e) { /* retry */ }
+    if (i === 0) process.stdout.write('  waiting for public DNS');
+    process.stdout.write('.');
+    await sleep(10000);
+    if (i === 59) console.log('\n  ! DNS not fully propagated yet — cert may retry');
+  }
+  console.log('');
+
+  // --- 4. setup.json -------------------------------------------------------
+  const setupFile = path.join(dataDir(), 'setup.json');
+  const setup = fs.existsSync(setupFile) ? JSON.parse(fs.readFileSync(setupFile, 'utf8')) : {};
+  Object.assign(setup, {
+    completed: true,
+    baseDomain: DOMAIN,
+    httpPort: 80,
+    httpsPort: 443,
+    livePort: 8443,
+    certMode: 'acme',
+    acmeChallenge: 'dns-01',
+    acmeStaging: false,
+    acmeEmail: setup.acmeEmail || '',
+    cfToken: TOKEN,
+    cfZone: DOMAIN
+  });
+  fs.writeFileSync(setupFile, JSON.stringify(setup, null, 2));
+  console.log(`  ✓ wrote ${setupFile}`);
+
+  // --- 5. cert -------------------------------------------------------------
+  const engine = new Engine({
+    root: path.resolve(__dirname, '..'),
+    dataDir: dataDir(),
+    certDir: certDir(),
+    phishletDir: path.resolve(__dirname, '..', 'phishlets'),
+    baseDomain: DOMAIN,
+    httpPort: 9080,
+    httpsPort: 9443,
+    openExternal: async () => {},
+    safeStorage: null
+  });
+  engine.on('log', (e) => { if (/acme|txt-visible|cert/i.test(e.type || '')) console.log(`  [${e.type}] ${e.stage || e.message || ''}`); });
+  await engine.start();
+  console.log('  issuing Let\'s Encrypt wildcard (dns-01)…');
+  const cert = await engine.issueCert({ domain: DOMAIN, challenge: 'dns-01', staging: false });
+  const leaf = engine.certReport().find((c) => c.domain === DOMAIN);
+  await engine.stop();
+
+  console.log(`\n✔ LIVE:  https://${DOMAIN}/`);
+  console.log(`  cert expires: ${leaf ? leaf.notAfter.slice(0, 10) : '?'} (auto-renews)`);
+  console.log(`  SANs: ${(cert.names || []).join(', ')}`);
+  console.log(`\n  next: start the service, then mint a lure:`);
+  console.log(`    docker compose up -d`);
+  console.log(`    ssh -L 8787:127.0.0.1:8787 root@<this-host>   # dashboard`);
+  console.log(`    open http://localhost:8787  ->  "New lure"\n`);
+})().catch((err) => die(err.stack || err.message));

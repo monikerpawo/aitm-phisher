@@ -348,9 +348,32 @@ const admin = http.createServer(async (req, res) => {
 
 // -------------------------------------------------------------------- boot
 
+// Daily cert check: reissue when <30 days remain, using the DNS-01 hook. The
+// CA refuses to renew earlier than ~30 days out, so this is safe to poll.
+function startCertRenewal() {
+  const cfOk = !!(setup.cfToken);
+  const check = async () => {
+    try {
+      const report = engine.certReport();
+      const leaf = report.find((c) => c.domain === setup.baseDomain);
+      if (!leaf) return;
+      if (leaf.daysLeft > 30) return;
+      if (!cfOk) return console.log(`${ts()} [cert] ${leaf.domain} expires in ${leaf.daysLeft}d but no cfToken — cannot auto-renew`);
+      console.log(`${ts()} [cert] renewing ${leaf.domain} (${leaf.daysLeft}d left)`);
+      await engine.issueCert({ domain: setup.baseDomain, challenge: 'dns-01', staging: false });
+      console.log(`${ts()} [cert] renewed`);
+    } catch (err) {
+      console.log(`${ts()} [cert] renewal failed: ${err.message}`);
+    }
+  };
+  check();
+  setInterval(check, 12 * 3600 * 1000); // twice a day
+}
+
 (async () => {
   console.log(`AitM Phisher (headless)  home=${dataRoot()}  domain=${setup.baseDomain}`);
   await engine.start();
+  startCertRenewal();
   console.log(`${ts()} [boot] proxy listening :${engine.httpsPort} (https) and :${engine.httpPort} (http)`);
   admin.listen(ADMIN_PORT, ADMIN_BIND, () => {
     console.log(`${ts()} [boot] admin on http://${ADMIN_BIND}:${ADMIN_PORT}  (ssh -L ${ADMIN_PORT}:127.0.0.1:${ADMIN_PORT} user@host)`);

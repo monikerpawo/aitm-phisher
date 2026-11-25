@@ -518,8 +518,31 @@ class Engine extends EventEmitter {
     if (!this.acme) throw new Error('engine not started');
 
     this.acme.directoryUrl = staging ? STAGING : PRODUCTION;
-    // DNS-01 is how you get the wildcard the phish subdomains need.
-    const names = altNames || (challenge === 'dns-01' ? [`*.${target}`] : null);
+    // DNS-01 is how you get the wildcard the phish subdomains need. `*.apex`
+    // covers one label only, and LE rejects `*.*.apex` — so also request the
+    // ACTUAL deep hosts the phishlets serve (`copilot.cloud.<apex>`,
+    // `aadcdn.msauth.<apex>`, …) as explicit SANs.
+    let names = altNames;
+    if (!names) {
+      // Enumerate the EXACT phish hosts every phishlet can hand the browser:
+      // run each declared origin host through the same `mapHost` the page
+      // rewriter uses. `*.<apex>` covers one label; anything deeper (e.g.
+      // `copilot.cloud.<apex>`) becomes an explicit SAN. LE rejects `*.*.<apex>`.
+      const deep = new Set();
+      try {
+        for (const p of (this.proxy && this.proxy.phishlets) || []) {
+          for (const h of (p.hosts || [])) {
+            const orig = h.orig_sub ? `${h.orig_sub}.${h.domain}` : h.domain;
+            const phish = mapHost(orig, p.hostMap);
+            if (phish && phish.endsWith(`.${p.baseDomain}`) &&
+                phish.split('.').length > p.baseDomain.split('.').length + 1) {
+              deep.add(phish);
+            }
+          }
+        }
+      } catch (err) { /* fall back to apex + wildcard only */ }
+      names = [target, `*.${target}`, ...[...deep].sort()].slice(0, 95);
+    }
     const cert = await this.acme.issueAndInstall({
       ca: this.proxy.ca,
       domain: target,

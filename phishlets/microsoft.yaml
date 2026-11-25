@@ -169,6 +169,14 @@ proxy_hosts:
       rewrite_js: true
       rewrite_css: true
 
+  # Copilot's host drifts in from copilot.cloud.microsoft. Declared explicitly so
+  # it lands on `copilot.cloud.<base>` (a cert SAN) instead of being synthesised
+  # by the drift rule, which no wildcard covers.
+  - phish_sub: copilot.cloud
+    orig_sub: copilot
+    domain: cloud.microsoft
+    landing: /
+
   # Drift host: www.office.com/ 301s to https://m365.cloud.microsoft/ (200).
   - phish_sub: cloud
     orig_sub: ''

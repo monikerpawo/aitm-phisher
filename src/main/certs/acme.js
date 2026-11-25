@@ -97,10 +97,10 @@ class AcmeManager {
     };
   }
 
-  // DNS-01 record name: a wildcard identifier (`*.example.com`) still lives at
-  // `_acme-challenge.example.com` (the `*.` is stripped).
+  // DNS-01 record name: wildcard identifiers (`*.example.com`, `*.*.example.com`)
+  // all live at `_acme-challenge.example.com` — every leading `*.` is stripped.
   dnsRecordName(identifier) {
-    return String(identifier || '').replace(/^\*\./, '');
+    return String(identifier || '').replace(/^(\*\.)+/, '');
   }
 
   // Public visibility of a TXT value, checked over DNS-over-HTTPS because the

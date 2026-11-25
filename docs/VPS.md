@@ -1,5 +1,8 @@
 # Deploy to an Ubuntu VPS (headless, SSH-run)
 
+> **Shortcut:** the Docker installer (`./install.sh`) automates everything below
+> — see `docs/INSTALL.md`. This file is the manual/native path.
+
 Runs the proxy on a public server, no GUI and no router port-forwarding. You
 drive it over SSH. Assumes a fresh Ubuntu 22.04/24.04 with a public IPv4 and the
 domain already in Cloudflare (grey-cloud records).

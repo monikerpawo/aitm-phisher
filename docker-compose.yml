@@ -1,0 +1,22 @@
+services:
+  aitm:
+    build: .
+    image: aitm-phisher:latest
+    container_name: aitm-phisher
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AITM_HOME: /data
+      # Bind inside the container; the host port mapping keeps 8787 loopback-only.
+      AITM_ADMIN_BIND: 0.0.0.0
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+      # Admin/dashboard: loopback on the host — reach via SSH tunnel only.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ./data:/data
+      # Phishlets are data, not code: mount them so YAML edits take effect on
+      # restart without an image rebuild.
+      - ./phishlets:/app/phishlets:ro
