@@ -90,12 +90,16 @@ class Engine extends EventEmitter {
     // operator's lure silently stopped working.
     const secret = this.db.getMeta('cloakSecret') || crypto.randomBytes(32).toString('hex');
     this.db.setMeta('cloakSecret', secret);
+    const setupCfg = this.setup.get() || {};
 
     this.lures = new LureStore({ secret });
     this.lures.load(this.db.getMeta('lures', []));
     this.cloak = new Cloak({
       secret,
       lures: this.lures,
+      baseDomain: this.baseDomain,
+      cover: setupCfg.cover || undefined,
+      turnstile: setupCfg.turnstile || undefined,
       log: (type, detail) => this.emit('log', { type, ...detail })
     });    this.botguard = new BotGuard({
       log: (type, detail) => this.emit('log', { type, ...detail })

