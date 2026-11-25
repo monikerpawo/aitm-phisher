@@ -258,3 +258,17 @@ existing port, only on https). Maps built without a port keep the historical
 output, so tests and scripts are unaffected. This class of bug was invisible to
 smoke tests, which follow Location headers internally on a fixed port - only a
 real browser surfaces it.
+
+## D29 - Cookie snapshots are decoupled from credential dedupe; status flips on any fresh credential
+
+A real login captured the username but zero cookies. The DOM hook beacons the
+credentials on click, so by the time the real form POST arrives the values are
+stored and persistHits returns 0. The old captureFromRequest returned early
+on that 0, skipping the jar snapshot and the cookie captures entirely - a
+successful login could yield a session with a username and no cookies. Two
+changes: snapshotSession now runs on *any* auth step (or when response
+Set-Cookie lands, which is when ESTSAUTH actually arrives) and writes only when
+the jar changed, and persistHits - not one call site - marks the session
+captured on any fresh non-cookie hit, so the beacon path no longer leaves a
+logged-in session stuck open. A fresh credential capture may record the still-
+empty jar (allowEmpty) so the export reflects the moment of capture.

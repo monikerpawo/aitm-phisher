@@ -377,6 +377,11 @@ class SqliteStore {
     return Boolean(this.stmt.getSession.get(id));
   }
 
+  // The sessions row alone (creds_count included), without loading captures.
+  sessionRow(id) {
+    return this.stmt.getSession.get(id) || null;
+  }
+
   // ------------------------------------------------------------------ migrate
 
   hasColumn(table, column) {
@@ -709,6 +714,10 @@ class MemoryStore {  constructor(file) {
 
   hasSession(id) {
     return this.sessions.has(id);
+  }
+
+  sessionRow(id) {
+    return this.sessions.get(id) || null;
   }
 
   // Memory parity for the SQL migration. There is no user_version to set, so
