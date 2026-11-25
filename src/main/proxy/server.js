@@ -334,9 +334,17 @@ class ProxyServer {
 
   phishletForHost(host) {
     const h = stripPort(host);
-    // Exact phish host, or an explicit apex match.
+    // Apex belongs to the phishlet marked `apex_owner: true` (else the one with
+    // the most hosts). Alphabetical order used to hand the apex to whichever
+    // phishlet sorted first, so a Microsoft campaign's bare domain served
+    // Google's upstream.
+    if (this.phishlets.some((p) => p.baseDomain === h)) {
+      const owner = this.phishlets.find((p) => p.baseDomain === h && p.apexOwner)
+        || this.phishlets.filter((p) => p.baseDomain === h).sort((a, b) => (b.hosts || []).length - (a.hosts || []).length)[0];
+      return owner;
+    }
+    // Exact phish host.
     for (const p of this.phishlets) {
-      if (p.baseDomain === h) return p;
       for (const entry of p.hosts) {
         const phish = entry.phish_sub ? `${entry.phish_sub}.${p.baseDomain}` : p.baseDomain;
         if (h === phish) return p;
@@ -1529,6 +1537,7 @@ function compilePhishlet(doc, options = {}) {
   return {
     name: doc.name,
     baseDomain,
+    apexOwner: !!doc.apex_owner,
     hosts,
     hostMap,
     domains: [...new Set(hosts.map((h) => h.domain))],
