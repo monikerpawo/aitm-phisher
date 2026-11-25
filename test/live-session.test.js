@@ -61,3 +61,23 @@ test('a tls option makes the endpoint https (Secure cookies need it)', () => {
   const store = new LiveSessionStore({ tls: { key: 'k', cert: 'c' }, host: 'aitm.test' });
   assert.ok(store.url('t').startsWith('https://aitm.test:'));
 });
+
+// A long-lived lab accumulates a fat cookie jar and the browser sends all of it
+// to the injector too; the 16 KB default made the one-shot link itself 431.
+test('a fat cookie header does not 431 the injector', async () => {
+  const store = new LiveSessionStore();
+  await store.start();
+  const token = store.register({ cookies: [{ name: 'x', value: 'y', path: '/', secure: true }], targetUrl: 'https://login.aitm.test/' });
+  const fat = Array.from({ length: 400 }, (_, i) => `esctx-${i}=${'a'.repeat(80)}`).join('; ');
+  assert.ok(fat.length > 16384, 'test header must exceed the old cap');
+  const u = new URL(store.url(token));
+  const res = await new Promise((resolve, reject) => {
+    const req = http.get({ host: u.hostname, port: u.port, path: u.pathname, headers: { cookie: fat } }, (r) => {
+      r.resume();
+      resolve({ status: r.statusCode });
+    });
+    req.on('error', reject);
+  });
+  assert.strictEqual(res.status, 302);
+  await store.stop();
+});

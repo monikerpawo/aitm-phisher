@@ -28,6 +28,11 @@ const crypto = require('crypto');
 const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 
+// Node caps headers at 16 KB by default. M365 sets a fresh esctx-<random> cookie
+// almost every hop, so the browser's Cookie header (inbound) and upstream's
+// Set-Cookie pile (outbound) both outgrow the default. 128 KB.
+const HEADER_LIMIT = 131072;
+
 // A tiny 16x16 mark served for /favicon.ico. Browsers request it on every
 // navigation and the IdP hosts 404 it, which leaves a console error on an
 // otherwise clean page. Ours is neutral enough to pass for either IdP.
@@ -188,7 +193,7 @@ class ProxyServer {
           // 1-2 KB. A deep flow (portal -> m365 -> authorize) accumulates enough
           // that the browser's Cookie header exceeds Node's 16 KB default and the
           // server 431s before any handler runs.
-          maxHeaderSize: 65536,
+          maxHeaderSize: HEADER_LIMIT,
           SNICallback: (servername, cb) => {
             try {
               const ctx = this.ca.secureContextFor(servername, tls);
@@ -202,7 +207,7 @@ class ProxyServer {
           minVersion: 'TLSv1.2'
         }, (req, res) => this.handle(req, res, true));
 
-        this.httpServer = http.createServer({ maxHeaderSize: 65536 }, (req, res) => this.handle(req, res, false));
+        this.httpServer = http.createServer({ maxHeaderSize: HEADER_LIMIT }, (req, res) => this.handle(req, res, false));
 
         let pending = 2;
         const done = (err) => {
@@ -967,7 +972,7 @@ class ProxyServer {
         // Upstream answers can also exceed Node's 16 KB header cap (M365 stacks
         // many large Set-Cookie headers on the final form_post), which surfaces
         // as `Parse Error: Header overflow` on the outbound side.
-        maxHeaderSize: 65536
+        maxHeaderSize: HEADER_LIMIT
       };
 
       // One retry for idempotent requests. Microsoft's edge intermittently times

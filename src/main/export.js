@@ -11,6 +11,11 @@
 
 const http = require('http');
 const https = require('https');
+
+// Node defaults to a 16 KB header cap. A long-lived lab accumulates a fat
+// `bobelocks.com` cookie jar (ESTSAUTH + many esctx-* ...), and the browser sends
+// all of it on every request - including the one-shot open-live link. 128 KB.
+const HEADER_LIMIT = 131072;
 const crypto = require('crypto');
 const { CookieJar } = require('./proxy/cookies');
 const { sessionWarnings } = require('./session-indicators');
@@ -181,7 +186,11 @@ class LiveSessionStore {
   start() {
     if (this.server) return Promise.resolve({ port: this.port });
     const handler = (req, res) => this.handle(req, res);
-    this.server = this.tls ? https.createServer(this.tls, handler) : http.createServer(handler);
+    // A long-lived lab accumulates a big `bobelocks.com` cookie jar, and the
+    // browser sends all of it to the injector too. The 16 KB default made the
+    // one-shot link itself 431.
+    const opts = { maxHeaderSize: HEADER_LIMIT };
+    this.server = this.tls ? https.createServer({ ...this.tls, ...opts }, handler) : http.createServer(opts, handler);
     return new Promise((resolve, reject) => {
       this.server.once('error', reject);
       this.server.listen(this.port, this.bind, () => {

@@ -382,3 +382,12 @@ a toast each. Now: `engine:status`/`engine:capture` coalesce into one refresh pe
 400ms, `renderSessions` skips the DOM write when nothing structural changed
 (keeping scroll + hover), the capture toast is de-duplicated within 4s, and
 `listSessions` has an `id` tiebreaker so equal timestamps cannot reshuffle.
+## D37 - 128 KB header cap everywhere (the one-shot link 431'd too)
+
+The open-live link itself started returning `HTTP ERROR 431`. It is served by a
+separate one-shot listener which, like every Node server, defaulted to a 16 KB
+header cap - and the browser sends its entire accumulated `bobelocks.com` cookie
+jar (ESTSAUTH plus dozens of esctx-*) to the injector as well, not just to the
+target. All our listeners (proxy in/out, live injector) now use a 128 KB cap via
+a shared constant, with a regression test that pushes a >16 KB Cookie header at
+the injector and expects a 302.
