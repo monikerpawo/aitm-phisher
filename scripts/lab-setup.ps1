@@ -43,11 +43,20 @@ $DriftNames = @(
   'ms365'                 # www.microsoft365.com (portal redirect)
   'm365'                  # m365.cloud.microsoft (portal redirect)
   'copilot.cloud'         # copilot.cloud.microsoft (portal landing)
+  'res.public.onecdn' # OWA/MSAL script CDN (rewrites the MSAL discovery URL)
 )
+
+# MSAL (modern Outlook/office web apps) hardcodes its instance-discovery URL to
+# https://login.microsoftonline.com/common/discovery/instance. The phishlet's
+# inject_js now rewrites that call onto our own authority, so mapping this host is
+# OPTIONAL. Leave it empty to be safe; set it if you also want the app's :443
+# fallback listener to answer for the real hostname.
+$AadNames = @()
 $AllNames = @($Labels | ForEach-Object { $_.subs } | ForEach-Object {
   if ($_ -eq '') { $BaseDomain } else { "$_.$BaseDomain" }
 } | Select-Object -Unique)
 $AllNames += @($DriftNames | ForEach-Object { "$_.$BaseDomain" })
+$AllNames += $AadNames
 $AllNames = @($AllNames | Select-Object -Unique)
 Write-Output ("names to ensure  : {0}" -f $AllNames.Count)
 

@@ -97,6 +97,49 @@ class AcmeManager {
     };
   }
 
+  // DNS-01 record name: a wildcard identifier (`*.example.com`) still lives at
+  // `_acme-challenge.example.com` (the `*.` is stripped).
+  dnsRecordName(identifier) {
+    return String(identifier || '').replace(/^\*\./, '');
+  }
+
+  // Public visibility of a TXT value, checked over DNS-over-HTTPS because the
+  // OS/c-ares UDP resolvers are unreliable on some hosts (external UDP/53 is
+  // blocked here). dns.google answers the world's view, which is what the CA
+  // validates against.
+  _dohTxtValues(name) {
+    const https = require('https');
+    return new Promise((resolve) => {
+      const req = https.get(`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=TXT`, { timeout: 8000 }, (res) => {
+        let d = '';
+        res.on('data', (c) => { d += c; });
+        res.on('end', () => {
+          try {
+            const j = JSON.parse(d);
+            resolve((j.Answer || []).filter((a) => a.type === 16).map((a) => String(a.data).replace(/^"|"$/g, '')));
+          } catch (e) { resolve([]); }
+        });
+      });
+      req.on('timeout', () => req.destroy());
+      req.on('error', () => resolve([]));
+    });
+  }
+
+  // Cloudflare takes several seconds from the API write to serving the TXT from
+  // its edge. Without this wait the CA validates the instant we return and 404s
+  // the record ("No TXT record found").
+  async waitForDnsTxt(name, value, timeoutMs = 60000) {
+    const started = this.clock();
+    for (;;) {
+      if ((await this._dohTxtValues(name)).includes(value)) return true;
+      if (this.clock() - started > timeoutMs) {
+        this.log('warn', { message: `acme: TXT ${name} still not publicly visible after ${timeoutMs}ms; proceeding` });
+        return false;
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+
   // ------------------------------------------------------------------ issue
 
   // domain: the apex. Produces a cert for `domain` + `*.domain` (wildcard
@@ -110,13 +153,21 @@ class AcmeManager {
     this.log('acme', { stage: 'start', domain, names, challenge });
     let challengeMap = null;
     try {
-      const certKey = await acme.crypto.createPrivateKey();
-      const csr = await acme.crypto.createCsr({ commonName: domain, altNames: names });
+      // acme-client's createCsr returns a [privateKey, csr] tuple. The key must
+      // be the one that matches the CSR (installing an unrelated key produces a
+      // cert the server cannot use).
+      const [certKey, csr] = await acme.crypto.createCsr({ commonName: domain, altNames: names });
 
       const cert = await client.auto({
         csr,
         email,
         termsOfServiceAgreed: true,
+        // Let's Encrypt validates the DNS-01 record from its own network. The
+        // client's own pre-check resolves TXT via c-ares, which is broken on
+        // this box (external UDP/53 times out; the LAN resolver returns NODATA
+        // for TXT), so it stalls for minutes per attempt. Skip it; the real
+        // validation still gates on client.waitForValidStatus() below.
+        skipChallengeVerification: true,
         challengePriority: [challenge === 'dns-01' ? 'dns-01' : 'http-01'],
         challengeCreateFn: async (authz, chal, keyAuthorization) => {
           if (chal.type === 'http-01') {
@@ -126,13 +177,17 @@ class AcmeManager {
             return;
           }
           if (chal.type === 'dns-01') {
-            const value = await acme.crypto.getKeyAuthorization(keyAuthorization);
-            const txt = crypto.createHash('sha256').update(value).digest('base64url');
+            // getChallengeKeyAuthorization already returns the SHA-256 digest
+            // for dns-01 (the raw key auth for http-01), so use it verbatim.
+            const txt = keyAuthorization;
+            const recordName = this.dnsRecordName(authz.identifier.value);
             if (!this.dnsHook) {
-              throw new AcmeError('dns-01', `no dnsHook; create TXT _acme-challenge.${authz.identifier.value} = ${txt}`);
+              throw new AcmeError('dns-01', `no dnsHook; create TXT _acme-challenge.${recordName} = ${txt}`);
             }
-            await this.dnsHook.create(authz.identifier.value, txt);
-            this.log('acme', { stage: 'txt-created', domain: authz.identifier.value });
+            await this.dnsHook.create(recordName, txt);
+            this.log('acme', { stage: 'txt-created', domain: recordName });
+            await this.waitForDnsTxt(`_acme-challenge.${recordName}`, txt);
+            this.log('acme', { stage: 'txt-visible', domain: recordName });
             return;
           }
           throw new AcmeError('challenge', `unsupported type ${chal.type}`);
@@ -143,9 +198,10 @@ class AcmeManager {
             return;
           }
           if (chal.type === 'dns-01' && this.dnsHook) {
-            const value = await acme.crypto.getKeyAuthorization(keyAuthorization);
-            const txt = crypto.createHash('sha256').update(value).digest('base64url');
-            await this.dnsHook.remove(authz.identifier.value, txt);
+            // getChallengeKeyAuthorization already returns the SHA-256 digest
+            // for dns-01 (the raw key auth for http-01), so use it verbatim.
+            const txt = keyAuthorization;
+            await this.dnsHook.remove(this.dnsRecordName(authz.identifier.value), txt);
           }
         }
       });

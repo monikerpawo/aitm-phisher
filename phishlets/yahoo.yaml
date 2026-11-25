@@ -21,7 +21,7 @@
 name: yahoo
 target_domain: yahoo.com
 
-base_domain: aitm.test
+base_domain: microsoft-login-verify.online
 
 proxy_hosts:
   - phish_sub: ylogin

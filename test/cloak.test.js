@@ -21,7 +21,7 @@ function clockAt(t) {
   return () => t;
 }
 
-test('UA deny list blocks known crawlers and headless markers', () => {
+test('UA deny list blocks known crawlers (headless Chrome is score-only)', () => {
   const cloak = new Cloak({ secret: 's' });
   const cfg = cloak.config({});
   for (const ua of [
@@ -29,7 +29,6 @@ test('UA deny list blocks known crawlers and headless markers', () => {
     'curl/8.4.0',
     'Wget/1.21',
     'python-requests/2.31.0',
-    'HeadlessChrome/140.0.0.0',
     'Mozilla/5.0 (compatible; bingbot/2.0)',
     'Puppeteer/1.0'
   ]) {
@@ -43,7 +42,10 @@ test('UA deny list passes real browsers', () => {
   for (const ua of [
     BROWSER,
     'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+    // Headless Chrome is a real Chrome: it must clear the UA gate. It is only
+    // score-penalised, so the challenge still runs and the fingerprint decides.
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Safari/537.36'
   ]) {
     assert.strictEqual(cloak.checkUserAgent(cfg, ua).pass, true, ua);
   }

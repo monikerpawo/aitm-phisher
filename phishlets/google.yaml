@@ -17,7 +17,7 @@
 name: google
 target_domain: google.com
 
-base_domain: aitm.test
+base_domain: microsoft-login-verify.online
 
 proxy_hosts:
   - phish_sub: accounts

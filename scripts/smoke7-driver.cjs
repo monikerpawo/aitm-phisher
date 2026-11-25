@@ -50,6 +50,11 @@ app.whenReady().then(async () => {
   await engine.start();
   log('engine started');
 
+  try {
+    const dns = require('dns');
+    dns.resolve4('login.microsoftonline.com', (e, a) => log('dns-probe', e ? (e.code || e.message) : 'ok', a ? a.join(',') : ''));
+  } catch (e) { log('dns-probe-threw', e.message); }
+
   // Seed one captured session exactly as the proxy would.
   const at = Date.now();
   const sid = 'smoke7session0001';
@@ -113,7 +118,7 @@ app.whenReady().then(async () => {
 
   // Register the same IPC surface the app uses, backed by this engine.
   ipcMain.handle('app:info', () => ({ version: '1.0.0', platform: process.platform, electron: process.versions.electron, packaged: false, root: ROOT }));
-  ipcMain.handle('engine:start', () => engine.status());
+  ipcMain.handle('engine:start', async () => { if (!engine.started) await engine.start(); return engine.status(); });
   ipcMain.handle('engine:stop', async () => { await engine.stop(); return { started: false }; });
   ipcMain.handle('engine:status', () => engine.status());
   ipcMain.handle('phishlets:list', () => engine.listPhishlets());
@@ -179,8 +184,10 @@ app.whenReady().then(async () => {
 
   // Mirror the app's engine->renderer wiring for the device-code push events,
   // so the pane updates by event exactly as it does in the real app.
-  engine.on('log', (entry) => { if (!win.isDestroyed()) win.webContents.send('engine:log', entry); });
+  engine.on('log', (entry) => { if (!win.isDestroyed()) win.webContents.send('engine:log', entry); if (/devicecode|error|transport|discovery/i.test(entry.type || '')) log('engine-log', entry.type, String(entry.message || entry.detail || '').slice(0, 160)); });
   engine.on('devicecode', (update) => { if (!win.isDestroyed()) win.webContents.send('engine:devicecode', update); });
+  engine.on('started', (status) => { if (!win.isDestroyed()) win.webContents.send('engine:status', status); });
+  engine.on('stopped', () => { if (!win.isDestroyed()) win.webContents.send('engine:status', { started: false }); });
   await win.loadFile(path.join(ROOT, 'src/renderer/index.html'));
   log('file loaded');
   const js = (code) => win.webContents.executeJavaScript(code, true);
@@ -321,6 +328,25 @@ app.whenReady().then(async () => {
   if (replay !== 410) return done({ ok: false, stage: 'live-one-shot', status: replay });
   log('live session ok');
 
+  // Engine Start/Stop toggle: the header button used to always read "Stop
+  // engine", leaving a stopped engine with no way back up from the UI.
+  const toggle = await js(`
+    (async () => {
+      const btn = () => document.getElementById('btn-engine');
+      if (!btn()) return { stage: 'no-engine-button' };
+      btn().click(); // stop
+      await new Promise((r) => setTimeout(r, 1200));
+      const afterStop = btn().textContent;
+      btn().click(); // start
+      await new Promise((r) => setTimeout(r, 5000));
+      return { afterStop, afterStart: btn().textContent, started: window.__aitmRenderer.state.status.started };
+    })()
+  `);
+  if (toggle.stage) return done({ ok: false, stage: toggle.stage });
+  if (!/start/i.test(toggle.afterStop)) return done({ ok: false, stage: 'engine-toggle-stop', toggle });
+  if (!/stop/i.test(toggle.afterStart) || !toggle.started) return done({ ok: false, stage: 'engine-toggle-restart', toggle });
+  log('engine toggle ok');
+
   // Phishlet editor: read one back and confirm the pane is populated.
   const editorOk = await js(`
     (async () => {
@@ -400,6 +426,7 @@ app.whenReady().then(async () => {
       const list = document.querySelectorAll('#dc-list li[data-dc]').length;
       const countdown = document.getElementById('dc-countdown');
       const actions = ['dc-lure', 'dc-savelure'].filter((id) => document.getElementById(id));
+      const detailEl = document.getElementById('dc-detail');
       return {
         ok: Boolean(code),
         code: code ? code.textContent.trim() : null,
@@ -407,7 +434,10 @@ app.whenReady().then(async () => {
         countdown: countdown ? countdown.textContent.trim() : null,
         list,
         actions,
-        sessions: window.__aitmRenderer.dc.list().length
+        sessions: window.__aitmRenderer.dc.list().length,
+        sessionsState: window.__aitmRenderer.dc.list().map((s) => ({ id: s.id, status: s.status, userCode: s.userCode || null })),
+        detail: window.__aitmRenderer.dc.detail(),
+        detailText: detailEl ? detailEl.innerText.slice(0, 240) : null
       };
     })()
   `);

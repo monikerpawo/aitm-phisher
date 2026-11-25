@@ -21,7 +21,10 @@ const crypto = require('crypto');
 const DEFAULT_UA_DENY = [
   'bot\\b', 'crawler', 'spider', 'slurp', 'curl/', 'wget/', 'python-requests',
   'python-urllib', 'go-http-client', 'java/', 'okhttp', 'axios/', 'node-fetch',
-  'headlesschrome', 'phantomjs', 'selenium', 'puppeteer', 'playwright',
+  // NB: `headlesschrome` is NOT in the deny list: headless Chrome is a real
+  // Chrome and users/tooling hit the lab with it. It is only score-penalised
+  // below. The deny list decoys before the challenge ever runs.
+  'phantomjs', 'selenium', 'puppeteer', 'playwright',
   'lighthouse', 'pagespeed', 'gtmetrix', 'pingdom', 'uptimerobot',
   'facebookexternalhit', 'twitterbot', 'linkedinbot', 'slackbot', 'discordbot',
   'whatsapp', 'telegrambot', 'bingpreview', 'applebot', 'yandexbot', 'baiduspider',
@@ -29,7 +32,9 @@ const DEFAULT_UA_DENY = [
 ];
 
 const HEADLESS_MARKERS = [
-  { re: /headlesschrome/i, score: -100, reason: 'UA advertises HeadlessChrome' },
+  // -10, not -100: with the 50 threshold a -100 dropped a headless Chrome below
+  // the line and every asset decoyed. It still ranks slightly under a headed one.
+  { re: /headlesschrome/i, score: -10, reason: 'UA advertises HeadlessChrome' },
   { re: /\bElectron\//i, score: -10, reason: 'UA advertises Electron' },
   { re: /^Mozilla\/5\.0 \(X11; Linux x86_64\) AppleWebKit\/537\.36 \(KHTML, like Gecko\) Chrome\/[\d.]+ Safari\/537\.36$/i, score: 5, reason: 'bare Linux Chrome UA' }
 ];

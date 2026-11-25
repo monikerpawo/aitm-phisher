@@ -258,8 +258,8 @@ test('tenant sharepoint hosts resolve through the parent rule', () => {
   const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml'));
   const compiled = compilePhishlet(doc);
   const { mapHost } = require('../src/main/proxy/rewrite');
-  assert.strictEqual(mapHost('contoso.sharepoint.com', compiled.hostMap), 'contoso.sharepoint.aitm.test');
-  assert.strictEqual(mapHost('contoso-my.sharepoint.com', compiled.hostMap), 'contoso-my.sharepoint.aitm.test');
+  assert.strictEqual(mapHost('contoso.sharepoint.com', compiled.hostMap), `contoso.sharepoint.${compiled.baseDomain}`);
+  assert.strictEqual(mapHost('contoso-my.sharepoint.com', compiled.hostMap), `contoso-my.sharepoint.${compiled.baseDomain}`);
 });
 
 test('microsoft captures the PRT and persistent-auth artefacts as session kind', () => {
@@ -297,6 +297,6 @@ test('google inject_js detects and reports the BotGuard frame', () => {
 test('phishlet host maps rewrite their own origins', () => {
   const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'google.yaml'));
   const p = compilePhishlet(doc);
-  assert.strictEqual(p.rewriteText('https://ssl.gstatic.com/x.css'), 'https://ssl.aitm.test/x.css');
-  assert.match(p.rewriteText('continue=https%3A%2F%2Fmyaccount.google.com'), /myaccount\.aitm\.test/);
+  assert.strictEqual(p.rewriteText('https://ssl.gstatic.com/x.css'), `https://ssl.${p.baseDomain}/x.css`);
+  assert.ok(p.rewriteText('continue=https%3A%2F%2Fmyaccount.google.com').includes(`myaccount.${p.baseDomain}`));
 });

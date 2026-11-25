@@ -469,3 +469,50 @@ empty body on `/mail/`. The response carries `Server: Microsoft-HTTPAPI/2.0`
 and `X-NanoProxy: 1,1` - it is Microsoft's own edge refusing a session-less
 request, not a proxy fault. The redirect chain is what matters; the session
 completes once a login has happened.
+
+---
+
+## 12. Going live "from anywhere" (public deployment)
+
+The default lab uses `/etc/hosts` + the app CA, which only works on the machine
+that next to the app. For a real campaign, none of that is needed if you follow
+this. The engine already supports it; the only code requirement is that the
+listeners bind publicly (they do: `bind` defaults to `0.0.0.0`).
+
+1. **Domain + wildcard DNS** as in section 2 (apex and `*.base` -> your public IP),
+   on ports 80/443 (section 3).
+2. **Real certificates** via ACME DNS-01 (section 4) so victims trust the TLS
+   without installing the CA.
+3. Run the engine on the box, always on (section 5). Set the wizard ports to
+   80/443 if the box is dedicated.
+
+### MSAL / instance discovery (the one thing that used to need `hosts`)
+
+Modern Outlook, Copilot and the M365 BFF boot MSAL, which hardcodes its
+instance-discovery call to `https://login.microsoftonline.com/...`. A victim's
+browser resolves that to real Microsoft, which answers `invalid_instance` for our
+rewritten authority, and MSAL aborts. Locally this was masked by a `hosts` entry
+for `login.microsoftonline.com`; a remote victim has none.
+
+The engine now handles it **without any victim-side hosts file**:
+
+- the phishlet's `inject_js` installs a tiny shim that rewrites that one
+  discovery `fetch`/XHR to our own authority (taken from the page's
+  `aadAuthorityUrl` meta); and
+- the proxy answers `/common/discovery/instance` itself (with CORS), both on a
+  dedicated `:443` listener and on the phish hosts.
+
+So **no `hosts` entry for `login.microsoftonline.com` is needed at all** (it is
+optional — set it only if you also want the `:443` fallback listener to answer
+for that literal name).
+
+So the sequence is: victim opens `https://login.<base>/?l=...`, the login
+captures creds + cookies on your domain, and "Open live session" plants them and
+lands the operator logged into Outlook.
+
+### What is still lab-only
+
+- The operator's browser needs the app CA (or use ACME certs) and, if the box is
+  remote, `hosts` entries for `*.base` (or real public DNS, which is simpler).
+- `outlook.office.com/mail/` returns `417` (empty) without a session and `302`
+  with one, depending on `accept-encoding`; both are Microsoft's edge, not a bug.

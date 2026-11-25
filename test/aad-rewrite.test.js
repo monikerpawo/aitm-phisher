@@ -1,0 +1,64 @@
+'use strict';
+
+// AAD identifier-URI handling: scope/resource/redirect_uri are resolved by exact
+// string, not DNS, so the phish host must be unmapped back to the real origin on
+// the way upstream (authorize query, token form body) or AAD answers
+// AADSTS500011 (resource) / AADSTS50011 (redirect_uri).
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+const { buildHostMap, rewriteRequestQuery, rewriteFormBody, unmapScopeValue, buildTextReplacer } = require('../src/main/proxy/rewrite');
+const { addSelfToCsp } = require('../src/main/proxy/server');
+
+function map() {
+  const m = buildHostMap([
+    { orig: 'outlook.office.com', phish: 'outlook.bobelocks.com' },
+    { orig: 'outlook.cloud.microsoft', phish: 'outlook.cloud.bobelocks.com' },
+    { orig: 'login.microsoftonline.com', phish: 'login.bobelocks.com' }
+  ], 'bobelocks.com');
+  m.port = 8443;
+  return m;
+}
+
+test('unmapScopeValue maps our host back to the real resource and drops our port', () => {
+  const out = decodeURIComponent(unmapScopeValue('https%3A%2F%2Foutlook.bobelocks.com%3A8443%2F.default', map()));
+  assert.strictEqual(out, 'https://outlook.office.com/.default');
+});
+
+test('rewriteRequestQuery unmaps scope/redirect_uri but leaves other params', () => {
+  const q = '/common/oauth2/v2.0/authorize?client_id=abc&scope=' +
+    encodeURIComponent('https://outlook.bobelocks.com:8443/.default openid') +
+    '&redirect_uri=' + encodeURIComponent('https://outlook.cloud.bobelocks.com:8443/mail/') + '&state=xyz';
+  const out = rewriteRequestQuery(q, map());
+  assert.match(out, /client_id=abc/);
+  assert.match(out, /state=xyz/);
+  assert.match(decodeURIComponent(out), /scope=https:\/\/outlook\.office\.com\/\.default openid/);
+  assert.match(decodeURIComponent(out), /redirect_uri=https:\/\/outlook\.cloud\.microsoft\/mail\//);
+});
+
+test('rewriteFormBody unmaps redirect_uri in a token POST body', () => {
+  const body = 'grant_type=authorization_code&redirect_uri=' +
+    encodeURIComponent('https://outlook.cloud.bobelocks.com:8443/mail/') + '&code=abc';
+  const out = rewriteFormBody(body, map());
+  assert.match(out, /grant_type=authorization_code/);
+  assert.match(out, /code=abc/);
+  assert.match(decodeURIComponent(out), /redirect_uri=https:\/\/outlook\.cloud\.microsoft\/mail\//);
+});
+
+test('a /.default resource keeps the real host in page text', () => {
+  const replace = buildTextReplacer(map());
+  assert.match(replace('const s = "https://outlook.office.com/.default";'), /https:\/\/outlook\.office\.com\/\.default/);
+  // A normal URL to the same host is still mapped (and gets our port).
+  assert.match(replace('https://outlook.office.com/mail/'), /https:\/\/outlook\.bobelocks\.com:8443\/mail\//);
+});
+
+test('addSelfToCsp adds our origin to source-list directives only', () => {
+  const csp = "default-src 'self'; connect-src https://login.microsoftonline.com; report-uri https://x/report";
+  const out = addSelfToCsp(csp, 'bobelocks.com', 8443);
+  assert.match(out, /connect-src https:\/\/login\.microsoftonline\.com https:\/\/bobelocks\.com:8443 https:\/\/\*\.bobelocks\.com:8443/);
+  assert.match(out, /default-src 'self' https:\/\/bobelocks\.com:8443/);
+  assert.match(out, /report-uri https:\/\/x\/report(;|$)/);
+  // no port on 443
+  assert.match(addSelfToCsp('connect-src x', 'a.test', 443), /connect-src x https:\/\/a\.test https:\/\/\*\.a\.test/);
+});

@@ -36,7 +36,7 @@ const cfg = cloak.config({});
 if (cloak.checkUserAgent(cfg, CRAWLER_UA).pass) fail('Googlebot UA passed the deny list');
 if (cloak.checkUserAgent(cfg, 'curl/8.4.0').pass) fail('curl UA passed the deny list');
 if (cloak.checkUserAgent(cfg, 'python-requests/2.31').pass) fail('python-requests UA passed');
-if (cloak.checkUserAgent(cfg, 'HeadlessChrome/140.0.0.0').pass) fail('HeadlessChrome UA passed');
+if (cloak.checkUserAgent(cfg, 'HeadlessChrome/140.0.0.0').pass !== true) fail('HeadlessChrome UA denied by the UA gate (it should only be score-penalised)');
 if (!cloak.checkUserAgent(cfg, BROWSER_UA).pass) fail('browser UA was denied');
 if (cloak.checkUserAgent(cfg, '').pass) fail('empty UA passed');
 

@@ -89,6 +89,7 @@
 
   function renderStatus() {
     const s = state.status;
+    renderEngineButton();
     const dot = $('#engine-dot');
     const env = $('#env');
     if (!s || !s.started) {
@@ -106,6 +107,17 @@
       `domain <b>${esc(s.baseDomain)}</b>`,
       `sessions <b>${s.sessions}</b>`
     ].join('');
+  }
+
+  // The header button is a toggle: it starts the engine when stopped and stops
+  // it when running. It used to always say "Stop engine", so a stopped engine
+  // had no way back up from the UI.
+  function renderEngineButton() {
+    const btn = $('#btn-engine');
+    if (!btn) return;
+    const running = !!(state.status && state.status.started);
+    btn.textContent = running ? 'Stop engine' : 'Start engine';
+    btn.dataset.state = running ? 'running' : 'stopped';
   }
 
   // --------------------------------------------------------------- sessions
@@ -595,11 +607,26 @@
     toast('Refreshed');
   });
 
-  $('#btn-stop').addEventListener('click', async () => {
-    await window.api.engine.stop();
-    state.status = { started: false };
-    renderStatus();
-    toast('Engine stopped');
+  $('#btn-engine').addEventListener('click', async () => {
+    const btn = $('#btn-engine');
+    const running = !!(state.status && state.status.started);
+    btn.disabled = true;
+    try {
+      if (running) {
+        await window.api.engine.stop();
+        state.status = { started: false };
+        toast('Engine stopped');
+      } else {
+        state.status = await window.api.engine.start();
+        toast('Engine started');
+        await refreshAll();
+      }
+    } catch (err) {
+      toast(`Engine ${running ? 'stop' : 'start'} failed: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      renderStatus();
+    }
   });
 
   // Live events.

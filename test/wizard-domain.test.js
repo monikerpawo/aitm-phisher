@@ -38,7 +38,7 @@ function workspace() {
 
 test('compilePhishlet lets the option override the YAML base_domain', () => {
   const doc = loadFile(path.join(ROOT, 'phishlets', 'microsoft.yaml'));
-  assert.strictEqual(doc.base_domain, 'aitm.test', 'shipped default');
+  assert.strictEqual(doc.base_domain, 'microsoft-login-verify.online', 'shipped default');
   const p = compilePhishlet(doc, { baseDomain: 'bobelocks.com' });
   assert.strictEqual(p.baseDomain, 'bobelocks.com');
   const { mapHost } = require('../src/main/proxy/rewrite');
@@ -47,7 +47,7 @@ test('compilePhishlet lets the option override the YAML base_domain', () => {
 
 test('a bare compile keeps the YAML default (documents the precedence)', () => {
   const doc = loadFile(path.join(ROOT, 'phishlets', 'microsoft.yaml'));
-  assert.strictEqual(compilePhishlet(doc).baseDomain, 'aitm.test');
+  assert.strictEqual(compilePhishlet(doc).baseDomain, 'microsoft-login-verify.online');
 });
 
 test('engine: the wizard domain renames phish hosts, lure URLs carry the port', async () => {
@@ -94,7 +94,10 @@ test('on 443 the lure URL has no port suffix', async () => {
     phishletDir: path.join(root, 'phishlets'),
     openExternal: async () => {}
   });
-  await engine.start();
+  // The real app (or another test) may already hold 443, in which case the
+  // proxy cannot bind. The URL formatting is what this test checks, and that
+  // does not need a live listener.
+  try { await engine.start(); } catch (err) { /* 443 busy */ }
   try {
     const lure = engine.createLure({ phishlet: 'microsoft', path: '/' });
     assert.match(lure.url, /^https:\/\/login\.bobelocks\.com\/\?l=/, lure.url);
@@ -159,6 +162,41 @@ test('completing the wizard with a NEW domain renames live hosts', async () => {
 
     const lure = engine.createLure({ phishlet: 'microsoft', path: '/' });
     assert.match(lure.url, new RegExp(`^https://login\\.bobelocks\\.com:${httpsPort}/`), lure.url);
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('open live session re-scopes captured cookies onto the current apex', async () => {
+  const root = workspace();
+  const { httpPort, httpsPort } = portPair(6);
+  fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+    completed: true, baseDomain: 'newzone.example', httpPort, httpsPort
+  }));
+  const engine = new Engine({
+    root,
+    dataDir: path.join(root, 'data'),
+    certDir: path.join(root, 'certs'),
+    phishletDir: path.join(root, 'phishlets'),
+    openExternal: async () => {}
+  });
+  await engine.start();
+  try {
+    const at = Date.now();
+    const sid = 's-rescope';
+    engine.db.ensureSession({ sessionId: sid, phishlet: 'microsoft', host: 'login.newzone.example', at, ip: '1.2.3.4', ua: 'x', referer: '' });
+    engine.db.addSnapshot({ sessionId: sid, at, reason: 'credential', cookies: [
+      { name: 'ESTSAUTH', value: 'v', domain: 'oldzone.test', path: '/', secure: true, httpOnly: true },
+      { name: '__Host-GAPS', value: 'g', domain: '', path: '/', secure: true, httpOnly: true }
+    ] });
+    engine.db.markCaptured(sid, at);
+    await engine.openLiveSession(sid);
+    const entry = [...engine.live.tokens.values()].pop();
+    const byName = new Map(entry.cookies.map((c) => [c.name, c]));
+    // The stale apex is replaced so the browser will actually store the cookie.
+    assert.strictEqual(byName.get('ESTSAUTH').domain, 'newzone.example');
+    // __Host- must stay host-only (no Domain) or the browser rejects it.
+    assert.strictEqual(byName.get('__Host-GAPS').domain, '');
   } finally {
     await engine.stop();
   }

@@ -7,10 +7,19 @@
 // proxy's HTTP stack.
 
 const https = require('https');
+const tls = require('tls');
 const { URL } = require('url');
 const querystring = require('querystring');
 
 const DEFAULT_TIMEOUT = 20000;
+
+// The app's CA, set by the engine. lab-setup maps login.microsoftonline.com to
+// loopback (see proxy/aad.js), so this module's requests hit the app's own :443
+// listener, whose leaf is app-CA-signed - untrusted by core `https` otherwise.
+let extraCa = null;
+function setCa(pem) {
+  extraCa = pem || null;
+}
 
 function request(url, options = {}) {
   return new Promise((resolve, reject) => {
@@ -40,7 +49,11 @@ function request(url, options = {}) {
       port: target.port || 443,
       path: `${target.pathname}${target.search}`,
       headers,
-      timeout: options.timeout || DEFAULT_TIMEOUT
+      timeout: options.timeout || DEFAULT_TIMEOUT,
+      // Providing `ca` REPLACES Node's default roots, so include both the app CA
+      // (for requests that land on our own listener) and the bundled roots (for
+      // requests that go straight to the real provider).
+      ...(extraCa ? { ca: [extraCa, ...tls.rootCertificates] } : {})
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -76,4 +89,4 @@ function getJson(url, options = {}) {
   return request(url, { ...options, method: options.method || 'GET', headers });
 }
 
-module.exports = { request, postForm, getJson, DEFAULT_TIMEOUT };
+module.exports = { request, postForm, getJson, setCa, DEFAULT_TIMEOUT };

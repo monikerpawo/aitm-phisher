@@ -183,7 +183,10 @@ class DeviceCodeFlow {
 
     const error = classify(res.status, res.json || {});
     this.lastError = error;
-    this.record('poll:error', { error, raw: res.raw, attempt: this.attempts });
+    // `authorization_pending` (and a mistyped code) is the healthy wait state,
+    // not a failure - log it as such so the timeline does not look broken.
+    const benign = error.action === 'continue';
+    this.record(benign ? 'poll:pending' : 'poll:error', { error, raw: res.raw, attempt: this.attempts });
     return { ok: false, error };
   }
 

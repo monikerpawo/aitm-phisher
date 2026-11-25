@@ -138,7 +138,7 @@ class LiveSessionStore {
     // The URL uses `host` (the base domain, so cookies land on the right scope),
     // but the socket binds loopback: binding by hostname would need the name to
     // resolve, which it may not on a lab host with no DNS for the base domain.
-    this.bind = options.bind || '127.0.0.1';
+    this.bind = options.bind || '0.0.0.0';
     this.tls = options.tls || null;
     this.scheme = this.tls ? 'https' : 'http';
   }

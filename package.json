@@ -9,8 +9,10 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "serve": "node scripts/serve.cjs",
     "build": "electron-builder --win",
     "build:dir": "electron-builder --win --dir",
+    "build:linux": "electron-builder --linux",
     "test": "node --test test/",
     "smoke:1": "node scripts/smoke-1.mjs",
     "smoke:2": "node scripts/smoke-2.mjs",
