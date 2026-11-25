@@ -138,6 +138,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     baseDomain: DOMAIN,
     httpPort: 9080,
     httpsPort: 9443,
+    // Ephemeral: the running service already holds 8443/443/80 on the host.
+    livePort: 0,
     openExternal: async () => {},
     safeStorage: null
   });
