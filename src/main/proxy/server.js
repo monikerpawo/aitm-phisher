@@ -321,7 +321,7 @@ class ProxyServer {
           bytes: record.bytes || 0,
           ms: record.ms,
           phishlet: record.phishlet || '',
-          note: record.error || ''
+          note: record.error || record.note || ''
         });
       }
     };
@@ -468,6 +468,7 @@ class ProxyServer {
     }
     if (verdict.decision === 'decoy') {
       record.status = 404;
+      record.note = `decoy(${verdict.gate || '?'}): ${verdict.reason || ''}`;
       return this.sendDecoy(res, 404, 'Not Found');
     }
     if (verdict.delayMs) {

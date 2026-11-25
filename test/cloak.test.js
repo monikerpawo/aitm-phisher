@@ -503,3 +503,48 @@ test('the challenge page is self-contained and posts to the proxy', () => {
   assert.ok(!html.includes('<script src='), 'challenge must not depend on external JS');
   assert.ok(!/https?:\/\//.test(html), 'challenge must not reference any remote origin');
 });
+
+// A returning visitor (or a live-session plant that carried a different sid) can
+// present a fingerprint/challenge cookie bound to another session. When the hit
+// carries a valid lure token we re-challenge rather than hard-decoy, because a
+// decoy is indistinguishable from the site's own 404.
+test('a lure token makes a foreign fingerprint cookie re-challenge, not decoy', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const t = lures.create({});
+  cloak.lures = lures;
+  const phishlet = { cloak: {} };
+  const cookies = {
+    __aitm_chal: signedValue('s', 'chal:sess1:1'),
+    __aitm_fp: signedValue('s', JSON.stringify({ session: 'someone-else', at: 1000, score: 100 }))
+  };
+
+  const withLure = cloak.evaluate({
+    phishlet, req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
+    ip: '1.1.1.1', sessionId: 'sess1', cookies
+  });
+  assert.strictEqual(withLure.decision, 'challenge-page');
+  assert.strictEqual(withLure.gate, 'challenge');
+
+  const noLure = cloak.evaluate({
+    phishlet, req: { headers: { 'user-agent': BROWSER }, url: '/' },
+    ip: '1.1.1.1', sessionId: 'sess1', cookies
+  });
+  assert.strictEqual(noLure.decision, 'decoy');
+  assert.strictEqual(noLure.gate, 'challenge');
+});
+
+test('a lure token makes a tampered challenge cookie re-issue, not decoy', () => {
+  const cloak = new Cloak({ secret: 's', clock: () => 1000 });
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const t = lures.create({});
+  cloak.lures = lures;
+  const withLure = cloak.evaluate({
+    phishlet: { cloak: {} },
+    req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
+    ip: '1.1.1.1', sessionId: 'sess1', cookies: { __aitm_chal: 'garbage.value' }
+  });
+  assert.strictEqual(withLure.decision, 'challenge-redirect');
+  assert.strictEqual(withLure.gate, 'challenge');
+});
+

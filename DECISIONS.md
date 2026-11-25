@@ -315,3 +315,17 @@ The target also carries a lure token (`?l=`): the cloak's referrer gate treats a
 first hit without one as a scanner and serves the 404 decoy, so the live browser
 saw "Page not found" even once the host/port were right. A single reusable lure
 labelled `live` is minted per phishlet.
+## D33 - A lure click re-challenges instead of decoying on a stale cookie
+
+"Open live session" kept landing on the decoy 404 even once host/port/token were
+right. The live browser is the operator's real browser: it already carries
+`__aitm_chal`/`__aitm_fp` cookies from earlier browsing, and if the session id
+the proxy derives differs at all (returning visitor, rotated sid, planted jar)
+the challenge gate saw a cookie bound to another session and hard-decoyed -
+`uses=0` on the lure confirmed the referrer gate never even ran. A lure click is
+a human, so `evaluate` now peeks (not consumes) the lure token and passes
+`lureOk` into `checkChallenge`; tampered/foreign/stale gate cookies and the
+JS-challenge attempt cap now re-issue a challenge instead of decoying. The decoy
+reason is also written to `request_log.note`, because a silent decoy is
+indistinguishable from the site's own 404. Verified with corrupted
+`__aitm_fp` + `__aitm_chal`: the live link renders.

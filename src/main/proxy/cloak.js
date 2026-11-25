@@ -197,6 +197,16 @@ class LureStore {
     return { ok: true, lure };
   }
 
+  // Non-consuming validity check, for the challenge gate which runs before the
+  // referrer gate and must not double-count a use.
+  peek(token) {
+    if (!token) return false;
+    const lure = this.tokens.get(token);
+    if (!lure) return false;
+    if (lure.ttlMs && this.clock() - lure.createdAt > lure.ttlMs) return false;
+    return true;
+  }
+
   list() {
     return [...this.tokens.values()].map((l) => ({ ...l }));
   }
@@ -531,7 +541,7 @@ class Cloak {
   //   { pass: false, action: 'challenge-redirect', cookie, location }
   //   { pass: false, action: 'challenge-page', html }
   //   { pass: false, action: 'decoy', reason }
-  checkChallenge(config, ctx) {
+  checkChallenge(config, ctx, { lureOk = false } = {}) {
     const { cookies, sessionId, url } = ctx;
     // Both gate cookies MUST be scoped to the base domain. Host-only cookies
     // are only sent back to the exact host that set them, so every subresource
@@ -545,11 +555,38 @@ class Cloak {
     const chalCookie = config.js_challenge.cookie;
     const fpCookie = config.fingerprint.cookie;
 
+    // A lure click is a human. If the browser presents a stale or foreign
+    // challenge/fingerprint cookie - a returning visitor, or a live-session
+    // plant that carried a different sid - re-issue a fresh challenge instead of
+    // hard-decoying, which otherwise looks like the site's own 404.
+    const reissue = () => {
+      const attempts = (this.attempts.get(sessionId) || 0) + 1;
+      this.attempts.set(sessionId, attempts);
+      const token = signedValue(this.secret, `chal:${sessionId}:${attempts}`);
+      return {
+        pass: false,
+        action: 'challenge-redirect',
+        reason: 'JS challenge reissued (stale cookie)',
+        cookie: `${chalCookie}=${token}; Path=/; Secure; SameSite=Lax${domainAttr}`,
+        location: url
+      };
+    };
+    const freshPage = (reason) => ({
+      pass: false,
+      action: 'challenge-page',
+      reason,
+      html: challengePage({
+        postUrl: '/.aitm/fp',
+        returnTo: url,
+        nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`)
+      })
+    });
+
     const chal = cookies[chalCookie];
     if (config.js_challenge.enabled && !chal) {
       const attempts = (this.attempts.get(sessionId) || 0) + 1;
       this.attempts.set(sessionId, attempts);
-      if (attempts > config.js_challenge.max_attempts) {
+      if (attempts > config.js_challenge.max_attempts && !lureOk) {
         return { pass: false, action: 'decoy', reason: `JS challenge not satisfied after ${attempts} attempts` };
       }
       const token = signedValue(this.secret, `chal:${sessionId}:${attempts}`);
@@ -565,6 +602,7 @@ class Cloak {
     if (config.js_challenge.enabled && chal) {
       const payload = verifySigned(this.secret, chal);
       if (!payload || !payload.startsWith(`chal:${sessionId}:`)) {
+        if (lureOk) return reissue();
         return { pass: false, action: 'decoy', reason: 'tampered JS challenge cookie' };
       }
     }
@@ -584,14 +622,19 @@ class Cloak {
         };
       }
       const payload = verifySigned(this.secret, fp);
-      if (!payload) return { pass: false, action: 'decoy', reason: 'tampered fingerprint cookie' };
+      if (!payload) {
+        if (lureOk) return freshPage('fingerprint cookie stale');
+        return { pass: false, action: 'decoy', reason: 'tampered fingerprint cookie' };
+      }
       let parsed;
       try {
         parsed = JSON.parse(payload);
       } catch (err) {
+        if (lureOk) return freshPage('fingerprint cookie malformed');
         return { pass: false, action: 'decoy', reason: 'malformed fingerprint cookie' };
       }
       if (parsed.session !== sessionId) {
+        if (lureOk) return freshPage('fingerprint bound to another session');
         return { pass: false, action: 'decoy', reason: 'fingerprint bound to another session' };
       }
       if (this.clock() - parsed.at > config.fingerprint.max_age_ms) {
@@ -666,13 +709,19 @@ class Cloak {
       baseDomain: phishlet && phishlet.baseDomain ? phishlet.baseDomain : null
     };
 
+    // Peek (not consume) the lure token here so the challenge gate can treat a
+    // lure click leniently; the referrer gate still consumes it below.
+    const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(ctx.url);
+    const lureToken = tokenMatch ? tokenMatch[1] : null;
+    const lureOk = lureToken ? this.lures.peek(lureToken) : false;
+
     for (const gate of ['ua', 'challenge', 'referrer', 'rate']) {
       const result = gate === 'ua'
         ? this.checkUserAgent(config, ctx.ua)
         : gate === 'challenge'
-          ? this.checkChallenge(config, ctx)
+          ? this.checkChallenge(config, ctx, { lureOk })
           : gate === 'referrer'
-            ? this.checkReferrer(config, req, null, { sessionId, baseDomain: ctx.baseDomain })
+            ? this.checkReferrer(config, req, lureToken, { sessionId, baseDomain: ctx.baseDomain })
             : this.checkRate(config, ip);
 
       if (!result.pass) {
