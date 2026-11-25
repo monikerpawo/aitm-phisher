@@ -170,9 +170,14 @@ function ssh(cmd, { inherit = true } = {}) {
 
   // --- onboard on the VPS --------------------------------------------------
   step('5/5 onboarding on the VPS (DNS records + wildcard cert + restart)');
-  const cmd = `cd /opt/aitm-phisher && AITM_DOMAIN=${DOMAIN} AITM_CF_TOKEN='${cfToken}' AITM_EMAIL='${EMAIL}' ` +
-    `node scripts/onboard.cjs && docker compose up -d --force-recreate`;
-  ssh(cmd);
+  // Run INSIDE the container: that guarantees the config/cert land in the same
+  // data dir the service uses (/data), and the container's netns has 80/443/8443
+  // free so nothing clashes with the running service.
+  const runOnboard = `cd /opt/aitm-phisher && docker compose run --rm ` +
+    `-e AITM_DOMAIN=${DOMAIN} -e AITM_CF_TOKEN='${cfToken}' -e AITM_EMAIL='${EMAIL}' ` +
+    `aitm node scripts/onboard.cjs`;
+  ssh(runOnboard, { inherit: false });
+  ssh('cd /opt/aitm-phisher && docker compose up -d --force-recreate', { inherit: false });
 
   // --- record the registrar expiry (the classic silent domain killer) -------
   if (nsKey) {

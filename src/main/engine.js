@@ -47,6 +47,9 @@ class Engine extends EventEmitter {
     this.baseDomain = options.baseDomain || saved.baseDomain || 'aitm.test';
     this.httpsPort = options.httpsPort || saved.httpsPort || 8443;
     this.httpPort = options.httpPort || saved.httpPort || 8080;
+    // The live-session injector port. An out-of-band onboard run against an
+    // already-running server must pass 0 (ephemeral) to avoid clashing.
+    this.livePort = options.livePort != null ? options.livePort : (Number(saved.livePort) || 0);
     // Bind address for the listeners that must be reachable by the *browser*
     // (the proxy already binds 0.0.0.0): the live-cookie injector and the AAD
     // discovery listener. 0.0.0.0 so a public deployment works out of the box;
@@ -144,7 +147,7 @@ class Engine extends EventEmitter {
     this.live = new LiveSessionStore({
       // A fixed port (setup.json `livePort`, e.g. 8443) so a public deployment
       // can firewall it; 0 = ephemeral for local/lab runs.
-      port: Number((this.setup.get() || {}).livePort) || 0,
+      port: this.livePort,
       bind: this.bindAddress,
       // Serve the injector from the base domain over TLS so the planted cookies
       // land on a host that actually owns them (see LiveSessionStore).
