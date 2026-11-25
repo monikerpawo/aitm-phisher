@@ -354,3 +354,17 @@ broke four different ways on the way to the portal landing. Each was real:
 
 Verified end to end: the live link lands logged-in on Microsoft Copilot as the
 victim.
+## D35 - Open live session targets the app, not the login root
+
+With the 502 gone, Copilot still re-authed forever: `GET /chat` -> `/login` ->
+`authorize` -> `/landingv2` (200, `code=` present) -> `/chat` -> repeat. The login
+host's root drags the whole portal -> m365 -> Copilot chain, and Copilot's
+client-side MSAL bootstrap never accepts the result. Pointing the live link at an
+app the SSO cookie satisfies settles immediately.
+
+Phishlets can now declare `live_target: <origin>/<path>`; `openLiveSession`
+resolves it through the host map and appends the lure + port, falling back to the
+primary host root when absent. Microsoft sets `live_target:
+outlook.office.com/mail/`. Verified: the engine builds
+`https://outlook.bobelocks.com:<port>/mail/?l=<lure>`, and over CDP it lands on
+Outlook and *stays* (no loop).

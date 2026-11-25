@@ -1262,6 +1262,7 @@ function compilePhishlet(doc, options = {}) {
     credentialKeys: doc.credential_keys || {},
     capture: doc.capture || [],
     cloak: doc.cloak || {},
+    liveTarget: doc.live_target || '',
     rewriteText: replaceHosts
   };
 }

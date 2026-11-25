@@ -32,6 +32,12 @@
 name: microsoft
 target_domain: microsoft.com
 
+# Where "Open live session" lands the operator once the captured jar is planted.
+# The login host root drags the whole portal->m365->Copilot chain, whose client
+# MSAL bootstrap re-auths in a loop; an app that is happy with the SSO cookie
+# settles immediately. '' falls back to the primary host root.
+live_target: outlook.office.com/mail/
+
 base_domain: aitm.test
 
 proxy_hosts:
