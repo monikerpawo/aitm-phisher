@@ -10,6 +10,7 @@
 //                 the origin, so the default browser lands logged in.
 
 const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
 const { CookieJar } = require('./proxy/cookies');
 const { sessionWarnings } = require('./session-indicators');
@@ -112,6 +113,14 @@ function buildCurl(cookies, { url, method = 'GET', body = null, userAgent = null
 // One-shot endpoints. Each token is single-use and short-lived; the endpoint
 // answers with Set-Cookie for the origin host then redirects there. Binding a
 // token to a loopback address keeps a stray request from leaking the jar.
+//
+// The endpoint is served from the base domain over TLS, NOT from 127.0.0.1:
+//   - a `Domain=<base>` Set-Cookie is rejected when the responding host is an IP
+//     (the IP does not domain-match the base), and
+//   - a host-only cookie planted on 127.0.0.1 is never sent to `<phish host>`.
+// Serving from `<base>` fixes both, and TLS is required because Chrome refuses a
+// `Secure` cookie set over plain http from a non-loopback origin. The leaf comes
+// from the app CA, which is already trusted.
 class LiveSessionStore {
   constructor(options = {}) {
     this.ttlMs = options.ttlMs || 120000;
@@ -121,6 +130,12 @@ class LiveSessionStore {
     this.port = options.port || 0;
     this.server = null;
     this.host = options.host || '127.0.0.1';
+    // The URL uses `host` (the base domain, so cookies land on the right scope),
+    // but the socket binds loopback: binding by hostname would need the name to
+    // resolve, which it may not on a lab host with no DNS for the base domain.
+    this.bind = options.bind || '127.0.0.1';
+    this.tls = options.tls || null;
+    this.scheme = this.tls ? 'https' : 'http';
   }
 
   register({ cookies, targetUrl, phishHost }) {
@@ -137,7 +152,7 @@ class LiveSessionStore {
   }
 
   url(token) {
-    return `http://${this.host}:${this.port}/open/${token}`;
+    return `${this.scheme}://${this.host}:${this.port}/open/${token}`;
   }
 
   take(token) {
@@ -165,10 +180,11 @@ class LiveSessionStore {
 
   start() {
     if (this.server) return Promise.resolve({ port: this.port });
-    this.server = http.createServer((req, res) => this.handle(req, res));
+    const handler = (req, res) => this.handle(req, res);
+    this.server = this.tls ? https.createServer(this.tls, handler) : http.createServer(handler);
     return new Promise((resolve, reject) => {
       this.server.once('error', reject);
-      this.server.listen(this.port, this.host, () => {
+      this.server.listen(this.port, this.bind, () => {
         this.port = this.server.address().port;
         resolve({ port: this.port });
       });

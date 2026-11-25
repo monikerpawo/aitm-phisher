@@ -296,3 +296,17 @@ same flow on port 443 passes and proceeds to `/common/reprocess`. The only
 difference is the `:8443` the rewriter stamps into the cancelUrl/postBackUrl, so
 AAD's postBackUrl validation rejects an explicit non-443 port. The password path
 is unaffected; passkey support wants the lab on 443.
+## D32 - Open live session serves from the base domain over TLS
+
+`openLiveSession` built its target as `https://<phishHost>/` with no port, so the
+browser dialled 443 and showed ERR_CONNECTION_REFUSED. Underneath was a second
+design error: the injector served a 302 from `http://127.0.0.1:<port>`, and a
+cookie planted from an IP satisfies neither scoping rule - `Domain=<base>` is
+rejected (an IP does not domain-match the base) and a host-only cookie lands on
+127.0.0.1 and is never sent to `<phishHost>`. Proved over CDP: neither cookie
+shape landed. The injector now serves https from `<base>` on its own random port
+(the leaf comes from the app CA, already trusted) and 302s to
+`https://<phishHost>:<httpsPort>/`; it binds loopback so the base domain need not
+resolve. Verified: the captured ESTSAUTH lands on `.bobelocks.com` and the
+browser lands logged in on the phish host. `scripts/smoke7-driver.cjs` follows the
+scheme.

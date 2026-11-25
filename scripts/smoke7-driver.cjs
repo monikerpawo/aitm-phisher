@@ -9,6 +9,7 @@ const { app, BrowserWindow, ipcMain, clipboard, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const https = require('https');
 
 const ROOT = path.resolve(process.env.SMOKE7_ROOT);
 const RESULT = path.join(ROOT, '.tmp', 'smoke7-result.json');
@@ -281,7 +282,14 @@ app.whenReady().then(async () => {
 
   if (!exported.live.url) return done({ ok: false, stage: 'live-no-url' });
   const navigated = await new Promise((resolve) => {
-    const req = http.get(exported.live.url, (res) => {
+    // The live injector is served from the base domain over TLS, so the driver
+    // follows the same scheme the browser would. `aitm.test` may not be in this
+    // harness's DNS, so connect by IP; the leaf is CA-signed but this harness has
+    // no trust store, hence rejectUnauthorized:false.
+    const parsed = new URL(exported.live.url);
+    const mod = parsed.protocol === 'https:' ? https : http;
+    parsed.hostname = '127.0.0.1';
+    const req = mod.get(parsed.toString(), { rejectUnauthorized: false }, (res) => {
       res.resume();
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
     });
@@ -300,7 +308,10 @@ app.whenReady().then(async () => {
   if (/domain=/i.test(gaps)) return done({ ok: false, stage: 'live-host-domain', gaps });
 
   const replay = await new Promise((resolve) => {
-    const req = http.get(exported.live.url, (res) => { res.resume(); resolve(res.statusCode); });
+    const parsed = new URL(exported.live.url);
+    const mod = parsed.protocol === 'https:' ? https : http;
+    parsed.hostname = '127.0.0.1';
+    const req = mod.get(parsed.toString(), { rejectUnauthorized: false }, (res) => { res.resume(); resolve(res.statusCode); });
     req.on('error', () => resolve(0));
   });
   if (replay !== 410) return done({ ok: false, stage: 'live-one-shot', status: replay });
