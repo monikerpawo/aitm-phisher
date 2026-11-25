@@ -100,6 +100,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('');
 
   // --- 4. setup.json -------------------------------------------------------
+  const crypto = require('crypto');
   const setupFile = path.join(dataDir(), 'setup.json');
   const setup = fs.existsSync(setupFile) ? JSON.parse(fs.readFileSync(setupFile, 'utf8')) : {};
   Object.assign(setup, {
@@ -113,7 +114,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     acmeStaging: false,
     acmeEmail: setup.acmeEmail || '',
     cfToken: TOKEN,
-    cfZone: DOMAIN
+    cfZone: DOMAIN,
+    // Dashboard credentials (used when served over the proxy at admin.<domain>).
+    adminUser: setup.adminUser || 'admin',
+    adminPass: process.env.AITM_ADMIN_PASS || setup.adminPass || crypto.randomBytes(9).toString('base64url')
   });
   fs.writeFileSync(setupFile, JSON.stringify(setup, null, 2));
   console.log(`  ✓ wrote ${setupFile}`);
@@ -140,7 +144,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log(`\n✔ LIVE:  https://${DOMAIN}/`);
   console.log(`  cert expires: ${leaf ? leaf.notAfter.slice(0, 10) : '?'} (auto-renews)`);
   console.log(`  SANs: ${(cert.names || []).join(', ')}`);
-  console.log(`\n  next: start the service, then mint a lure:`);
+  console.log(`\n  dashboard: https://admin.${DOMAIN}/   (user ${setup.adminUser || 'admin'} / pass ${setup.adminPass || '(none)'})`);
+  console.log(`  next: start the service, then mint a lure:`);
   console.log(`    docker compose up -d`);
   console.log(`    ssh -L 8787:127.0.0.1:8787 root@<this-host>   # dashboard`);
   console.log(`    open http://localhost:8787  ->  "New lure"\n`);
