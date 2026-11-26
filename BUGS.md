@@ -21,7 +21,7 @@ Status: `open` > `doing` > `done`. Only take the top `open` item.
   Verified over CDP: the mailbox loads ("Mail - Marine Power USA ... - Outlook").
 - **Do not:** change `live_target` to hide it, or mark the session ready from creds.
 
-## 1. [open] Yahoo login page throws React #412 through the proxy
+## 2. [open] Yahoo login page throws React #412 through the proxy
 - **Symptom:** `https://ylogin.<apex>/?l=…` renders Yahoo's "Something went wrong" wall.
   The real `login.yahoo.com` renders fine in the same browser.
 - **Cause (narrowed):** #412 is thrown by the RSC flight reader when the stream is
@@ -39,19 +39,19 @@ Status: `open` > `doing` > `done`. Only take the top `open` item.
   or make the missing row arrive. Streaming HTML was already replaced with a buffered
   rewrite (no change).
 
-## 2. [open] Deep CDN hosts map to `<sub>.www.microsoft.com` (ENOTFOUND 502s)
+## 3. [open] Deep CDN hosts map to `<sub>.www.microsoft.com` (ENOTFOUND 502s)
 - **Symptom:** every `uhf.*`, `cdn-dynmedia-1.*`, `wcpstatic.*` asset returns 502; page loads broken.
 - **Evidence:** `request_log` note `getaddrinfo ENOTFOUND cdn-dynmedia-1.www.microsoft.com`.
   `mapHost`'s parent fallback resolves `microsoft.com` to the `www.microsoft.com` host and prepends the extra label.
 - **Next:** fall back to the parent's registrable domain, not the stored `orig` alias; add a drift test.
 
-## 3. [open] Burn/rotate control in the dashboard
+## 4. [open] Burn/rotate control in the dashboard
 Revoke lures, stop new captures, drain countdown, guided apex rotation.
 
-## 4. [open] Copilot refresh loop as a live target
+## 5. [open] Copilot refresh loop as a live target
 Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
 
-## 5. [open] Marketing-page assets for the scanner cover
+## 6. [open] Marketing-page assets for the scanner cover
 The current cover is a generic card; no logo/hero/feature art.
 
 ## Done
