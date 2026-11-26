@@ -37,7 +37,10 @@ test('live session plants every cookie and redirects exactly once', async () => 
 
   const res = await get(url);
   assert.strictEqual(res.status, 302);
-  assert.strictEqual(res.location, 'https://login.aitm.test:8443/', 'the target keeps the phish port');
+  assert.ok(res.location.startsWith('https://login.aitm.test:8443/'), 'the target keeps the phish port');
+  // The target also carries the planted jar's name list so the proxy can expire
+  // stale cookies from a previous replay on the target host.
+  assert.match(res.location, /[?&]__keep=ESTSAUTH%2Cfpc/, 'target carries the __keep list');
   assert.ok(res.setCookie.some((c) => c.startsWith('ESTSAUTH=v') && /Domain=aitm\.test/i.test(c)), 'domain cookie is scoped to the base');
   assert.ok(res.setCookie.some((c) => c.startsWith('fpc=w') && !/Domain=/i.test(c)), 'host-only cookie carries no Domain');
 

@@ -1,0 +1,32 @@
+'use strict';
+const fs = require('fs'); const os = require('os'); const path = require('path'); const { spawn } = require('child_process');
+const BASIC = 'Basic ' + Buffer.from('admin:Mathebulalungile!1').toString('base64');
+const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CDP = Number(process.env.CDP_PORT || 9980); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function live(sid) { const r = await fetch('https://admin.cloudcrn.live/live/' + encodeURIComponent(sid), { headers: { authorization: BASIC }, redirect: 'manual' }); return r.headers.get('location'); }
+(async () => {
+  const A = process.env.SID_A, B = process.env.SID_B;
+  const profile = path.join(os.tmpdir(), 'aitm-ca-' + Math.random().toString(36).slice(2, 7));
+  const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP}`, 'about:blank'], { stdio: 'ignore' });
+  const cleanup = () => { try { chrome.kill(); } catch (e) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
+  let t = null; for (let i = 0; i < 60 && !t; i++) { await sleep(300); try { const l = await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json(); t = l.find((x) => x.type === 'page'); } catch (e) {} }
+  const ws = new WebSocket(t.webSocketDebuggerUrl); let id = 0;
+  await new Promise((r) => { ws.onopen = r; });
+  const cmd = (m, p) => new Promise((res) => { const my = ++id; const h = (e) => { const x = JSON.parse(e.data); if (x.id === my) { ws.removeEventListener('message', h); res(x.result); } }; ws.addEventListener('message', h); ws.send(JSON.stringify({ id: my, method: m, params: p || {} })); });
+  const ev = async (x) => { const r = await cmd('Runtime.evaluate', { expression: x, returnByValue: true }); return r && r.result ? r.result.value : undefined; };
+  await cmd('Runtime.enable'); await cmd('Page.enable');
+
+  await cmd('Page.navigate', { url: await live(A) }); await sleep(28000);
+  console.log('A:', JSON.stringify(await ev('document.title')));
+  console.log('msal keys after A:', await ev("Object.keys(localStorage).filter(function(k){return /^msal\\.|^olk-/.test(k)}).length"));
+
+  if (process.env.CLEAR === '1') {
+    await cmd('Page.navigate', { url: 'https://outlook.cloud.cloudcrn.live/mail/favicon.ico' }); await sleep(2500);
+    const n = await ev("(function(){var ks=Object.keys(localStorage).filter(function(k){return /^msal\\.|^olk-/.test(k)});ks.forEach(function(k){localStorage.removeItem(k)});return ks.length})()");
+    console.log('cleared keys:', n);
+  }
+
+  await cmd('Page.navigate', { url: await live(B) }); await sleep(30000);
+  console.log('B:', JSON.stringify(await ev('document.title')));
+  ws.close(); cleanup(); process.exit(0);
+})().catch((e) => { console.error('FATAL', e); process.exit(1); });

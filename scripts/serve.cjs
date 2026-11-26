@@ -648,7 +648,11 @@ body{-webkit-tap-highlight-color:transparent}
     function fb() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed', 'warn'); } document.body.removeChild(t); }
   }
   function authHeader() { try { var a = localStorage.getItem('aitm_auth'); return a ? { Authorization: 'Basic ' + a } : {}; } catch (e) { return {}; } }
-  async function api(p, opt) { opt = opt || {}; opt.headers = Object.assign({}, opt.headers || {}, authHeader()); var r = await fetch(p, opt); var ct = r.headers.get('content-type') || ''; if (!r.ok) { var t = await r.text(); throw new Error(t || ('HTTP ' + r.status)); } return ct.indexOf('json') >= 0 ? r.json() : r.text(); }
+  // If a tab was opened as https://user:pass@host/ the document URL carries
+  // credentials and fetch() refuses relative URLs against it. Remember them so
+  // api() can send an explicit header (and api() resolves against location.origin).
+  try { var _um = /^[a-z]+:\\/\\/([^/?#@]+)@/i.exec(location.href); if (_um && !localStorage.getItem('aitm_auth')) localStorage.setItem('aitm_auth', b64(decodeURIComponent(_um[1]))); } catch (e) { /* */ }
+  async function api(p, opt) { opt = opt || {}; opt.headers = Object.assign({}, opt.headers || {}, authHeader()); var r = await fetch(new URL(p, location.origin).href, opt); var ct = r.headers.get('content-type') || ''; if (!r.ok) { var t = await r.text(); throw new Error(t || ('HTTP ' + r.status)); } return ct.indexOf('json') >= 0 ? r.json() : r.text(); }
 
   // ---------------------------------------------------------------- state
   var NAV = [
@@ -663,7 +667,7 @@ body{-webkit-tap-highlight-color:transparent}
   var S = {
     view: (location.hash || '#/overview').slice(2) || 'overview',
     sessions: [], lures: [], logs: [], certs: [], phishlets: { loaded: [] }, dc: null, status: null, claims: [],
-    f: { q: '', phishlet: '', ready: false, creds: false, sort: 'last_seen' },
+    f: { q: '', phishlet: '', ready: true, creds: false, sort: 'last_seen' },
     paused: localStorage.getItem('aitm_pause') === '1',
     autoplay: localStorage.getItem('autoplay') === '1',
     viewer: new URLSearchParams(location.search).get('viewer') || localStorage.getItem('aitm_viewer') || '',
