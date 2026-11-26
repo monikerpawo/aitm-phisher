@@ -422,3 +422,16 @@ in the MSAL localStorage cache and attaches it to same-origin `/owa/` fetches an
 XHRs when the app hasn't. Proved the token was the only gap: the same request
 with `Authorization: Bearer <cached>` returns 200. Verified end to end over CDP:
 the mailbox renders ("Mail - Marine Power USA ... - Outlook").
+## D39 - Default a missing `Content-Type` so Safari stops downloading `/Prefetch/Prefetch.aspx`
+
+On Safari, opening a lure immediately triggered the "allow downloads?" prompt and a
+`Prefetch.aspx` download. Cause: the Entra login page warms an invisible iframe to
+`/Prefetch/Prefetch.aspx` (on the AAD/`portal` host), and Microsoft answers that with a
+bare `404`, `Content-Length: 0`, **no `Content-Type`**, plus `X-Content-Type-Options: nosniff`.
+With sniffing disabled and no declared type, WebKit cannot classify the document and
+offers it as a download; Chromium guesses and renders. Confirmed the real Microsoft hosts
+behave identically, so the proxy was faithfully relaying — the fix is on our side to make
+it render: in `relay`, when the upstream response has no `content-type`, set
+`text/html; charset=utf-8` (only when absent, so real binary types are untouched, and the
+`isText`/framing decision is unchanged). Verified: the iframe document now carries
+`text/html` and no download prompt.
