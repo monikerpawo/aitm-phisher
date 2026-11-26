@@ -435,3 +435,13 @@ it render: in `relay`, when the upstream response has no `content-type`, set
 `text/html; charset=utf-8` (only when absent, so real binary types are untouched, and the
 `isText`/framing decision is unchanged). Verified: the iframe document now carries
 `text/html` and no download prompt.
+## D40 - Dashboard credentials are editable in the dashboard (`data/admin.json`)
+
+Changing the dashboard login meant editing `/opt/aitm-phisher/.env` and recreating the
+container. Now **System → Dashboard credentials** writes `data/admin.json` and updates
+the in-memory `ADMIN_USER`/`ADMIN_PASS` live — no `.env` edit, no restart. Precedence is
+`data/admin.json` > `AITM_ADMIN_USER`/`AITM_ADMIN_PASS` env > `setup.json`, so the UI
+value wins and survives restarts (delete the file to fall back). The SPA stores the
+chosen creds in `localStorage` and sends them as an explicit `Authorization` header on
+its fetches, so saving a new password doesn't leave the tab stuck on the old one. Only
+`scripts/serve.cjs` changed; the engine and `setup.json` are untouched.
