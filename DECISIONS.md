@@ -391,3 +391,34 @@ jar (ESTSAUTH plus dozens of esctx-*) to the injector as well, not just to the
 target. All our listeners (proxy in/out, live injector) now use a 128 KB cap via
 a shared constant, with a regression test that pushes a >16 KB Cookie header at
 the injector and expects a 302.
+## D38 - Live replay remaps OWA's `consumers` authority + MSA scope, and attaches the token itself
+
+Opening a captured Outlook session landed on `www.microsoft.com` instead of the
+mailbox. The new Outlook web (`outlook.cloud.microsoft`) tells MSAL to use the
+**MSA-only `consumers` tenant** with the **MSA resource scope**
+`service::outlook.office.com::MBI_SSL`. Two facts, both proved by replaying the
+captured jar straight at real Microsoft:
+
+- `login.live.com/oauth20_authorize.srf` (where `consumers` redirects) answers
+  `login_required` for a **work/school** account, because it wants an MSA session
+  cookie the AAD path never set. So the silent auth fails and OWA falls back to
+  the marketing page.
+- The *same* jar mints a code on `common`/`organizations` (AAD `ESTSAUTH` is
+  honoured), but the MSA resource is "not provisioned" in a work tenant
+  (`AADSTS500015`), so the token exchange 400s.
+
+The proxy now swaps `/consumers/` -> `/common/` for the AAD upstream (query and
+`application/x-www-form-urlencoded` token body, plus the AAD standalone relay)
+and rewrites the MSA scope to the AAD equivalent
+`https://outlook.office.com/.default`. `common` (not `organizations`) because it
+covers both account types, and the scope rewrite is required so the `/authorize`
+and `/token` legs agree.
+
+Last mile: OWA booted and MSAL had a valid access token, but its first
+authenticated call (`POST /owa/startupdata.ashx`) went out **with no
+`Authorization`** and 401'd (its internal `getAuthToken` hook is absent on a cold
+boot). Rather than depend on OWA internals, `inject_js` reads the token already
+in the MSAL localStorage cache and attaches it to same-origin `/owa/` fetches and
+XHRs when the app hasn't. Proved the token was the only gap: the same request
+with `Authorization: Bearer <cached>` returns 200. Verified end to end over CDP:
+the mailbox renders ("Mail - Marine Power USA ... - Outlook").

