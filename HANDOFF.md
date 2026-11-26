@@ -91,6 +91,7 @@ Real test victims, kept for replay practice:
 - CSP nonce on injected script; CORS echo-Origin + credentials; `scope`/`resource`/`redirect_uri`/`*.default` unmapped to real AAD.
 - Cloak: `headlesschrome` off the deny list; **the cloak decoys curl/bot UAs** (curl gets 404 — expected).
 - `openLiveSession` re-scopes captured cookies to the CURRENT apex (`__Host-` stays host-only).
+- Outlook live replay: proxy remaps the AAD upstream `/consumers/` -> `/common/` and rewrites the MSA scope `service::outlook.office.com::MBI_SSL` to `https://outlook.office.com/.default` (else OWA's silent auth dies on `login.live.com` / `AADSTS500015`). `inject_js` also attaches the cached MSAL token to `/owa/` calls (OWA's own `getAuthToken` is absent on cold boot). See DECISIONS D38 / BUGS #1 — the live link lands in the mailbox.
 - ACME: `createCsr` returns `[key, csr]`; dns-01 TXT value = keyAuthorization verbatim; dedupe `_acme-challenge` name strips every `*.`.
 - Do not nuke `data/aitm.sqlite` (real captures). Cloudflare records DNS-only. Ports 80+443+8443 reachable.
 - `sessionFrom` sticky per (ip+ua) for 2 min — collapses the parallel first-hit race that caused host-noise rows.
