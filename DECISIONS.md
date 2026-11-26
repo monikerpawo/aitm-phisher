@@ -504,3 +504,13 @@ READY is now keyed by phishlet (`READY_NAMES`: microsoft ESTSAUTH*, yahoo A1/A1S
 google SAPISID/__Secure-*PSID), plumbed through the list, detail and autoplay call sites,
 with the SQL `instr` fast path building the OR'd match per phishlet. `yahoo.yaml` also gains
 `live_target: mail.yahoo.com/` so Open live lands in the mailbox instead of the login root.
+
+## D45 - Open live uses `noreferrer`; a dashboard Referer broke the replay
+
+Clicking **Live** in the dashboard opened the injector with `Referer: https://admin.<apex>/`,
+and with that referer the OWA silent `authorize` came back `net::ERR_BLOCKED_BY_CLIENT`, the
+app fell back to the marketing page, and the replay "failed" - while the SAME session opened
+without a referer landed in the mailbox (verified on 7 of 8 ready sessions, twice each, and
+reproduced deterministically by forcing a Referer header vs none). `openLive` (and the
+AUTO-LIVE popup) now open with `window.open(url, "_blank", "noreferrer")`, which drops the
+Referer and matches the working case.
