@@ -54,8 +54,14 @@ The dashboard is a **single-page app** served by `scripts/serve.cjs` (sidebar: O
 Sessions, Lures, Live viewers, Device code, Request log, System). It talks to a read-only
 JSON API it defines under `/api/*` (`status`, `sessions`, `session/<id>`, `lures`, `lure/new`,
 `lure/revoke`, `live/<id>`, `export/<id>?format=`, `logs`, `certs`, `phishlets`, `ca.pem`,
-`claims`, `dc*`). The engine is untouched — the SPA only calls existing `Engine` methods.
-Legacy paths (`/sessions.json`, `/session/<id>`, `/live/<id>`, `/lure/new`, …) still work.
+`claims`, `dc*`, `admin/creds`). The engine is untouched — the SPA only calls existing
+`Engine` methods. Legacy paths (`/sessions.json`, `/session/<id>`, `/live/<id>`, …) still work.
+
+UI is app-grade: layered dark/light theme (toggle in the sidebar), inline-SVG icon set,
+animated view transitions, right-hand session sheet with Overview/Cookies/Details tabs and
+per-value copy/reveal, KPI cards with count-up, skeleton loaders, toasts, and a ⌘K command
+palette (jump to view, mint lure, arm AUTO-LIVE, open a session). Filters/hover actions reveal
+on demand. Reduced-motion respected.
 
 ### Deploying a change to production
 ```bash
