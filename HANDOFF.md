@@ -50,6 +50,13 @@ jar actually carries `ESTSAUTH*` — not just captured creds, which land before 
 and **fresh (<15 min)**, one per poll. Dashboard shows a green **READY** badge + "ready to replay"
 count. One tab per Firefox container (`?viewer=ffA`, `?viewer=ffB`) so jars don't collide.
 
+The dashboard is a **single-page app** served by `scripts/serve.cjs` (sidebar: Overview,
+Sessions, Lures, Live viewers, Device code, Request log, System). It talks to a read-only
+JSON API it defines under `/api/*` (`status`, `sessions`, `session/<id>`, `lures`, `lure/new`,
+`lure/revoke`, `live/<id>`, `export/<id>?format=`, `logs`, `certs`, `phishlets`, `ca.pem`,
+`claims`, `dc*`). The engine is untouched — the SPA only calls existing `Engine` methods.
+Legacy paths (`/sessions.json`, `/session/<id>`, `/live/<id>`, `/lure/new`, …) still work.
+
 ### Deploying a change to production
 ```bash
 # simplest: push a file with the Helm upload API, then rebuild+recreate
