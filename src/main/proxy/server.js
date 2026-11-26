@@ -1380,6 +1380,15 @@ class ProxyServer {
     const isPlainText = contentType.startsWith('text/') && !isHtml;
     const isText = isHtml || isCss || isJs || isJson || isPlainText;
 
+    // Upstream sometimes omits Content-Type entirely — e.g. AAD/portal
+    // `/Prefetch/Prefetch.aspx` is a bare `404` with `Content-Length: 0` and
+    // `X-Content-Type-Options: nosniff`. With sniffing disabled and no type,
+    // WebKit cannot classify it and offers a DOWNLOAD for what is really an
+    // empty (iframe) document — the "allow downloads?" prompt on Safari. Default
+    // to HTML when upstream gave nothing; only when absent, so real binary types
+    // are untouched. `isText` stays as computed so framing is unchanged.
+    if (!contentType) headers['content-type'] = 'text/html; charset=utf-8';
+
     // Upstream almost always compresses. The rewriter needs decoded bytes, so
     // text responses get a decode stage and are re-framed as identity. Binary
     // responses are forwarded untouched, compression and all.
