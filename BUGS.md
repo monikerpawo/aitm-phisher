@@ -66,6 +66,11 @@ Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
 The current cover is a generic card; no logo/hero/feature art.
 
 ## Done
+- **A Microsoft sign-in got filed under a stale Yahoo session** — see D52. The shared
+  session cookie was reused across phishlets (so a returning visitor's new sign-in
+  attached to an old row labelled with the previous phishlet/host) and `login.yahoo.com`
+  deleted our `__aitm_*` cookies. The cookie is now per-phishlet and upstream deletes of
+  our namespace are ignored.
 - **Gmail lure opened to `Error 400 (Bad Request)`** — see D51. Google validates the
   `continue`/`followup` host and 400s for a non-Google one; our Location rewrite had
   changed it to our apex host. Those params are now unmapped upstream. Verified: the
