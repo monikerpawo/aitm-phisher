@@ -1,13 +1,21 @@
 [
   {
-    "id": "jaDhYKoAAJosBgfQdlTAOSHJ",
+    "id": "Bal2KHQa9T2UAik25ocKFtwn",
     "phishlet": "microsoft",
     "cls": "other",
     "title": "Outlook",
     "host": "outlook.cloud.cloudcrn.live",
-    "last_seen": 1795687474630,
+    "last_seen": 1795689033941,
     "fresh_cls": "ok",
-    "fresh_title": "Mail - Gatorbar | Accounts Receivable - Outlook"
+    "fresh_title": "Mail - Mizuno Sports | Accounts Receivable - Outlook"
+  },
+  {
+    "id": "jaDhYKoAAJosBgfQdlTAOSHJ",
+    "phishlet": "microsoft",
+    "cls": "ok",
+    "title": "Mail - Gatorbar | Accounts Receivable - Outlook",
+    "host": "outlook.cloud.cloudcrn.live",
+    "last_seen": 1795687474630
   },
   {
     "id": "uktXtYjHzRG-oK-turbWWJ2X",
@@ -36,12 +44,10 @@
   {
     "id": "TrJsj49oT645FP6D7-JhtNbF",
     "phishlet": "microsoft",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
-    "host": "cloudcrn.live",
-    "last_seen": 1795683336492,
-    "fresh_cls": "ok",
-    "fresh_title": "Mail - Stollindustries | Accounts Receivable - Outlook"
+    "cls": "ok",
+    "title": "Mail - Stollindustries | Accounts Receivable - Outlook",
+    "host": "outlook.cloud.cloudcrn.live",
+    "last_seen": 1795683336492
   },
   {
     "id": "fsb37nJxVYe9tO7YUrg7NlVn",
@@ -148,164 +154,116 @@
     "last_seen": 1795677237749
   },
   {
-    "id": "Eckan2f6oWLJfjmOQ80XDMbL",
-    "phishlet": "microsoft",
-    "cls": "marketing",
-    "title": "Microsoft Outlook: AI Email & Free Calendar App",
-    "host": "cloudcrn.live",
-    "last_seen": 1795676690419,
-    "fresh_cls": "marketing",
-    "fresh_title": "Microsoft Outlook: AI Email & Free Calendar App"
-  },
-  {
-    "id": "VM1OpWyshx5NFg3d-pf1zk_L",
-    "phishlet": "microsoft",
-    "cls": "marketing",
-    "title": "Microsoft Outlook: AI Email & Free Calendar App",
-    "host": "cloudcrn.live",
-    "last_seen": 1795676635631,
-    "fresh_cls": "marketing",
-    "fresh_title": "Microsoft Outlook: AI Email & Free Calendar App"
-  },
-  {
     "id": "RcFHEpRj72zBGiQrrhNVZY5w",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795675137976,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795675137976
   },
   {
     "id": "t_Az4jXKTaJ54XIOHdCJA7FZ",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674925533,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674925533
   },
   {
     "id": "4rAhD_drHuxwNLNdcnf_r1at",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674877164,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674877164
   },
   {
     "id": "puliM0M-VNIG04xqUZ9Q3Mf9",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674792431,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674792431
   },
   {
     "id": "NJ8atA6ZDJ-4KrDZbogq47lc",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674477048,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674477048
   },
   {
     "id": "zJEX8UTO0razkz4GjcV26LeL",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674355867,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674355867
   },
   {
     "id": "4gdUk8JaNHh6_Hml7qM2FFBk",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674187161,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674187161
   },
   {
     "id": "h54gm_WMaQAulJ3UqRiou0JE",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795674103453,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795674103453
   },
   {
     "id": "uGAatGiGRbsWqJdo2HoozGXm",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795673985595,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795673985595
   },
   {
     "id": "eOwokIj6aIPtdDFUyEKuXJ2v",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795673912794,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795673912794
   },
   {
     "id": "w4uiZuXPeLlP879ydofTQC5r",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795673789166,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795673789166
   },
   {
     "id": "FlPiAfBSpnMfsMZXXwvXC4DT",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795673745896,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795673745896
   },
   {
     "id": "-wd4musPbPYX_maUbE2rMrO1",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795673685792,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795673685792
   },
   {
     "id": "T4Z8z2C4h4-Haya0BzJ2KIu-",
     "phishlet": "yahoo",
-    "cls": "other",
-    "title": "Microsoft Login Verify",
+    "cls": "ok",
+    "title": "Sign in | Yahoo",
     "host": "ylogin.cloudcrn.live",
-    "last_seen": 1795673519401,
-    "fresh_cls": "other",
-    "fresh_title": "Microsoft Login Verify"
+    "last_seen": 1795673519401
   },
   {
     "id": "1-rgvYVLGXicK8dIILoCzIpu",
