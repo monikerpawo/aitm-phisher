@@ -445,3 +445,21 @@ value wins and survives restarts (delete the file to fall back). The SPA stores 
 chosen creds in `localStorage` and sends them as an explicit `Authorization` header on
 its fetches, so saving a new password doesn't leave the tab stuck on the old one. Only
 `scripts/serve.cjs` changed; the engine and `setup.json` are untouched.
+
+## D41 - Dashboard re-renders only on real change, and preserves scroll
+
+Three dashboard annoyances, each with one root cause in the SPA render loop:
+
+1. **Minting a lure showed "copied" but no row** — the handler fired `refreshLures()`
+   without awaiting, so `render()` ran against the old array. Now the returned lure is
+   inserted optimistically (newest first), re-rendered, then reconciled from the server.
+2. **The UI flickered every 4s** — `tick()` rebuilt the whole view and replayed the entrance
+   animation. `render()` now compares a compact data digest (`sig()`) and returns early when
+   nothing changed; the view-anim class applies only when the ROUTE changes; `renderChrome()`
+   is guarded the same way.
+3. **The request log jumped back to the top** — each refresh replaced `innerHTML`, losing
+   scroll. Containers are tagged `data-keep` and `snapScroll()`/`restoreScroll()` save and
+   restore their offsets around every swap.
+
+Verified on production: the minted lure appears; `scrollTop 500 -> 500` across ticks; a quiet
+tick leaves the view node identity unchanged; zero console errors.
