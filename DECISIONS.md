@@ -463,3 +463,15 @@ Three dashboard annoyances, each with one root cause in the SPA render loop:
 
 Verified on production: the minted lure appears; `scrollTop 500 -> 500` across ticks; a quiet
 tick leaves the view node identity unchanged; zero console errors.
+
+## D42 - Dashboard is mobile-first responsive
+
+On phones the SPA was desktop-shaped: the sidebar had no real toggle/scrim (and the scrim
+sat below it), wide tables squashed, the topbar didn't wrap, and the hamburger was toggled by
+an `innerWidth` check at boot only. Now: the sidebar becomes an overlay drawer (real hamburger
++ close button + tap-outside scrim, auto-closes on nav), the topbar wraps with the search on its
+own row, KPI grid goes two-up, panels scroll horizontally with a `min-width` table so columns
+stay readable, the sheet is full-width, and safe-area insets are honoured. Touch targets get
+`touch-action: manipulation`; `100dvh` replaces `100vh`. `menuBtn` visibility is CSS-driven, so
+rotation/resize is correct. Verified at 390×844 (no page-level horizontal overflow, drawer
+opens/closes, table scrolls in-panel) and 1280 (unchanged desktop).

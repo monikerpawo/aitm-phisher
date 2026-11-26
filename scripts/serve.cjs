@@ -342,7 +342,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
 /* ---------------- overlays ---------------- */
 .scrim{position:fixed;inset:0;background:rgba(4,6,11,.55);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
 .scrim.show{opacity:1;pointer-events:auto}
-.sheet{position:fixed;top:0;right:0;height:100vh;width:min(580px,95vw);z-index:21;display:flex;flex-direction:column;
+.sheet{position:fixed;top:0;right:0;height:100dvh;width:min(580px,95vw);z-index:30;display:flex;flex-direction:column;
   background:linear-gradient(180deg,var(--panel),color-mix(in oklab,var(--panel) 92%,var(--bg)));border-left:1px solid var(--line-2);box-shadow:var(--shadow-lg);
   transform:translateX(103%);transition:transform .32s cubic-bezier(.22,.61,.36,1)}
 .sheet.open{transform:none}
@@ -355,7 +355,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
 .tabs button.active{color:var(--text);background:var(--panel-3);box-shadow:var(--inset)}
 .sec-h{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3);font-weight:700;margin:20px 0 9px;display:flex;align-items:center;gap:8px}
 .sec-h:first-child{margin-top:0}
-.modal-wrap{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(4,6,11,.6);backdrop-filter:blur(4px)}
+.modal-wrap{position:fixed;inset:0;z-index:36;display:none;place-items:center;background:rgba(4,6,11,.6);backdrop-filter:blur(4px)}
 .modal-wrap.open{display:grid}
 .modal{width:min(460px,94vw);background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:22px;animation:pop .28s cubic-bezier(.22,.61,.36,1)}
 @keyframes pop{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:none}}
@@ -382,12 +382,65 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
 .cmdk .item .hint{margin-left:auto;font-size:11px;color:var(--text-3)}
 .cmdk .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);padding:9px 13px 4px;font-weight:700}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.001ms!important;transition-duration:.001ms!important}}
-@media(max-width:900px){.app{grid-template-columns:1fr}.sidebar{position:fixed;z-index:15;height:100vh;transform:translateX(-100%);transition:transform .25s}.sidebar.open{transform:none}}
+button,a,tr.click,input,select,label.chk{touch-action:manipulation}
+body{-webkit-tap-highlight-color:transparent}
+.topbar #menuBtn{display:none}
+.side-close{display:none;margin-left:auto}
+.topbar{row-gap:8px}
+.content{-webkit-overflow-scrolling:touch}
+
+/* ---------------- mobile / tablet ---------------- */
+@media(max-width:900px){
+  html,body{height:100%}
+  .app{grid-template-columns:1fr;height:100dvh}
+  .topbar{padding:10px 14px;gap:9px;flex-wrap:wrap}
+  .topbar h1{font-size:15.5px}
+  .topbar .sub{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
+  .topbar #menuBtn{display:grid}
+  .side-close{display:grid}
+  .searchbox{order:9;flex:1 1 100%;width:auto}
+  .searchbox .kbd{display:none}
+  .iconbtn{width:34px;height:34px}
+  .avatar{width:34px;height:34px}
+  .content{padding:14px 12px 72px}
+  .view{gap:14px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .card{padding:13px;border-radius:12px}
+  .kpi .val{font-size:22px}
+  .kpi .ic{width:30px;height:30px}
+  /* wide tables scroll horizontally instead of squashing */
+  .scroll{max-height:none;overflow:visible}
+  .panel>.pb{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{min-width:680px}
+  th{position:static}
+  th,td{padding:10px 12px}
+  td .actions{opacity:1}
+  .panel>.ph{flex-wrap:wrap;gap:9px}
+  .panel>.ph>.pill,.panel>.ph>.spacer{order:9}
+  .tabs{width:100%}
+  .tabs button{flex:1}
+  .sheet{width:100vw;border-left:0}
+  .cmdk{padding-top:8vh}
+  .cmdk .box{width:96vw}
+  .toasts{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom))}
+  .toast{min-width:0;width:100%;max-width:none}
+  .modal .box{width:94vw;padding:18px}
+  /* sidebar becomes an overlay drawer, above the scrim */
+  .sidebar{position:fixed;top:0;left:0;z-index:25;height:100dvh;width:min(280px,84vw);border-right:1px solid var(--line-2);
+    transform:translateX(-102%);transition:transform .26s cubic-bezier(.22,.61,.36,1);box-shadow:var(--shadow-lg);
+    padding-top:calc(14px + env(safe-area-inset-top))}
+  .sidebar.open{transform:none}
+  .side-foot{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+}
+@media(max-width:430px){
+  .kpis{grid-template-columns:1fr 1fr}
+  table{min-width:600px}
+}
 </style></head>
 <body>
 <div class="app">
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><div class="logo">A</div><div><b>AitM Phisher</b><small>headless admin</small></div></div>
+    <div class="brand"><div class="logo">A</div><div><b>AitM Phisher</b><small>headless admin</small></div><button class="iconbtn side-close" id="sideClose" title="Close"><span class="ic"></span></button></div>
     <div class="domain-chip"><span class="dot"></span><span class="t">${esc(setup.baseDomain)}</span></div>
     <div class="nav-label">Workspace</div>
     <nav id="nav"></nav>
@@ -399,7 +452,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
   </aside>
   <main>
     <header class="topbar">
-      <button class="iconbtn" id="menuBtn" style="display:none"><span class="ic"></span></button>
+      <button class="iconbtn" id="menuBtn" title="Menu"><span class="ic"></span></button>
       <div><h1 id="viewTitle">Overview</h1><div class="sub" id="viewSub"></div></div>
       <div class="spacer"></div>
       <label class="searchbox"><span class="ic" id="searchIc"></span><input id="globalSearch" placeholder="Search user, host, IP, id…"><span class="kbd">⌘K</span></label>
@@ -463,7 +516,8 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
     layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/>',
     chart:'<path d="M4 20V5"/><path d="M4 20h16"/><rect x="7" y="12" width="3" height="5" rx="1"/><rect x="12" y="8" width="3" height="9" rx="1"/><rect x="17" y="10.5" width="3" height="6.5" rx="1"/>',
     mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4.5 7.5l7.5 5.5 7.5-5.5"/>',
-    inbox:'<path d="M4 4h16v16H4z"/><path d="M4 13h4l1.5 3h5L16 13h4"/>'
+    inbox:'<path d="M4 4h16v16H4z"/><path d="M4 13h4l1.5 3h5L16 13h4"/>',
+    menu:'<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>'
   };
   function ic(n, s) { return '<svg class="i" viewBox="0 0 24 24" width="' + (s || 18) + '" height="' + (s || 18) + '" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + (P[n] || '') + '</svg>'; }
 
@@ -760,7 +814,10 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
   }
 
   // ---------------------------------------------------------------- drawer
-  function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.remove('show'); S.drawer = null; }
+  function hideScrimIfIdle() { if (!$('#drawer').classList.contains('open') && !$('#sidebar').classList.contains('open')) $('#scrim').classList.remove('show'); }
+  function closeDrawer() { $('#drawer').classList.remove('open'); S.drawer = null; hideScrimIfIdle(); }
+  function closeSidebar() { $('#sidebar').classList.remove('open'); hideScrimIfIdle(); }
+  function toggleSidebar() { var open = $('#sidebar').classList.toggle('open'); if (open) $('#scrim').classList.add('show'); else hideScrimIfIdle(); }
   async function openSession(id) {
     var same = S.drawer === id;
     S.drawer = id; if (!same) S.tab = 'overview';
@@ -912,10 +969,12 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
     if (t.id === 'cmdk') return $('#cmdk').classList.remove('open');
     var cm = t.closest && t.closest('.cmdk .item'); if (cm) return runCmdk(cm);
     if (t.closest && t.closest('[data-close]')) return closeModal();
-    if (t.id === 'drawerClose' || t.id === 'scrim') return closeDrawer();
+    if (t.id === 'drawerClose') return closeDrawer();
+    if (t.id === 'scrim') { closeDrawer(); closeSidebar(); return; }
     if (t.id === 'modal') return closeModal();
     var tab = t.closest && t.closest('[data-tab]'); if (tab && S.drawer) { S.tab = tab.dataset.tab; openSession(S.drawer); return; }
-    var go = t.closest && t.closest('[data-go]'); if (go) { location.hash = '#/' + go.dataset.go; return; }
+    var nv = t.closest && t.closest('[data-nav]'); if (nv && window.innerWidth <= 900) closeSidebar();
+    var go = t.closest && t.closest('[data-go]'); if (go) { if (window.innerWidth <= 900) closeSidebar(); location.hash = '#/' + go.dataset.go; return; }
     var live = t.closest && t.closest('[data-live]'); if (live) { ev.preventDefault(); return openLive(live.dataset.live); }
     var cp = t.closest && t.closest('[data-copy]'); if (cp) { ev.preventDefault(); return copy(cp.dataset.copy, 'Copied'); }
     var rv = t.closest && t.closest('[data-reveal]'); if (rv) { var sp = rv.parentElement.querySelector('[data-secret]'); if (rv.dataset.shown === '1') { sp.textContent = '••••••••'; rv.dataset.shown = ''; rv.textContent = 'show'; } else { sp.textContent = rv.dataset.reveal; rv.dataset.shown = '1'; rv.textContent = 'hide'; } return; }
@@ -929,7 +988,8 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
     if (t.closest && t.closest('#pauseBtn')) { S.paused = !S.paused; localStorage.setItem('aitm_pause', S.paused ? '1' : '0'); renderChrome(); toast(S.paused ? 'Auto-refresh paused' : 'Auto-refresh on'); return; }
     if (t.closest && t.closest('#themeBtn')) { var cur = document.documentElement.getAttribute('data-theme'); setTheme(cur === 'light' ? 'dark' : 'light'); return; }
     if (t.closest && t.closest('#avatarBtn')) return openCmdk();
-    if (t.closest && t.closest('#menuBtn')) return $('#sidebar').classList.toggle('open');
+    if (t.closest && t.closest('#menuBtn')) return toggleSidebar();
+    if (t.closest && t.closest('#sideClose')) return closeSidebar();
     if (t.closest && t.closest('#dcBegin')) { api('/api/dc/begin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: $('#dcProv').value }) }).then(function () { toast('Flow started', 'ok'); refreshDc().then(repaint); }).catch(function (e) { toast('Begin failed', 'bad', e.message); }); return; }
     if (t.closest && t.closest('#auSave')) {
       var u = ($('#auUser').value || '').trim() || 'admin'; var p = $('#auPass').value || '';
@@ -965,14 +1025,14 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
       if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); var its = $$('#cmdkRes .item'); var i = its.findIndex(function (x) { return x.classList.contains('active'); }); if (i >= 0) its[i].classList.remove('active'); var n = Math.max(0, Math.min(its.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1))); if (its[n]) { its[n].classList.add('active'); its[n].scrollIntoView({ block: 'nearest' }); } }
     }
   });
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', function () { closeSidebar(); render(); });
 
   // ---------------------------------------------------------------- go
   setTheme(localStorage.getItem('aitm_theme') || 'dark');
   renderChrome();
-  if (window.innerWidth <= 900) $('#menuBtn').style.display = 'grid';
   $('#refreshBtn').innerHTML = '<span class="ic">' + ic('refresh', 16) + '</span>';
-  $('#menuBtn').innerHTML = '<span class="ic">' + ic('sessions', 16) + '</span>';
+  $('#menuBtn').innerHTML = '<span class="ic">' + ic('menu', 16) + '</span>';
+  $('#sideClose').innerHTML = '<span class="ic">' + ic('x', 16) + '</span>';
   $('#drawerClose').innerHTML = '<span class="ic">' + ic('x', 16) + '</span>';
   $('#searchIc').innerHTML = ic('search', 16);
   $('#modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
