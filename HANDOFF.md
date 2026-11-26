@@ -105,8 +105,13 @@ Real test victims, kept for replay practice:
 4. Deferred until observed: proxy stealth hardening (header order, TLS/JA3, h2 fingerprint).
 5. Known-minor: occasional `/token` 400 + avatar 404s on OWA (cosmetic).
 
-## Quick health check
-```bash
+## Live domain
+**`cloudcrn.live`** (bought 2026-11-25; registered at NameSilo, DNS on Cloudflare via `deploy.cjs`).
+Apex belongs to the microsoft phishlet (`apex_owner: true`) and maps to `www.microsoft.com`.
+Dashboard: `https://admin.cloudcrn.live` (basic auth, user `admin`).
+Old `microsoft-login-verify.online` zone is dead/dropped at the registrar (harmless).
+
+## Quick health check```bash
 node scripts/helm-rpc.cjs run "cd /opt/aitm-phisher && docker compose ps && curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/healthz"
 curl -s -A 'Mozilla/5.0 Chrome/140' -o /dev/null -w 'apex=%{http_code} ssl=%{ssl_verify_result}\n' https://login.microsoft-login-verify.online/?l=test
 ```

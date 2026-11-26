@@ -905,20 +905,34 @@ class ProxyServer {
   // Reverse-proxy to the loopback admin (dashboard) server, preserving method,
   // path, headers and body. The admin emits absolute URLs, so redirects work.
   handleAdminLocal(req, res) {
+    this.proxyToAdmin(req, res, 0);
+  }
+
+  proxyToAdmin(req, res, attempt) {
     const port = Number(process.env.AITM_ADMIN_PORT) || 8787;
     const up = http.request({
       host: '127.0.0.1',
       port,
       method: req.method,
       path: req.url,
-      headers: { ...req.headers, host: `127.0.0.1:${port}`, 'x-forwarded-proto': 'https' }
+      headers: { ...req.headers, host: `127.0.0.1:${port}`, 'x-forwarded-proto': 'https' },
+      timeout: 15000
     }, (ur) => {
       res.writeHead(ur.statusCode || 502, ur.headers);
       ur.pipe(res);
     });
+    up.on('timeout', () => up.destroy(new Error('admin timeout')));
     up.on('error', (e) => {
-      res.writeHead(502, { 'content-type': 'text/plain' });
-      res.end(`admin upstream: ${e.message}`);
+      const retryable = /ECONNRESET|ECONNREFUSED|hang up|EPIPE|timeout/i.test(e.message || '');
+      if (retryable && attempt < 2 && !res.headersSent) {
+        setTimeout(() => this.proxyToAdmin(req, res, attempt + 1), 150);
+        return;
+      }
+      if (res.headersSent) { try { res.end(); } catch (err) { /* */ } return; }
+      res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<body style="font:14px system-ui;background:#0f1115;color:#e6e8ec;padding:24px">'
+        + '<b>dashboard temporarily unavailable</b><div style="color:#8b93a1;margin-top:6px">'
+        + `${e.message} (retried ${attempt}x) — reload in a moment.</div></body>`);
     });
     req.pipe(up);
   }
