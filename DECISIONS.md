@@ -475,3 +475,23 @@ stay readable, the sheet is full-width, and safe-area insets are honoured. Touch
 `touch-action: manipulation`; `100dvh` replaces `100vh`. `menuBtn` visibility is CSS-driven, so
 rotation/resize is correct. Verified at 390×844 (no page-level horizontal overflow, drawer
 opens/closes, table scrolls in-panel) and 1280 (unchanged desktop).
+
+## D43 - Sidebar was un-clickable (stacking) and the session drawer was 7s slow
+
+Two independent bugs the earlier tests missed because they used programmatic `.click()`
+(which bypasses hit-testing) and only exercised small sessions:
+
+1. **Nothing in the sidebar responded to a real tap.** `.app` had `z-index: 1`, making it a
+   stacking context; the sidebar lives inside it, but the scrim (and every overlay) is a
+   body-level sibling at `z-index: 20`. So the scrim painted *over* the sidebar and ate every
+   tap — nav, theme toggle, close button. Removed `.app`'s z-index so the siding elements share
+   the root context (sidebar 25 > scrim 20). Tests now use `Input.dispatchMouseEvent` at the
+   element's visible centre *and* assert `document.elementFromPoint` resolves to the target.
+2. **Opening a session hung ~7s** and could return no response. `engine.sessionDetail` ->
+   `db.getSession` JSON.parses EVERY snapshot; one session had 3748 snapshots totalling
+   139 MB of `cookies_json`. The dashboard now reads the SQLite store through its own
+   read-only connection and builds the drawer payload from the row + captures + latest jar
+   (`instr` for the READY check instead of parsing), reusing `sessionWarnings`/`indicatorsFor`.
+   Heavy session: 7s/0B -> 0.6s. Falls back to `engine.sessionDetail` if the store is a memory
+   store. The drawer's ✕ also matched on `t.id` (fails when the tap lands on the inner SVG);
+   now `closest`.

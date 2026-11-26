@@ -22,6 +22,8 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { Engine } = require('../src/main/engine');
+const { sessionWarnings, indicatorsFor } = require('../src/main/session-indicators');
+const Database = require('better-sqlite3');
 const { dataRoot, dataDir, certDir } = require('../src/main/paths');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -107,6 +109,15 @@ const claims = new Map();
 // SSO cookies that grant mailbox access.
 const SSO_COOKIE = /^(ESTSAUTH|ESTSAUTHPERSISTENT|ESTSAUTHLIGHT)$/;
 function sessionReady(id) {
+  const db = sideDb();
+  if (db) {
+    // `instr` on the latest snapshot beats JSON.parse for the list view (500
+    // sessions x tens of KB): no allocation, scanned in SQLite.
+    try {
+      const row = rq('select instr(cookies_json, ?) as hit from snapshots where session_id = ? order by at desc limit 1').get('"name":"ESTSAUTH', id);
+      return !!row && row.hit > 0;
+    } catch (e) { /* fall through */ }
+  }
   try {
     const latest = engine.db && engine.db.latestCookies(id);
     if (!latest || !Array.isArray(latest.cookies)) return false;
@@ -119,8 +130,7 @@ function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 }
 
-function sessionView(s) {
-  return {
+function sessionView(s) {  return {
     id: s.id,
     short: String(s.id).slice(0, 8),
     phishlet: s.phishlet,
@@ -135,6 +145,81 @@ function sessionView(s) {
     ready: !!s.ready,
     first_seen: s.first_seen || 0,
     last_seen: s.last_seen || 0
+  };
+}
+
+// Read-only side connection to the SQLite store. `engine.sessionDetail` ->
+// `db.getSession` parses EVERY snapshot (a busy session totalled ~139 MB of
+// cookies_json) so opening the drawer took ~7s and could time out. The dashboard
+// only needs the session row, its captures, and the latest jar.
+let rdb = null; let rdbTried = false;
+function sideDb() {
+  if (rdbTried) return rdb;
+  rdbTried = true;
+  try { rdb = new Database(path.join(DATA, 'aitm.sqlite'), { readonly: true, fileMustExist: true }); }
+  catch (e) { rdb = null; }
+  return rdb;
+}
+const rqCache = new Map();
+function rq(sql) { let st = rqCache.get(sql); if (!st) { st = sideDb().prepare(sql); rqCache.set(sql, st); } return st; }
+
+let phCache = { at: 0, list: [] };
+function phishletInfoFor(name) {
+  if (Date.now() - phCache.at > 30000) {
+    try { phCache = { at: Date.now(), list: (engine.listPhishlets().loaded) || [] }; } catch (e) { /* keep */ }
+  }
+  const p = phCache.list.find((x) => x.name === name);
+  if (!p) return null;
+  return { name: p.name, baseDomain: p.baseDomain, hosts: (p.hosts || []).map((h) => ({ orig: h.orig, phish: h.phish })) };
+}
+
+// `/session/<id>` for the dashboard: cheap reads, then the same shape as
+// `sessionDetail` (minus the giant captures/snapshots arrays, kept as counts).
+function detailFor(id) {
+  const db = sideDb();
+  if (db) {
+    try {
+      const row = rq('select * from sessions where id = ?').get(id);
+      if (!row) return null;
+      const captures = rq('select id, at, kind, name, value, source, url, method, phishlet from captures where session_id = ? order by at asc').all(id);
+      const latest = rq('select at, reason, cookies_json from snapshots where session_id = ? order by at desc limit 1').get(id);
+      const snapCount = rq('select count(*) c from snapshots where session_id = ?').get(id).c;
+      const cookies = latest ? JSON.parse(latest.cookies_json) : [];
+      const creds = {};
+      for (const c of captures) if (c.kind === 'credential' && !(c.name in creds)) creds[c.name] = c.value;
+      return {
+        ...row,
+        credentials: creds,
+        sessionArtefacts: captures.filter((c) => c.kind === 'session'),
+        warnings: sessionWarnings({ ...row, captures }, cookies),
+        indicators: indicatorsFor(row.phishlet),
+        latestCookies: latest ? { at: latest.at, reason: latest.reason, cookies } : null,
+        phishletInfo: phishletInfoFor(row.phishlet),
+        captures: captures.length,
+        snapshots: snapCount,
+        ready: sessionReady(id)
+      };
+    } catch (e) { /* fall through to the engine path */ }
+  }
+  const d = engine.sessionDetail(id);
+  return d ? slimSession(d, id) : null;
+}
+
+// Fallback shape (memory store / side connection unavailable).
+function slimSession(d, id) {
+  return {
+    id: d.id, phishlet: d.phishlet, host: d.host, ip: d.ip, user_agent: d.user_agent, referer: d.referer,
+    first_seen: d.first_seen, last_seen: d.last_seen, status: d.status, method: d.method, provider: d.provider,
+    creds_count: d.creds_count, cookie_count: d.cookie_count,
+    credentials: d.credentials || {},
+    sessionArtefacts: d.sessionArtefacts || [],
+    warnings: d.warnings || [],
+    indicators: d.indicators || {},
+    latestCookies: d.latestCookies || null,
+    phishletInfo: d.phishletInfo || null,
+    captures: (d.captures || []).length,
+    snapshots: (d.snapshots || []).length,
+    ready: sessionReady(id)
   };
 }
 
@@ -215,7 +300,7 @@ a{color:var(--brand);text-decoration:none}
 ::-webkit-scrollbar-thumb:hover{background:var(--line-3);background-clip:padding-box}
 .i{display:block;flex:0 0 auto}
 
-.app{position:relative;z-index:1;display:grid;grid-template-columns:250px 1fr;grid-template-rows:minmax(0,1fr);height:100vh}
+.app{position:relative;display:grid;grid-template-columns:250px 1fr;grid-template-rows:minmax(0,1fr);height:100vh}
 /* ---------------- sidebar ---------------- */
 .sidebar{display:flex;flex-direction:column;gap:4px;padding:16px 14px;border-right:1px solid var(--line);background:linear-gradient(180deg,color-mix(in oklab,var(--panel) 92%,transparent),color-mix(in oklab,var(--panel) 70%,transparent));backdrop-filter:blur(14px)}
 .brand{display:flex;align-items:center;gap:11px;padding:6px 6px 14px}
@@ -866,6 +951,8 @@ body{-webkit-tap-highlight-color:transparent}
         '<span class="k">status</span><span class="v">' + escx(d.status || '—') + '</span>' +
         '<span class="k">user agent</span><span class="v mono" style="word-break:break-all">' + escx(d.user_agent || '—') + '</span>' +
         '<span class="k">referer</span><span class="v mono" style="word-break:break-all">' + escx(d.referer || '—') + '</span>' +
+        '<span class="k">captures</span><span class="v">' + (d.captures || 0) + '</span>' +
+        '<span class="k">snapshots</span><span class="v">' + (d.snapshots || 0) + '</span>' +
         '</div>';
     }
     $('#drawerBody').innerHTML = tabsHtml + '<div style="margin-top:16px">' + body + '</div>';
@@ -970,7 +1057,7 @@ body{-webkit-tap-highlight-color:transparent}
     if (t.id === 'cmdk') return $('#cmdk').classList.remove('open');
     var cm = t.closest && t.closest('.cmdk .item'); if (cm) return runCmdk(cm);
     if (t.closest && t.closest('[data-close]')) return closeModal();
-    if (t.id === 'drawerClose') return closeDrawer();
+    if (t.closest && t.closest('#drawerClose')) return closeDrawer();
     if (t.id === 'scrim') { closeDrawer(); closeSidebar(); return; }
     if (t.id === 'modal') return closeModal();
     var tab = t.closest && t.closest('[data-tab]'); if (tab && S.drawer) { S.tab = tab.dataset.tab; openSession(S.drawer); return; }
@@ -1111,9 +1198,9 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname === '/api/sessions.json') return json(withReady(engine.listSessions(500, 0)).map(sessionView));
   if (u.pathname.startsWith('/api/session/')) {
     const id = decodeURIComponent(u.pathname.slice('/api/session/'.length));
-    const d = engine.sessionDetail(id);
+    const d = detailFor(id);
     if (!d) return json({ error: 'unknown session' }, 404);
-    return json({ ...d, ready: sessionReady(id) });
+    return json(d);
   }
   if (u.pathname === '/api/lures.json') return json(engine.listLures());
   if (u.pathname === '/api/phishlets.json') return json(engine.listPhishlets());
@@ -1172,7 +1259,7 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname === '/sessions.json') return json(withReady(engine.listSessions(200, 0)));
   if (u.pathname.startsWith('/session/')) {
     const id = decodeURIComponent(u.pathname.slice('/session/'.length)).replace(/\.json$/, '');
-    const d = engine.sessionDetail(id);
+    const d = detailFor(id);
     if (!d) return send(404, 'text/plain', `unknown session ${id}`);
     return json(d);
   }
