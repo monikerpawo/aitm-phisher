@@ -66,6 +66,15 @@ Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
 The current cover is a generic card; no logo/hero/feature art.
 
 ## Done
+- **Yahoo live replay landed on the cloak cover** — see D49. `mail->login` cross-host
+  hops drop `?l=`, so the challenge gate decoyed them after `max_attempts`. A lured
+  session is now challenge-lenient. Verified: all replayed yahoo sessions render the
+  real sign-in instead of the cover.
+- **Two ready AAD captures were irredeemable (marketing in every profile).** They were
+  captured mid cascade/Copilot flow (`OhpToken`, `Cascade.AuthUPN`, `ASLBSA`,
+  `CAS_PROGRAM`) and the app then runs `cascadeauth/.../silentauth?auth=MsaOnly`,
+  which fails. Working captures have `OIDC`/`OWAAppIdType` instead. Deleted
+  `VM1OpWyshx...` and `Eckan2f6o...` from the store. Tracked as #5.
 - **Replay regression: every session landed on the marketing page** — see D46. Prod's
   `server.js` called `fixRscFlightHtml` but prod's `rewrite.js` was stale and lacked it,
   so the relay caught the throw and served the page unrewritten. Shipping `rewrite.js`
