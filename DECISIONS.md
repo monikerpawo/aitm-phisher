@@ -514,3 +514,39 @@ without a referer landed in the mailbox (verified on 7 of 8 ready sessions, twic
 reproduced deterministically by forcing a Referer header vs none). `openLive` (and the
 AUTO-LIVE popup) now open with `window.open(url, "_blank", "noreferrer")`, which drops the
 Referer and matches the working case.
+
+## D46 - Ship `rewrite.js` with `server.js`; the buffered relay needs `fixRscFlightHtml`
+
+The relay's HTML path buffers the document and calls `fixRscFlightHtml(text, ...)`
+(added with the Yahoo RSC fix, D43/#2). Prod had the matching `server.js` but the
+**old** `rewrite.js`, so the call threw, the `try/catch` set `out = text`, and every
+page was served **completely unrewritten** - real Microsoft hosts, no injected shim,
+so the replay silently fell to the marketing page for all sessions. Diagnosis was
+quickest by marker: `typeof window.__aitmFluent` was `undefined` and the network saw
+only `login.microsoftonline.com`, never `login.<apex>`. Fix: deploy `rewrite.js` in
+lockstep with `server.js`; verified the mailbox returns and our login host is used.
+
+## D47 - Killing the previous victim on replay: `__keep` + proxy expiry + MSAL clear
+
+Replays reuse one browser profile, so after victim A the app kept victim B's window
+logged in as A ("it keeps opening Lazylifeseat"). Two caches survive a replay: the
+app-session cookies on the target host (host-only, so the apex-based injector cannot
+see them) and MSAL's per-origin `localStorage` token cache. Fix, all gated on the
+one-shot live hop:
+1. `export.js` appends `?__keep=<planted cookie names>` to the target URL.
+2. The proxy (which serves the target host) expires every OTHER cookie on that host -
+   `Path=/`, the base domain, and the request dir - before the app can resume.
+3. `microsoft.yaml`'s inject clears `msal.*`/`olk-*` localStorage keys on the first
+   hop so MSAL re-acquires from the planted jar.
+`__keep` is deliberately left in the path (the cloak builds its challenge redirect
+from it, so stripping it dropped the param). Verified: five sessions, one profile,
+five distinct correct mailboxes.
+
+## D48 - Dashboard: credentials in the URL broke every fetch
+
+Opening `https://user:pass@admin.<apex>/` makes the document URL carry credentials,
+and `fetch('/api/...')` then throws *"Request cannot be constructed from a URL that
+includes credentials"* - every data load failed and the dashboard was empty. `api()`
+now resolves against `location.origin`, and boot stashes any URL credentials in
+`localStorage.aitm_auth` so an explicit `Authorization` header is sent. Verified both
+paths (URL creds and a plain header): 46 of 500 ready sessions render, zero errors.
