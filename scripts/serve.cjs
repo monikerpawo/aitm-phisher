@@ -1006,15 +1006,22 @@ body{-webkit-tap-highlight-color:transparent}
 
   // ---------------------------------------------------------------- live
   async function openLive(id) {
-    try { var r = await api('/api/live/' + encodeURIComponent(id), { method: 'POST' }); toast('Opening live session', 'ok', (r.cookieCount || 0) + ' cookies planted · link valid ' + Math.round((r.expiresInMs || 0) / 1000) + 's'); window.open(r.url, '_blank'); }
-    catch (e) { toast('Open live failed', 'bad', e.message); }
+    try {
+      var r = await api('/api/live/' + encodeURIComponent(id), { method: 'POST' });
+      toast('Opening live session', 'ok', (r.cookieCount || 0) + ' cookies planted · link valid ' + Math.round((r.expiresInMs || 0) / 1000) + 's');
+      // noreferrer: opening from the dashboard would otherwise send a Referer of
+      // https://admin.<apex>/, and with that referer the target's silent
+      // authorize is blocked (net::ERR_BLOCKED_BY_CLIENT) and Outlook falls back
+      // to the marketing page. A referer-less open always works.
+      window.open(r.url, '_blank', 'noreferrer');
+    } catch (e) { toast('Open live failed', 'bad', e.message); }
   }
   async function pollAutoplay() {
     if (!S.autoplay || S.paused) return;
     try {
       var q = $('#quietIn') ? $('#quietIn').value : 15;
       var fresh = await api('/autoplay.json?viewer=' + encodeURIComponent(S.viewer) + '&ready=1&quiet=' + q);
-      fresh.forEach(function (s) { toast('READY ' + (s.host || String(s.id).slice(0, 8)), 'ok', 'opening live [' + S.viewer + ']'); window.open('/api/live/' + encodeURIComponent(s.id) + '?redirect=1', '_blank'); });
+      fresh.forEach(function (s) { toast('READY ' + (s.host || String(s.id).slice(0, 8)), 'ok', 'opening live [' + S.viewer + ']'); window.open('/api/live/' + encodeURIComponent(s.id) + '?redirect=1', '_blank', 'noreferrer'); });
     } catch (e) { /* */ }
   }
 
