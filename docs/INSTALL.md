@@ -21,8 +21,16 @@ Needs, one time:
 Served at **`https://admin.<domain>`** with HTTP basic auth (user `admin`, random
 password in `setup.json` → printed by onboarding). No SSH tunnel needed.
 
-To choose your own login instead of the random one, set it once in
-`/opt/aitm-phisher/.env` and restart — this wins over `setup.json`:
+**Easiest way to pick your own login: inside the dashboard.** Go to **System →
+Dashboard credentials**, type a username + password and **save**. It writes
+`data/admin.json` and takes effect immediately — no `.env` edit, no restart. The tab
+remembers the new creds so you aren't re-prompted.
+
+Precedence (highest first): `data/admin.json` (set in the UI) → `AITM_ADMIN_USER`/
+`AITM_ADMIN_PASS` env (`.env` / compose) → `setup.json`. So the UI value wins and
+sticks across restarts; delete `data/admin.json` to fall back to `.env`.
+
+The `.env` route is still there for scripted/initial setup — set it once and restart:
 
 ```
 AITM_ADMIN_USER=yourname
@@ -32,11 +40,11 @@ AITM_ADMIN_PASS=your-password
 docker compose up -d --force-recreate
 ```
 
-You can also set them at install/deploy time: `./install.sh` with
+Or set them at install/deploy time: `./install.sh` with
 `AITM_ADMIN_USER`/`AITM_ADMIN_PASS` exported, or
 `node scripts/deploy.cjs <domain> --admin-user yourname --admin-pass '...'`.
 The dashboard boot line logs which source the password came from
-(`[boot] dashboard auth: user "..." (password from .env|setup.json|none)`).
+(`[boot] dashboard auth: user "..." (password from admin.json|.env|setup.json|none)`).
 
 ## On the VPS directly
 ```bash
