@@ -571,3 +571,65 @@ inject_js: |
       };
     } catch (e) { /* never break the page */ }
   })();
+
+  // --- OWA service auth fallback --------------------------------------------
+  // The new Outlook web (outlook.cloud.microsoft) gets an AAD token with MSAL,
+  // but on some boots its internal getAuthToken hook is missing, so its first
+  // authenticated call (`POST /owa/startupdata.ashx`) goes out with no
+  // Authorization header, 401s, and the app shows "Something went wrong"
+  // instead of the mailbox. The token is already sitting in the MSAL cache in
+  // localStorage, so attach it ourselves for same-origin `/owa/` calls (only
+  // when the app has not set it). Read per request so refresh keeps working.
+  (function () {
+    try {
+      function token() {
+        try {
+          var ks = Object.keys(localStorage);
+          for (var i = 0; i < ks.length; i++) {
+            if (ks[i].indexOf('|accesstoken|') === -1) continue;
+            var v = JSON.parse(localStorage.getItem(ks[i]));
+            if (v && (v.secret || v.accessToken)) return v.secret || v.accessToken;
+          }
+        } catch (e) { /* fall through */ }
+        return '';
+      }
+      function isOwa(u) {
+        try {
+          var x = new URL(typeof u === 'string' ? u : (u && u.url) || '', location.href);
+          return x.origin === location.origin && x.pathname.indexOf('/owa/') === 0;
+        } catch (e) { return false; }
+      }
+      var _fetch = window.fetch;
+      if (_fetch) {
+        window.fetch = function (input, init) {
+          try {
+            if (isOwa(input)) {
+              var t = token();
+              if (t) {
+                init = init || {};
+                var h = new Headers(init.headers || (input && input.headers) || {});
+                if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + t);
+                init.headers = h;
+              }
+            }
+          } catch (e) { /* fall through */ }
+          return _fetch.call(this, input, init);
+        };
+      }
+      var _setHeader = XMLHttpRequest.prototype.setRequestHeader;
+      XMLHttpRequest.prototype.setRequestHeader = function (k, v) {
+        try { if (String(k).toLowerCase() === 'authorization') this.__aitmAuth = true; } catch (e) {}
+        return _setHeader.apply(this, arguments);
+      };
+      var _open = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (m, u) {
+        try { this.__aitmOwa = isOwa(u); } catch (e) {}
+        return _open.apply(this, arguments);
+      };
+      var _send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function () {
+        try { if (this.__aitmOwa && !this.__aitmAuth) { var t = token(); if (t) this.setRequestHeader('Authorization', 'Bearer ' + t); } } catch (e) {}
+        return _send.apply(this, arguments);
+      };
+    } catch (e) { /* never break the page */ }
+  })();

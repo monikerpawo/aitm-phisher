@@ -268,6 +268,24 @@ function unmapScopeValue(value, map) {
   return encodeURIComponent(dec);
 }
 
+// MSAL on the modern Outlook web asks for an MSA resource scope
+// (`service::outlook.office.com::MBI_SSL`) against the MSA-only `consumers`
+// tenant. When the proxy re-points that request at `common` (which covers both
+// work and consumer account types), AAD rejects the MSA resource for a WORK
+// tenant with AADSTS500015 ("MSA provisioned resources are not supported").
+// Swap it for the equivalent AAD resource scope so a work account can mint a
+// token. Operates on a URL query or an x-www-form-urlencoded body, both encoded
+// and raw.
+const MSA_RESOURCE_SCOPE = 'service::outlook.office.com::MBI_SSL';
+const MSA_RESOURCE_SCOPE_ENC = 'service%3A%3Aoutlook.office.com%3A%3AMBI_SSL';
+const AAD_RESOURCE_SCOPE_ENC = 'https%3A%2F%2Foutlook.office.com%2F.default';
+function rewriteAadScope(value) {
+  if (typeof value !== 'string' || !value) return value;
+  return value
+    .split(MSA_RESOURCE_SCOPE_ENC).join(AAD_RESOURCE_SCOPE_ENC)
+    .split(MSA_RESOURCE_SCOPE).join(AAD_RESOURCE_SCOPE_ENC);
+}
+
 function rewriteQueryAndFragment(rest, map) {
   const q = rest.indexOf('?');
   if (q === -1) return replaceEmbeddedHosts(rest, map);
@@ -782,6 +800,7 @@ module.exports = {
   mapHost,
   rewriteRequestQuery,
   rewriteFormBody,
+  rewriteAadScope,
   unmapScopeValue,
   escapeText,
   escapeAttr,

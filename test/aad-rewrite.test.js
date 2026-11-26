@@ -8,7 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { buildHostMap, rewriteRequestQuery, rewriteFormBody, unmapScopeValue, buildTextReplacer } = require('../src/main/proxy/rewrite');
+const { buildHostMap, rewriteRequestQuery, rewriteFormBody, rewriteAadScope, unmapScopeValue, buildTextReplacer } = require('../src/main/proxy/rewrite');
 const { addSelfToCsp } = require('../src/main/proxy/server');
 
 function map() {
@@ -51,6 +51,17 @@ test('a /.default resource keeps the real host in page text', () => {
   assert.match(replace('const s = "https://outlook.office.com/.default";'), /https:\/\/outlook\.office\.com\/\.default/);
   // A normal URL to the same host is still mapped (and gets our port).
   assert.match(replace('https://outlook.office.com/mail/'), /https:\/\/outlook\.bobelocks\.com:8443\/mail\//);
+});
+
+test('rewriteAadScope swaps the MSA resource scope for the AAD one (query + body)', () => {
+  // encoded form (authorize query / token body)
+  const enc = 'client_id=x&scope=' + encodeURIComponent('service::outlook.office.com::MBI_SSL openid profile offline_access') + '&state=s';
+  const out = rewriteAadScope(enc);
+  assert.strictEqual(decodeURIComponent(out), 'client_id=x&scope=https://outlook.office.com/.default openid profile offline_access&state=s');
+  // raw form
+  assert.match(decodeURIComponent(rewriteAadScope('scope=service::outlook.office.com::MBI_SSL openid')), /scope=https:\/\/outlook\.office\.com\/\.default openid/);
+  // unrelated scope untouched
+  assert.strictEqual(rewriteAadScope('scope=openid+profile'), 'scope=openid+profile');
 });
 
 test('addSelfToCsp adds our origin to source-list directives only', () => {
