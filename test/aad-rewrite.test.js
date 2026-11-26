@@ -37,6 +37,23 @@ test('rewriteRequestQuery unmaps scope/redirect_uri but leaves other params', ()
   assert.match(decodeURIComponent(out), /redirect_uri=https:\/\/outlook\.cloud\.microsoft\/mail\//);
 });
 
+test('rewriteRequestQuery unmaps continue/followup to the Google origin host (Google 400s otherwise)', () => {
+  const g = buildHostMap([
+    { orig: 'accounts.google.com', phish: 'accounts.bobelocks.com' },
+    { orig: 'myaccount.google.com', phish: 'myaccount.bobelocks.com' }
+  ], 'bobelocks.com');
+  g.port = 8443;
+  const q = '/ServiceLogin?passive=1209600&continue=' +
+    encodeURIComponent('https://accounts.bobelocks.com:8443/?l=abc') +
+    '&followup=' + encodeURIComponent('https://accounts.bobelocks.com/?l=abc');
+  const out = decodeURIComponent(rewriteRequestQuery(q, g));
+  assert.match(out, /passive=1209600/);
+  assert.match(out, /continue=https:\/\/accounts\.google\.com\/\?l=abc/);
+  assert.match(out, /followup=https:\/\/accounts\.google\.com\/\?l=abc/);
+  // a non-phish continue is left alone
+  assert.match(decodeURIComponent(rewriteRequestQuery('/x?continue=' + encodeURIComponent('https://example.com/a'), g)), /continue=https:\/\/example\.com\/a/);
+});
+
 test('rewriteFormBody unmaps redirect_uri in a token POST body', () => {
   const body = 'grant_type=authorization_code&redirect_uri=' +
     encodeURIComponent('https://outlook.cloud.bobelocks.com:8443/mail/') + '&code=abc';

@@ -66,6 +66,10 @@ Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
 The current cover is a generic card; no logo/hero/feature art.
 
 ## Done
+- **Gmail lure opened to `Error 400 (Bad Request)`** — see D51. Google validates the
+  `continue`/`followup` host and 400s for a non-Google one; our Location rewrite had
+  changed it to our apex host. Those params are now unmapped upstream. Verified: the
+  lure renders the real Google sign-in.
 - **Yahoo live replay landed on the cloak cover** — see D49. `mail->login` cross-host
   hops drop `?l=`, so the challenge gate decoyed them after `max_attempts`. A lured
   session is now challenge-lenient. Verified: all replayed yahoo sessions render the

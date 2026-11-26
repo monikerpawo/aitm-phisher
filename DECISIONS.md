@@ -567,3 +567,14 @@ already-`lured` session as `lureOk`: it re-issues instead of decoying. Verified:
 via FK cascade). A trash button sits in each session row and the drawer. Used to
 prune captures whose AAD session is dead. `serve.cjs` is baked into the image, so a
 change needs `docker compose build`, not just `up -d`.
+
+## D51 - Unmap `continue`/`followup` on the way upstream (Google 400s otherwise)
+
+Google's `/ServiceLogin` (and `/v3/signin`) validates that `continue` and `followup`
+point at a Google-owned host and answers **400 Bad Request** for anything else. The
+response Location rewrite turns Google's valid `continue=https://accounts.google.com`
+into our `accounts.<apex>`, so the browser's next hop carried a foreign host and the
+sign-in page 400'd ("Error 400 (Bad Request)"). `rewriteRequestQuery` now decodes,
+`unmapUrl`s and re-encodes `continue`/`followup`/`next` (the same reverse-map already
+used for Origin/Referer), so Google sees its own host while the browser stays on ours.
+Verified: the Gmail lure renders "Sign in - Google Accounts". Microsoft unaffected.

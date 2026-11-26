@@ -337,6 +337,18 @@ function rewriteRequestQuery(pathWithQuery, map) {
     if ((key === 'scope' || key === 'resource' || key === 'redirect_uri') && eq !== -1) {
       return kv.slice(0, eq + 1) + unmapScopeValue(kv.slice(eq + 1), map);
     }
+    // Google validates that `continue`/`followup` point at a Google-owned host
+    // and answers 400 ("malformed") for anything else. The response Location
+    // rewrite turns Google's valid `continue=accounts.google.com` into our
+    // `accounts.<base>`, so unmap those params back upstream or the next hop
+    // 400s. `next` and Microsoft's `redirect_uri` are handled the same way.
+    if ((key === 'continue' || key === 'followup' || key === 'next') && eq !== -1) {
+      // Value is usually percent-encoded (the `:` in the port is `%3A`), so
+      // decode, unmap, re-encode.
+      let dec = kv.slice(eq + 1);
+      try { dec = decodeURIComponent(dec.replace(/\+/g, ' ')); } catch (e) { /* keep raw */ }
+      return kv.slice(0, eq + 1) + encodeURIComponent(unmapUrl(dec, map));
+    }
     return kv;
   });
   return `${path}?${parts.join('&')}`;
