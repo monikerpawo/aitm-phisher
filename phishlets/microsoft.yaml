@@ -454,7 +454,10 @@ inject_js: |
     // planted cookies are the new victim's. Clear the cache on that first hop so
     // MSAL re-acquires from the planted cookies. Runs before the app boots.
     try {
-      if (/[?&]__keep=/.test(location.search)) {
+      // Do NOT re-clear on a self-heal retry (`__retry=1`): the whole point of the
+      // retry is to reuse the MSAL cache the first load just built. Clearing it
+      // again would make the retry as cold as the first attempt.
+      if (/[?&]__keep=/.test(location.search) && !/[?&]__retry=1/.test(location.search)) {
         var kill = [];
         for (var ki = 0; ki < localStorage.length; ki++) {
           var kk = localStorage.key(ki);
