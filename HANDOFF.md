@@ -43,10 +43,12 @@ Operator SSH key (password-free): `~/.ssh/aitm_vps` → `ssh -i ~/.ssh/aitm_vps 
 Loopback-only on the VPS. From the dev box:
 `ssh -i ~/.ssh/aitm_vps -N -L 8787:127.0.0.1:8787 root@167.88.172.198` → open `http://localhost:8787`.
 Features: sessions list (click row → **logins + full cookie jar**), lure minting/revoke, and
-**AUTO-LIVE** — dashboard tabs register as *viewers* and pull distinct fresh victims off a
-server-side claim queue (`/autoplay.json?viewer=X`, `POST /claims/reset`). Use one tab per
-Firefox container: `http://localhost:8787/?viewer=ffA`, `?viewer=ffB`, … so multiple victims
-are live simultaneously without their cookie jars colliding.
+**AUTO-LIVE is OPT-IN (default off)** — manual `Open live` (or `https://admin.<domain>` → Open
+live) is primary. When enabled, a dashboard tab (a *viewer*) pulls off a server-side claim queue
+(`/autoplay.json?viewer=X`, `POST /claims/reset`) but only for sessions that are **READY** (latest
+jar actually carries `ESTSAUTH*` — not just captured creds, which land before MFA), **quiet for 15 s**
+and **fresh (<15 min)**, one per poll. Dashboard shows a green **READY** badge + "ready to replay"
+count. One tab per Firefox container (`?viewer=ffA`, `?viewer=ffB`) so jars don't collide.
 
 ### Deploying a change to production
 ```bash
