@@ -525,18 +525,20 @@ test('a lure token makes a foreign fingerprint cookie re-challenge, not decoy', 
     phishlet, req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
     ip: '1.1.1.1', sessionId: 'sess1', cookies
   });
-  assert.strictEqual(withLure.decision, 'challenge-page');
-  assert.strictEqual(withLure.gate, 'challenge');
+  // A lure passes the challenge outright now (see checkChallenge) - it must not
+  // 302 the first document of a live `live_target` app URL.
+  assert.strictEqual(withLure.decision, 'allow');
 
+  // A DIFFERENT, unlured session presenting the same tampered cookie is decoyed.
   const noLure = cloak.evaluate({
     phishlet, req: { headers: { 'user-agent': BROWSER }, url: '/' },
-    ip: '1.1.1.1', sessionId: 'sess1', cookies
+    ip: '1.1.1.1', sessionId: 'sess2', cookies
   });
   assert.strictEqual(noLure.decision, 'decoy');
   assert.strictEqual(noLure.gate, 'challenge');
 });
 
-test('a lure token makes a tampered challenge cookie re-issue, not decoy', () => {
+test('a lure token passes the challenge outright', () => {
   const cloak = new Cloak({ secret: 's', clock: () => 1000 });
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const t = lures.create({});
@@ -546,7 +548,6 @@ test('a lure token makes a tampered challenge cookie re-issue, not decoy', () =>
     req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
     ip: '1.1.1.1', sessionId: 'sess1', cookies: { __aitm_chal: 'garbage.value' }
   });
-  assert.strictEqual(withLure.decision, 'challenge-redirect');
-  assert.strictEqual(withLure.gate, 'challenge');
+  assert.strictEqual(withLure.decision, 'allow');
 });
 

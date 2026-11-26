@@ -235,7 +235,7 @@ class LiveSessionStore {
     // will not store a Domain that does not cover the target, so a
     // domain-scoped cookie is emitted as-is and a host-only one is scoped to
     // the target host.
-    const headers = { location: target, 'cache-control': 'no-store' };
+    const headers = { 'cache-control': 'no-store' };
     const setCookies = entry.cookies
       .filter((c) => c && c.name)
       .map((c) => {
@@ -248,8 +248,22 @@ class LiveSessionStore {
       });
     if (setCookies.length) headers['set-cookie'] = setCookies;
 
-    res.writeHead(302, headers);
-    res.end();
+    // Warm the target host AND its upstream (DNS + TLS + HTTP) before the app
+    // boots, then go. A cold first contact makes the OWA/MSAL bootstrap lose the
+    // race and drift to the marketing page; a warm connection makes the replay
+    // deterministic. The warm request is a subresource, so the app does not run.
+    const html = '<!doctype html><html><head><meta charset="utf-8"><title>Opening…</title>'
+      + `<link rel="preconnect" href="${origin}" crossorigin>`
+      + '</head><body><script>'
+      + `var T=${JSON.stringify(target)},d=false;`
+      + 'function go(){if(d)return;d=true;location.replace(T);}'
+      + `try{fetch(T,{mode:'no-cors',cache:'no-store'}).then(go,go);}catch(e){go();}`
+      + 'setTimeout(go,4000);'
+      + '<\/script></body></html>';
+    headers['content-type'] = 'text/html; charset=utf-8';
+    headers['content-length'] = Buffer.byteLength(html);
+    res.writeHead(200, headers);
+    res.end(html);
   }
 
   stop() {

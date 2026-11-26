@@ -830,10 +830,12 @@ class ProxyServer {
     // work tenant), and the code/token legs must agree, so swap both here (query)
     // and again on the urlencoded token body in `forward`.
     if (isAadHost(origHost)) {
-      if (/^\/consumers\//.test(targetPath)) targetPath = `/common/${targetPath.slice('/consumers/'.length)}`;
+      // `consumers` is MSA-only and `organizations` is work-only; `common`
+      // serves both account types and honours the captured AAD ESTSAUTH. Fold
+      // both onto `common` so neither authority 302s the silent auth away.
+      if (/^\/(consumers|organizations)\//.test(targetPath)) targetPath = `/common/${targetPath.replace(/^\/(consumers|organizations)\//, '')}`;
       targetPath = rewriteAadScope(targetPath);
-    }
-    const onlyPath = url === '/' || url === '';
+    }    const onlyPath = url === '/' || url === '';
     if (onlyPath && route.landing) targetPath = route.landing;
 
     // A live-replay hop carries `?__keep=<names>` (see export.js): the cookie names

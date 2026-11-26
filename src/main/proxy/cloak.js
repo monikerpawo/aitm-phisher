@@ -665,6 +665,14 @@ class Cloak {
 
     if (!config.js_challenge.enabled && !config.fingerprint.enabled) return { pass: true };
 
+    // A lure click (or any request on a session already qualified by a lure) is
+    // a human; let it straight through. This matters for `live_target` app URLs:
+    // a challenge redirect on the first document (e.g. outlook./mail/) breaks the
+    // app's MSAL bootstrap, which then falls to the marketing page - while the
+    // same replay works if the browser already holds the challenge cookies. Passing
+    // a lured session skips that redirect entirely.
+    if (lureOk) return { pass: true };
+
     const chalCookie = config.js_challenge.cookie;
     const fpCookie = config.fingerprint.cookie;
 
@@ -831,6 +839,7 @@ class Cloak {
     const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(ctx.url);
     const lureToken = tokenMatch ? tokenMatch[1] : null;
     const lureOk = (lureToken ? this.lures.peek(lureToken) : false) || Boolean(sessionId && this.lured.has(sessionId));
+    if (ctx.url && /[?&]l(ure)?=/.test(ctx.url)) console.log('[lure-debug]', 'url=' + ctx.url.slice(0, 60), 'token=' + lureToken, 'peek=' + (lureToken ? this.lures.peek(lureToken) : 'n/a'), 'lured=' + this.lured.has(sessionId || ''), 'sid=' + String(sessionId || '').slice(0, 8));
 
     for (const gate of ['ua', 'challenge', 'referrer', 'rate']) {
       const result = gate === 'ua'

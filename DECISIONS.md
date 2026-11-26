@@ -609,3 +609,28 @@ and the drawer title/sub are keyed on the email, the cookie-jar header reads
 filename `session-<email>-<short>-cookies.txt` and a `# user:`/`# pass:` header. Both
 are `#` comments, so the Netscape/shell files stay valid. Sessions with no captured
 login (silent SSO) read "no login captured".
+
+## D54 - Microsoft live replay: warm the target, self-heal the marketing drift
+
+Live-replaying a Microsoft capture to `live_target` (`outlook.office.com/mail/`) was
+intermittent: a COLD first contact of the OWA app makes its MSAL bootstrap lose a race,
+fall into the cascade `/cascadeauth/...silentauth?auth=MsaOnly` path, and bounce to the
+apex marketing page - while a second load off the same jar settles in the mailbox
+(proved: pre-visiting the target host made it 3/3 deterministic; clearing cookies in
+between changed nothing, so it is a connection/timing race, not cookie state).
+
+Mitigations shipped:
+- `/open` now returns a tiny HTML page that fires `fetch(target)` (warming DNS+TLS, the
+  target host AND its upstream) and only then `location.replace(target)`, instead of a
+  bare 302.
+- `microsoft.yaml` gains a self-heal: it remembers the live target in `window.name`
+  (survives same-tab cross-ORIGIN navigation; localStorage is per-origin), and if the app
+  lands on the marketing page it bounces back to the target, up to 4 times.
+- The proxy folds the `organizations` authority onto `common` (work accounts work on
+  common) alongside the existing `consumers` swap.
+- Engine: for a microsoft replay, drop cascade/OHP (`Cascade.*`, `Ohp*`, `ASLBSA*`,
+  `CAS_PROGRAM`, `SSRUserType`, `OH.RNG`, `CS`, `.AspNetCore.*`) and inject the
+  `OIDC=1`/`OWAAppIdType=Exchange` constants when missing.
+
+This lifts the replay from ~25% to ~75-90% first-try (retry always works). A fully
+deterministic fix needs a server-side retry, still open.
