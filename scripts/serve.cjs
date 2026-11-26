@@ -215,7 +215,7 @@ a{color:var(--brand);text-decoration:none}
 ::-webkit-scrollbar-thumb:hover{background:var(--line-3);background-clip:padding-box}
 .i{display:block;flex:0 0 auto}
 
-.app{position:relative;z-index:1;display:grid;grid-template-columns:250px 1fr;height:100vh}
+.app{position:relative;z-index:1;display:grid;grid-template-columns:250px 1fr;grid-template-rows:minmax(0,1fr);height:100vh}
 /* ---------------- sidebar ---------------- */
 .sidebar{display:flex;flex-direction:column;gap:4px;padding:16px 14px;border-right:1px solid var(--line);background:linear-gradient(180deg,color-mix(in oklab,var(--panel) 92%,transparent),color-mix(in oklab,var(--panel) 70%,transparent));backdrop-filter:blur(14px)}
 .brand{display:flex;align-items:center;gap:11px;padding:6px 6px 14px}
@@ -239,7 +239,7 @@ nav a .n{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;backg
 .themebtn{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel-2);color:var(--text-2);cursor:pointer;font-size:12px}
 .themebtn:hover{border-color:var(--line-2);color:var(--text)}
 /* ---------------- topbar ---------------- */
-main{display:flex;flex-direction:column;min-width:0}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .topbar{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:6;
   background:color-mix(in oklab,var(--bg) 72%,transparent);backdrop-filter:blur(16px) saturate(1.2)}
 .topbar h1{font-size:17px;margin:0;letter-spacing:-.015em;font-weight:650}
@@ -256,7 +256,7 @@ main{display:flex;flex-direction:column;min-width:0}
   background:linear-gradient(140deg,var(--brand),var(--brand-2));box-shadow:var(--inset)}
 .avatar:hover{filter:brightness(1.08)}
 /* ---------------- content ---------------- */
-.content{flex:1;overflow:auto;padding:22px 24px 60px}
+.content{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:22px 24px 60px}
 .view{display:flex;flex-direction:column;gap:18px;max-width:1500px;margin:0 auto;animation:viewIn .34s cubic-bezier(.22,.61,.36,1)}
 @keyframes viewIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 .grid{display:grid;gap:16px}
@@ -410,7 +410,7 @@ body{-webkit-tap-highlight-color:transparent}
   .kpi .ic{width:30px;height:30px}
   /* wide tables scroll horizontally instead of squashing */
   .scroll{max-height:none;overflow:visible}
-  .panel>.pb{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .panel>.pb{overflow-x:auto;overflow-y:clip;-webkit-overflow-scrolling:touch}
   table{min-width:680px}
   th{position:static}
   th,td{padding:10px 12px}
@@ -427,6 +427,7 @@ body{-webkit-tap-highlight-color:transparent}
   .modal .box{width:94vw;padding:18px}
   /* sidebar becomes an overlay drawer, above the scrim */
   .sidebar{position:fixed;top:0;left:0;z-index:25;height:100dvh;width:min(280px,84vw);border-right:1px solid var(--line-2);
+    background:var(--panel);backdrop-filter:none;overflow-y:auto;
     transform:translateX(-102%);transition:transform .26s cubic-bezier(.22,.61,.36,1);box-shadow:var(--shadow-lg);
     padding-top:calc(14px + env(safe-area-inset-top))}
   .sidebar.open{transform:none}
