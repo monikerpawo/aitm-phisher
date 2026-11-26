@@ -146,8 +146,6 @@ function mapHost(host, map) {
 // subdomain drift and lookalike strings (`xlogin.microsoftonline.com`) all
 // behave: every hostname token is resolved through the same `mapHost` used for
 // real URLs, so there is exactly one mapping rule in the codebase.
-const HOSTNAME_TOKEN = /[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+/g;
-
 // Map every hostname token in a free-form string. Handles the case where a
 // token is glued to a preceding percent-escape: in
 // `continue=https%3A%2F%2Fmyaccount.google.com` the tokenizer sees
@@ -160,30 +158,55 @@ const HOSTNAME_TOKEN = /[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9]
 // targets as bare absolute URLs, so without this the victim is bounced to
 // port 443, where nothing listens - the browser shows ERR_CONNECTION_REFUSED
 // even though every other part of the flow worked.
+// Character test for a hostname run. Kept as char-code comparisons rather than
+// a regex: `mapHostTokens` runs over multi-megabyte JS bundles, and a regex with
+// a leading `[A-Za-z0-9]*` backtracks O(n^2) on a long dotless base64 run
+// (`custom-oneds` has a 355k-char one, which took >40s to rewrite).
+function isTokenChar(ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+    (ch >= '0' && ch <= '9') || ch === '.' || ch === '-';
+}
+
+// Map one maximal run of token characters. Edge `.`/`-` are not part of a
+// hostname; they stay outside the token and are re-attached untouched.
+function mapToken(raw, whole, start, end, map, portSuffix) {
+  const lead = raw.match(/^[.-]*/)[0];
+  const trail = raw.slice(lead.length).match(/[.-]*$/)[0];
+  let host = raw.slice(lead.length, raw.length - trail.length);
+  if (!host || !host.includes('.')) return raw;
+
+  let prefix = '';
+  if (/^[0-9A-Fa-f]{2}/.test(host) && whole[start - 1] === '%') {
+    prefix = host.slice(0, 2);
+    host = host.slice(2);
+  }
+  if (!host || !host.includes('.')) return raw;
+  if (/^\d+(?:\.\d+)+$/.test(host)) return raw; // version strings / IPs
+  // `https://<host>/.default` is an AAD *identifier URI* (a resource), resolved
+  // by exact string, not by DNS. MSAL sends it as the scope. Rewriting it to our
+  // host yields `AADSTS500011: resource principal ... was not found`, so keep
+  // the real host (and no proxy port) for a `/.default` scope.
+  if (/^\/\.default\b/i.test(whole.slice(end))) return raw;
+  const mapped = mapHost(host, map);
+  if (!mapped) return raw;
+  // Already has an explicit port after it? Leave it alone.
+  const next = whole[end];
+  return lead + prefix + mapped + (next === ':' ? '' : portSuffix) + trail;
+}
+
 function mapHostTokens(str, map) {
   if (typeof str !== 'string' || !str || !map.entries.length) return str;
   const portSuffix = portSuffixFor(map);
-  return str.replace(HOSTNAME_TOKEN, (token, offset, whole) => {
-    let prefix = '';
-    let host = token;
-    if (/^[0-9A-Fa-f]{2}/.test(token) && whole[offset - 1] === '%') {
-      prefix = token.slice(0, 2);
-      host = token.slice(2);
-    }
-    if (!host || !host.includes('.')) return token;
-    if (/^\d+(?:\.\d+)+$/.test(host)) return token; // version strings / IPs
-    // `https://<host>/.default` is an AAD *identifier URI* (a resource), resolved
-    // by exact string, not by DNS. MSAL sends it as the scope. Rewriting it to our
-    // host yields `AADSTS500011: resource principal ... was not found`, so keep
-    // the real host (and no proxy port) for a `/.default` scope.
-    if (/^\/\.default\b/i.test(whole.slice(offset + token.length))) return prefix + host;
-    const mapped = mapHost(host, map);
-    if (!mapped) return token;
-    // Already has an explicit port after it? Leave it alone.
-    const next = whole[offset + token.length];
-    if (next === ':') return prefix + mapped;
-    return prefix + mapped + portSuffix;
-  });
+  let out = '';
+  let i = 0;
+  const n = str.length;
+  while (i < n) {
+    const start = i;
+    while (i < n && isTokenChar(str[i])) i++;
+    if (i === start) { out += str[i]; i++; continue; }
+    out += mapToken(str.slice(start, i), str, start, i, map, portSuffix);
+  }
+  return out;
 }
 
 // `:<port>` to append to our own hosts, or ''. Applies only when the proxy

@@ -199,6 +199,34 @@ test('text replacer maps whole hostnames, never substrings', () => {
   );
 });
 
+test('text replacer keeps punctuation around a hostname', () => {
+  const replace = buildTextReplacer(map);
+  assert.strictEqual(replace('(--login.microsoftonline.com--),'), '(--login.aitm.test--),');
+  // A `/.default` scope is an identifier URI: host stays real, no port.
+  assert.strictEqual(
+    replace('https://login.microsoftonline.com/.default'),
+    'https://login.microsoftonline.com/.default'
+  );
+});
+
+test('a long dotless run does not blow up the replacer (custom-oneds 2MB case)', () => {
+  // The old regex backtracked per start position over this run: 355k chars in
+  // the real bundle took >40s and pinned the event loop.
+  const blob = 'A'.repeat(300000);
+  let t = Date.now();
+  const out = buildTextReplacer(map)(`${blob} https://login.microsoftonline.com/x ${blob}`);
+  let ms = Date.now() - t;
+  assert.ok(out.includes('https://login.aitm.test/x'));
+  assert.ok(ms < 1000, `dotless run took ${ms}ms`);
+
+  // Same size, but the run terminates in a mapped host (one long token).
+  t = Date.now();
+  const tail = buildTextReplacer(map)(`${blob}.login.microsoftonline.com`);
+  ms = Date.now() - t;
+  assert.ok(tail.endsWith('login.aitm.test'));
+  assert.ok(ms < 1000, `long host token took ${ms}ms`);
+});
+
 test('srcset keeps data: URIs intact', () => {
   const out = rewriteSrcset('data:image/png;base64,AAA 1x, https://aadcdn.msftauth.net/b.png 2x', map);
   assert.match(out, /^data:image\/png;base64,AAA 1x, https:\/\/aadcdn\.aitm\.test\/b\.png 2x$/);
