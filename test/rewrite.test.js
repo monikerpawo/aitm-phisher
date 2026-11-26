@@ -11,6 +11,8 @@ const {
   rewriteSrcset,
   buildHostMap,
   buildTextReplacer,
+  fixFlightRows,
+  fixRscFlightHtml,
   streamHtml
 } = require('../src/main/proxy/rewrite');
 
@@ -363,4 +365,86 @@ test('scope, resource and redirect_uri query values keep the real host', () => {
   assert.ok(out.includes('resource=https%3A%2F%2Flogin.microsoft.com'), out);
   // A non-identifier param is still rewritten.
   assert.ok(out.includes('continue=https%3A%2F%2Flogin.aitm.test%2Fnext'), out);
+});
+
+// RSC flight rows are length-prefixed (`<id>:T<hexlen>,<content>`, no
+// terminator). Rewriting a host inside one changes its byte length; if the
+// prefix is left stale the client's reader desyncs and throws React #412. These
+// pin the fix. A newline row ends in `\n`; a length row is followed directly by
+// the next row.
+const flightT = (id, content) => `${id}:T${Buffer.byteLength(content, 'utf8').toString(16)},${content}`;
+const flightJson = (id, json) => `${id}:${json}\n`;
+const lenOfT = (s, id) => {
+  const m = new RegExp(`(^|\\n)${id}:T([0-9a-f]+),`).exec(s);
+  const declared = parseInt(m[2], 16);
+  const start = m.index + m[0].length;
+  return { declared, start, next: s.slice(start + declared) };
+};
+
+test('fixFlightRows: identity when nothing maps', () => {
+  const replace = buildTextReplacer(buildHostMap([]));
+  const flight = flightJson('1', '"x"') + flightJson('2', '["$","div",null,{}]') + flightT('2e', 'no.host.example,other') + flightJson('35', '["ok"]');
+  assert.strictEqual(fixFlightRows(flight, replace), flight);
+});
+
+test('fixFlightRows: rewrites a length row and repairs its stale hex length', () => {
+  const replace = buildTextReplacer(map);
+  const content = 'ids:https://login.live.com/cb and https://logincdn.msauth.net/a.css end';
+  const flight = flightJson('0', '{"q":""}') + flightT('2e', content) + flightJson('35', '["toolong","$L34"]');
+  const out = fixFlightRows(flight, replace);
+  assert.ok(out.includes('https://live.aitm.test/cb'), out);
+  assert.ok(out.includes('https://logincdn.aitm.test/a.css'), out);
+  assert.doesNotMatch(out, /login\.live\.com|logincdn\.msauth\.net/);
+
+  const { declared, start, next } = lenOfT(out, '2e');
+  assert.strictEqual(Buffer.byteLength(out.slice(start, start + declared), 'utf8'), declared);
+  assert.ok(next.startsWith('35:'), next); // next row follows immediately
+  assert.ok(out.startsWith('0:{"q":""}\n'));
+});
+
+test('fixFlightRows: length is recomputed in UTF-8 bytes for a trailing row', () => {
+  const replace = buildTextReplacer(map);
+  const content = 'café https://login.live.com/x ✅';
+  const out = fixFlightRows(flightT('2e', content), replace);
+  const { declared, start, next } = lenOfT(out, '2e');
+  assert.strictEqual(Buffer.byteLength(out.slice(start, start + declared), 'utf8'), declared);
+  assert.strictEqual(next, '');
+});
+
+test('fixRscFlightHtml: non-flight documents are returned untouched', () => {
+  const html = '<html><body><script>var a=1;</script></body></html>';
+  assert.strictEqual(fixRscFlightHtml(html, buildTextReplacer(map)), html);
+});
+
+test('fixRscFlightHtml: joins pushes split mid-row, fixes lengths, keeps streams valid', () => {
+  const replace = buildTextReplacer(map);
+  const flight = flightJson('1', '"x"') + flightT('2e', 'a https://login.live.com/p b') + flightJson('35', '["$L34"]');
+  const cut = Math.floor(flight.length / 2);
+  const lit = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
+  const html = `<html><body><script nonce="n1">self.__next_f.push([1,${lit(flight.slice(0, cut))}])</script>`
+    + `<script nonce="n2">self.__next_f.push([1,${lit(flight.slice(cut))}])</script></body></html>`;
+
+  const out = fixRscFlightHtml(html, replace);
+  assert.match(out, /nonce="n1"/); // original scripts keep their positions/attrs
+  const pushes = [...out.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)];
+  assert.strictEqual(pushes.length, 2);
+  const joined = pushes.map((p) => JSON.parse(p[1])).join('');
+  assert.ok(joined.includes('https://live.aitm.test/p'), joined);
+  const { declared, start } = lenOfT(joined, '2e');
+  assert.strictEqual(Buffer.byteLength(joined.slice(start, start + declared), 'utf8'), declared);
+  assert.ok(joined.slice(start + declared).startsWith('35:'));
+});
+
+test('fixRscFlightHtml + rewriteHtml: a host-bearing T row keeps a valid length', () => {
+  const replace = buildTextReplacer(map);
+  const content = 'cfg:https://login.live.com/a https://logincdn.msauth.net/b';
+  const html = `<html><body><script>self.__next_f.push([1,${JSON.stringify(flightJson('0', '{"q":""}') + flightT('2e', content))}])</script></body></html>`;
+  const fixed = fixRscFlightHtml(html, replace);
+  const out = rewriteHtml(fixed, { hostMap: map });
+  const pushes = [...out.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)];
+  const joined = pushes.map((p) => JSON.parse(p[1])).join('');
+  const { declared, start, next } = lenOfT(joined, '2e');
+  assert.strictEqual(Buffer.byteLength(joined.slice(start, start + declared), 'utf8'), declared);
+  assert.strictEqual(next, '');
+  assert.ok(joined.includes('https://live.aitm.test/a'), joined);
 });

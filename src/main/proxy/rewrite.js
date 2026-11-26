@@ -473,6 +473,96 @@ function rewriteMetaHost(value, replaceHosts) {
 }
 
 // ---------------------------------------------------------------------------
+// RSC flight rows
+// ---------------------------------------------------------------------------
+
+// React Server Components ship their payload as a "flight stream" inside inline
+// `self.__next_f.push([1,"..."])` scripts. Every row is either
+//   * `<id>:<tag><content>\n`                (newline-terminated), or
+//   * `<id>:<tag><hexlen>,<content>`         (length-prefixed, NO terminator)
+// and the length-prefixed tag set is exactly the one the client's reader
+// (`ReactFlightClient`) switches to byte-length mode for. `T` is the only one
+// that carries text/hostnames in practice; the others are typed arrays/base64.
+//
+// The trap: we rewrite hostnames *inside* those rows, which changes a row's byte
+// length, but the `<hexlen>` prefix is generated once upstream and is not ours
+// to trust after the edit. When it drifts the reader consumes the wrong number
+// of bytes, the rest of the stream desyncs, and Next throws React #412
+// ("closed incomplete") — the whole page falls to "Something went wrong".
+//
+// So: parse the stream the way the reader does (newline rows to their \n,
+// length rows by their declared length), rewrite each row's content, and
+// re-emit length-prefixed rows with a corrected hex byte length.
+const FLIGHT_LENGTH_TAGS = new Set([
+  'T', 'A', 'O', 'o', 'b', 'U', 'S', 's', 'L', 'l', 'G', 'g', 'M', 'm', 'V'
+]);
+
+function fixFlightRows(flight, replaceHosts) {
+  if (typeof flight !== 'string' || !flight || !replaceHosts) return flight;
+  const n = flight.length;
+  let out = '';
+  let i = 0;
+  while (i < n) {
+    const colon = flight.indexOf(':', i);
+    if (colon === -1) { out += flight.slice(i); break; }
+    const id = flight.slice(i, colon);
+    const tag = flight[colon + 1];
+    const bodyAt = colon + 2;
+    if (FLIGHT_LENGTH_TAGS.has(tag)) {
+      const comma = flight.indexOf(',', bodyAt);
+      if (comma === -1) { out += flight.slice(i); break; }
+      const len = parseInt(flight.slice(bodyAt, comma), 16);
+      const content = flight.slice(comma + 1, comma + 1 + len);
+      const rewritten = replaceHosts(content);
+      out += `${id}:${tag}${Buffer.byteLength(rewritten, 'utf8').toString(16)},${rewritten}`;
+      i = comma + 1 + len;
+    } else {
+      let nl = flight.indexOf('\n', bodyAt);
+      if (nl === -1) nl = n;
+      out += `${id}:${tag}${replaceHosts(flight.slice(bodyAt, nl))}`;
+      if (nl < n) out += '\n';
+      i = nl + 1;
+    }
+  }
+  return out;
+}
+
+const NEXT_F_PUSH = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+
+function jsStrLiteral(s) {
+  // A `<script>` ends at the first `</script>`, so a raw `<` in the payload is
+  // re-escaped; it decodes back to `<` and keeps the stream intact.
+  return JSON.stringify(s).replace(/</g, '\\u003c');
+}
+
+// Rewrite the flight stream in place across the whole document. The client
+// concatenates every push string, so row boundaries may span pushes; parsing the
+// joined stream and folding the result back into the first push (the rest are
+// emptied) keeps the scripts in their original document positions.
+function fixRscFlightHtml(html, replaceHosts) {
+  if (typeof html !== 'string' || html.indexOf('self.__next_f.push') === -1 || !replaceHosts) return html;
+  NEXT_F_PUSH.lastIndex = 0;
+  const spans = [];
+  let m;
+  while ((m = NEXT_F_PUSH.exec(html))) {
+    const start = m.index + m[0].indexOf('"');
+    spans.push({ start, end: m.index + m[0].length - 2, text: m[1] });
+  }
+  if (spans.length === 0) return html;
+  const parts = [];
+  for (const s of spans) {
+    try { parts.push(JSON.parse(s.text)); } catch (err) { return html; }
+  }
+  const fixed = fixFlightRows(parts.join(''), replaceHosts);
+  let out = html;
+  for (let k = spans.length - 1; k >= 0; k--) {
+    const lit = k === 0 ? jsStrLiteral(fixed) : '""';
+    out = out.slice(0, spans[k].start) + lit + out.slice(spans[k].end);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Token -> HTML core
 // ---------------------------------------------------------------------------
 
@@ -826,6 +916,8 @@ module.exports = {
   rewriteSrcset,
   rewriteMetaRefresh,
   rewriteMetaHost,
+  fixFlightRows,
+  fixRscFlightHtml,
   buildHostMap,
   buildTextReplacer,
   mapHost,

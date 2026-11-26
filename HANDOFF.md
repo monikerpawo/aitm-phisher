@@ -86,7 +86,7 @@ Real test victims, kept for replay practice:
 - `scripts/helm-rpc.cjs` — VPS control bridge (above).
 - `scripts/repro-live-browser.cjs` (real Chrome replay test), `scripts/dc-live.cjs` (device code),
   `scripts/smoke-1..9.mjs`, `scripts/lab-setup.ps1` (dev-box hosts entries; currently DISABLED).
-- Tests: `node --test` → **345 pass**.
+- Tests: `node --test` → **356 pass**.
 
 ## Environment gotchas (this box / this network) — all learned the hard way
 1. **NordVPN/NordWhisper kills outbound port 22.** If `ssh`/Helm can't reach the VPS, disconnect the VPN.
