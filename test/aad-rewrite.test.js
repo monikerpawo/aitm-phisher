@@ -8,7 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { buildHostMap, rewriteRequestQuery, rewriteFormBody, rewriteAadScope, unmapScopeValue, buildTextReplacer } = require('../src/main/proxy/rewrite');
+const { buildHostMap, rewriteRequestQuery, rewriteFormBody, rewriteAadScope, rewriteMetaHost, unmapScopeValue, buildTextReplacer } = require('../src/main/proxy/rewrite');
 const { addSelfToCsp } = require('../src/main/proxy/server');
 
 function map() {
@@ -62,6 +62,25 @@ test('rewriteAadScope swaps the MSA resource scope for the AAD one (query + body
   assert.match(decodeURIComponent(rewriteAadScope('scope=service::outlook.office.com::MBI_SSL openid')), /scope=https:\/\/outlook\.office\.com\/\.default openid/);
   // unrelated scope untouched
   assert.strictEqual(rewriteAadScope('scope=openid+profile'), 'scope=openid+profile');
+});
+
+test('rewriteMetaHost maps a bare-hostname meta content, leaves other meta values', () => {
+  const replaceHosts = (s) => s.split('guce.yahoo.com').join('guce.bobelocks.com');
+  assert.strictEqual(rewriteMetaHost('guce.yahoo.com', replaceHosts), 'guce.bobelocks.com');
+  assert.strictEqual(rewriteMetaHost('IE=edge', replaceHosts), 'IE=edge');
+  assert.strictEqual(rewriteMetaHost('width=device-width', replaceHosts), 'width=device-width');
+  assert.strictEqual(rewriteMetaHost('en-US', replaceHosts), 'en-US');
+  // values with a scheme/path are handled by the URL rewriter, not here
+  assert.strictEqual(rewriteMetaHost('https://guce.yahoo.com/', replaceHosts), 'https://guce.yahoo.com/');
+});
+
+test('unmapUrl maps a phish URL back to the real host and drops the proxy port', () => {
+  const { unmapUrl, buildHostMap } = require('../src/main/proxy/rewrite');
+  const m = buildHostMap([{ orig: 'login.yahoo.com', phish: 'ylogin.bobelocks.com' }, { orig: 'guce.yahoo.com', phish: 'guce.bobelocks.com' }], 'bobelocks.com');
+  m.port = 8443;
+  assert.strictEqual(unmapUrl('https://ylogin.bobelocks.com:8443', m), 'https://login.yahoo.com');
+  assert.strictEqual(unmapUrl('https://guce.bobelocks.com:8443/v1/x?y=1', m), 'https://guce.yahoo.com/v1/x?y=1');
+  assert.strictEqual(unmapUrl('https://example.com/a', m), 'https://example.com/a');
 });
 
 test('addSelfToCsp adds our origin to source-list directives only', () => {

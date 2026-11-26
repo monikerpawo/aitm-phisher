@@ -21,6 +21,24 @@ Status: `open` > `doing` > `done`. Only take the top `open` item.
   Verified over CDP: the mailbox loads ("Mail - Marine Power USA ... - Outlook").
 - **Do not:** change `live_target` to hide it, or mark the session ready from creds.
 
+## 1. [open] Yahoo login page throws React #412 through the proxy
+- **Symptom:** `https://ylogin.<apex>/?l=…` renders Yahoo's "Something went wrong" wall.
+  The real `login.yahoo.com` renders fine in the same browser.
+- **Cause (narrowed):** #412 is thrown by the RSC flight reader when the stream is
+  closed **incomplete** (`chunk 3794 …function eg(e){…V(e,Error(a(412)))}`). Our served
+  payload references `$L34`/`$L35` (an ads/soft-nav component the real page never
+  renders) and defines `35:` but **not** `34:` → one pending boundary → throw. The extra
+  component appears only when the page is fetched *through the proxy*, so the upstream
+  request differs in some way that changes Yahoo's SSR branch.
+- **Fixed already (all live):** guce consent host rewritten on the wire, upstream
+  `Origin`/`Referer` unmapped to the real host, deep hosts declared + SAN'd
+  (`opus.analytics`, `ups.analytics`), READY check per target, `yahoo.yaml` live_target.
+  No network failures remain (no 4xx/5xx, no cert errors).
+- **Next:** diff the proxy's upstream request against a direct browser request (headers
+  the proxy adds/drops, cookies) to find what flips the SSR branch; then either match it
+  or make the missing row arrive. Streaming HTML was already replaced with a buffered
+  rewrite (no change).
+
 ## 2. [open] Deep CDN hosts map to `<sub>.www.microsoft.com` (ENOTFOUND 502s)
 - **Symptom:** every `uhf.*`, `cdn-dynmedia-1.*`, `wcpstatic.*` asset returns 502; page loads broken.
 - **Evidence:** `request_log` note `getaddrinfo ENOTFOUND cdn-dynmedia-1.www.microsoft.com`.
