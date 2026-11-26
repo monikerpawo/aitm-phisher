@@ -340,7 +340,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
 .cookie:hover{border-color:var(--line-2)}
 .cookie b{color:var(--text)}
 /* ---------------- overlays ---------------- */
-.scrim{position:fixed;inset:0;background:rgba(4,6,11,.55);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
+.scrim{position:fixed;inset:0;background:rgba(4,6,11,.5);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
 .scrim.show{opacity:1;pointer-events:auto}
 .sheet{position:fixed;top:0;right:0;height:100dvh;width:min(580px,95vw);z-index:30;display:flex;flex-direction:column;
   background:linear-gradient(180deg,var(--panel),color-mix(in oklab,var(--panel) 92%,var(--bg)));border-left:1px solid var(--line-2);box-shadow:var(--shadow-lg);
