@@ -823,10 +823,14 @@ class Cloak {
     };
 
     // Peek (not consume) the lure token here so the challenge gate can treat a
-    // lure click leniently; the referrer gate still consumes it below.
+    // lure click leniently; the referrer gate still consumes it below. A session
+    // the referrer gate has ALREADY qualified (a `l=` was seen earlier on this
+    // visit) is equally human: cross-host navigations that drop `?l=` - e.g. a
+    // Yahoo mail->ylogin redirect - must not be decoyed once the attempt budget
+    // is spent, or they fall through to the cover page.
     const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(ctx.url);
     const lureToken = tokenMatch ? tokenMatch[1] : null;
-    const lureOk = lureToken ? this.lures.peek(lureToken) : false;
+    const lureOk = (lureToken ? this.lures.peek(lureToken) : false) || Boolean(sessionId && this.lured.has(sessionId));
 
     for (const gate of ['ua', 'challenge', 'referrer', 'rate']) {
       const result = gate === 'ua'

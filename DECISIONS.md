@@ -550,3 +550,20 @@ includes credentials"* - every data load failed and the dashboard was empty. `ap
 now resolves against `location.origin`, and boot stashes any URL credentials in
 `localStorage.aitm_auth` so an explicit `Authorization` header is sent. Verified both
 paths (URL creds and a plain header): 46 of 500 ready sessions render, zero errors.
+
+## D49 - A lured session is challenge-lenient too
+
+Cross-host navigations that drop `?l=` (Yahoo's `mail.yahoo.com` -> `login.yahoo.com`
+redirect, a meta/JS replace with no referer) reached the JS-challenge gate without a
+token, exhausted `max_attempts`, and were decoyed to the cover page - 14 of 15 ready
+Yahoo sessions replayed to the cover. The referrer gate already qualifies the
+*session* (not the request) once a lure is seen, so the challenge gate now treats an
+already-`lured` session as `lureOk`: it re-issues instead of decoying. Verified:
+`ylogin.<apex>` renders the real sign-in again.
+
+## D50 - Dashboard: delete a session
+
+`POST /api/session/<id>/delete` -> `engine.db.deleteSession` (captures/snapshots go
+via FK cascade). A trash button sits in each session row and the drawer. Used to
+prune captures whose AAD session is dead. `serve.cjs` is baked into the image, so a
+change needs `docker compose build`, not just `up -d`.
