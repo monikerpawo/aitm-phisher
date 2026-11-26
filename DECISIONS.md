@@ -495,3 +495,12 @@ Two independent bugs the earlier tests missed because they used programmatic `.c
    Heavy session: 7s/0B -> 0.6s. Falls back to `engine.sessionDetail` if the store is a memory
    store. The drawer's ✕ also matched on `t.id` (fails when the tap lands on the inner SVG);
    now `closest`.
+
+## D44 - READY is per-target; Yahoo gets a live target
+
+`sessionReady` matched `ESTSAUTH*` only, so a perfectly good Yahoo capture (its SSO cookies
+are `A1`/`A1S`/`T`/`Y`) never read as READY — auto-live ignored it and the badge lied.
+READY is now keyed by phishlet (`READY_NAMES`: microsoft ESTSAUTH*, yahoo A1/A1S/T/Y,
+google SAPISID/__Secure-*PSID), plumbed through the list, detail and autoplay call sites,
+with the SQL `instr` fast path building the OR'd match per phishlet. `yahoo.yaml` also gains
+`live_target: mail.yahoo.com/` so Open live lands in the mailbox instead of the login root.

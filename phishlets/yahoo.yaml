@@ -23,6 +23,10 @@ target_domain: yahoo.com
 
 base_domain: microsoft-login-verify.online
 
+# Open live lands in the mailbox, not the login root (mirrors the Microsoft
+# phishlet's rationale): login.yahoo.com just re-drags the sign-in chain.
+live_target: mail.yahoo.com/
+
 proxy_hosts:
   - phish_sub: ylogin
     orig_sub: login
