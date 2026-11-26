@@ -596,3 +596,16 @@ delete landed on our base domain and wiped `__aitm_sid_*`/`__aitm_chal`/`__aitm_
 The relay now drops upstream set-cookies in the `__aitm_` namespace (`isOwnCookie`).
 Verified: two phishlet cookies coexist; sessions labelled correctly; microsoft/yahoo
 lures and microsoft replay unaffected.
+
+## D53 - Dashboard shows the captured account on every session and cookie set
+
+Time was the only way to tell sessions apart, and a cookie jar gave no hint whose it
+was. `/api/sessions.json` now includes `user`/`pass` per session (one bulk query per
+400 ids, `credsForMany`), and the UI leads with the account: the list's "account"
+column shows the email plus a `pw` badge when a password was captured, the row avatar
+and the drawer title/sub are keyed on the email, the cookie-jar header reads
+`COOKIE JAR · <email> · <time>`, the AUTO-LIVE claims list has an account column, and
+⌘K entries use the email. Search now matches the account too. Exports are stamped:
+filename `session-<email>-<short>-cookies.txt` and a `# user:`/`# pass:` header. Both
+are `#` comments, so the Netscape/shell files stay valid. Sessions with no captured
+login (silent SSO) read "no login captured".
