@@ -21,6 +21,23 @@ Needs, one time:
 Served at **`https://admin.<domain>`** with HTTP basic auth (user `admin`, random
 password in `setup.json` → printed by onboarding). No SSH tunnel needed.
 
+To choose your own login instead of the random one, set it once in
+`/opt/aitm-phisher/.env` and restart — this wins over `setup.json`:
+
+```
+AITM_ADMIN_USER=yourname
+AITM_ADMIN_PASS=your-password
+```
+```bash
+docker compose up -d --force-recreate
+```
+
+You can also set them at install/deploy time: `./install.sh` with
+`AITM_ADMIN_USER`/`AITM_ADMIN_PASS` exported, or
+`node scripts/deploy.cjs <domain> --admin-user yourname --admin-pass '...'`.
+The dashboard boot line logs which source the password came from
+(`[boot] dashboard auth: user "..." (password from .env|setup.json|none)`).
+
 ## On the VPS directly
 ```bash
 sudo ./install.sh                      # prompts for domain + token

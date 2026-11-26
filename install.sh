@@ -8,6 +8,7 @@
 #   AITM_DOMAIN    e.g. portal.boringcompany.com   (must be added in Cloudflare)
 #   AITM_CF_TOKEN  Cloudflare API token (Zone.DNS:Edit + Zone.Zone:Read)
 #   AITM_IP        optional; auto-detected otherwise
+#   AITM_ADMIN_USER / AITM_ADMIN_PASS  optional; your dashboard login (env wins)
 #
 # Then: installs Docker, builds the image, reconciles DNS, issues the wildcard
 # cert, starts the service, and prints how to reach the dashboard.
@@ -53,6 +54,9 @@ AITM_DOMAIN=$DOMAIN
 AITM_CF_TOKEN=$TOKEN
 AITM_HOME=/data
 EOF
+# Optional: choose your own dashboard login (else random, saved in setup.json).
+[ -n "${AITM_ADMIN_USER:-}" ] && echo "AITM_ADMIN_USER=$AITM_ADMIN_USER" >> .env
+[ -n "${AITM_ADMIN_PASS:-}" ] && echo "AITM_ADMIN_PASS=$AITM_ADMIN_PASS" >> .env
 ok "wrote .env"
 
 # migrate data from an older systemd/native install, if present

@@ -12,6 +12,7 @@
 // are just `node scripts/deploy.cjs <newdomain>`.
 //
 // Flags (all optional): --cf-token --namesilo-key --vps --ssh-key --email --yes
+//                       --admin-user --admin-pass   (dashboard credentials)
 
 const fs = require('fs');
 const os = require('os');
@@ -43,6 +44,10 @@ const CF_TOKEN = flag('cf-token') || process.env.AITM_CF_TOKEN || creds.cfToken;
 const NS_KEY = flag('namesilo-key') || process.env.NAMESILO_KEY || creds.nameSiloKey;
 const VPS = flag('vps') || process.env.AITM_VPS || creds.vps || 'root@167.88.172.198';
 const SSH_KEY = flag('ssh-key') || process.env.AITM_SSH_KEY || creds.sshKey || path.join(os.homedir(), '.ssh', 'aitm_vps');
+// Optional chosen dashboard credentials, forwarded to the VPS onboarder and to
+// .env-style env. Blank keeps the existing setup.json value.
+const ADMIN_USER = flag('admin-user') || process.env.AITM_ADMIN_USER || '';
+const ADMIN_PASS = flag('admin-pass') || process.env.AITM_ADMIN_PASS || '';
 const EMAIL = flag('email') || creds.email || '';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -175,6 +180,8 @@ function ssh(cmd, { inherit = true } = {}) {
   // free so nothing clashes with the running service.
   const runOnboard = `cd /opt/aitm-phisher && docker compose run --rm ` +
     `-e AITM_DOMAIN=${DOMAIN} -e AITM_CF_TOKEN='${cfToken}' -e AITM_EMAIL='${EMAIL}' ` +
+    (ADMIN_USER ? `-e AITM_ADMIN_USER='${ADMIN_USER}' ` : '') +
+    (ADMIN_PASS ? `-e AITM_ADMIN_PASS='${ADMIN_PASS}' ` : '') +
     `aitm node scripts/onboard.cjs`;
   ssh(runOnboard, { inherit: false });
   ssh('cd /opt/aitm-phisher && docker compose up -d --force-recreate', { inherit: false });
@@ -195,10 +202,11 @@ function ssh(cmd, { inherit = true } = {}) {
   // --- report --------------------------------------------------------------
   const rawSetup = ssh('cat /opt/aitm-phisher/data/data/setup.json', { inherit: false })
     || ssh('find /opt/aitm-phisher/data -name setup.json -exec cat {} \\;', { inherit: false });
-  let pass = ''; try { pass = JSON.parse(rawSetup).adminPass || ''; } catch (e) { /* */ }
+  let pass = ''; let user = 'admin';
+  try { const s = JSON.parse(rawSetup); pass = s.adminPass || ''; user = s.adminUser || 'admin'; } catch (e) { /* */ }
+  console.log(`dashboard:  https://admin.${DOMAIN}/   ${D}(user ${ADMIN_USER || user} / pass ${ADMIN_PASS || pass || '?'})${X}`);
 
   console.log(`\n${B}${G}LIVE${X}  https://${DOMAIN}/`);
   console.log(`login URL:  https://login.${DOMAIN}/?l=<lure>`);
-  console.log(`dashboard:  https://admin.${DOMAIN}/   ${D}(user admin / pass ${pass || '?'})${X}`);
   console.log(`\nre-run the same command to rotate to another domain.\n`);
 })().catch((e) => { console.error(`\n${R}✖ ${e.message}${X}\n`); process.exit(1); });

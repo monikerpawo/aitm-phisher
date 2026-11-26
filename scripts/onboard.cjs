@@ -5,6 +5,11 @@
 //   AITM_DOMAIN=phish.example.com AITM_CF_TOKEN=cfut_... node scripts/onboard.cjs
 //   (or: node scripts/onboard.cjs <domain> <token>)
 //
+// Dashboard credentials are optional and, if omitted, are generated once and
+// kept: pass --admin-user/--admin-pass (or AITM_ADMIN_USER/AITM_ADMIN_PASS) to
+// choose your own. `serve.cjs` also reads those env vars directly, so they can
+// be set later in `.env` without re-onboarding.
+//
 // What it does, in order:
 //   1. validates the token and finds the zone
 //   2. reconciles DNS: apex + wildcard A -> this box (DNS-only), pruning junk
@@ -24,6 +29,15 @@ const { dataDir, certDir } = require('../src/main/paths');
 
 const DOMAIN = (process.argv[2] || process.env.AITM_DOMAIN || '').trim().toLowerCase();
 const TOKEN = (process.argv[3] || process.env.AITM_CF_TOKEN || '').trim();
+
+function flag(name) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > -1 ? process.argv[i + 1] : undefined;
+}
+// Optional chosen dashboard credentials (flag > env). Blank falls back to the
+// existing setup.json value, then to 'admin' + a generated password.
+const ADMIN_USER_ARG = String(flag('admin-user') || process.env.AITM_ADMIN_USER || '').trim();
+const ADMIN_PASS_ARG = flag('admin-pass') || process.env.AITM_ADMIN_PASS || '';
 
 function die(msg) { console.error(`\n✖ ${msg}\n`); process.exit(1); }
 if (!DOMAIN) die('no domain (set AITM_DOMAIN or pass arg 1)');
@@ -117,8 +131,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     cfToken: TOKEN,
     cfZone: DOMAIN,
     // Dashboard credentials (used when served over the proxy at admin.<domain>).
-    adminUser: setup.adminUser || 'admin',
-    adminPass: process.env.AITM_ADMIN_PASS || setup.adminPass || crypto.randomBytes(9).toString('base64url'),
+    adminUser: ADMIN_USER_ARG || setup.adminUser || 'admin',
+    adminPass: ADMIN_PASS_ARG || setup.adminPass || crypto.randomBytes(9).toString('base64url'),
     // Plausible cover site served to scanners / bare visits (reputation).
     cover: setup.cover || { enabled: true, org: prettify(DOMAIN), tagline: 'Sign in to your account' },
     turnstile: {
