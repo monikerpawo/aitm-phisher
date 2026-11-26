@@ -578,3 +578,21 @@ sign-in page 400'd ("Error 400 (Bad Request)"). `rewriteRequestQuery` now decode
 `unmapUrl`s and re-encodes `continue`/`followup`/`next` (the same reverse-map already
 used for Origin/Referer), so Google sees its own host while the browser stays on ours.
 Verified: the Gmail lure renders "Sign in - Google Accounts". Microsoft unaffected.
+
+## D52 - Session cookie is per-phishlet; upstream may not delete our `__aitm_` cookies
+
+A returning visitor kept the shared `__aitm_sid` cookie from an earlier visit, so a
+later sign-in into a DIFFERENT phishlet attached to the old session row - whose
+`phishlet`/`host` are fixed at creation. A Microsoft sign-in then showed up as a
+"yahoo" session (host `geo.<apex>`), was not READY (READY is per-phishlet) and its
+Open live targeted Yahoo Mail. The session cookie name is now `<base>_<phishlet>`
+(`__aitm_sid_microsoft`), and the client-collapse key includes the name, so switching
+phishlet starts a fresh, correctly-labelled session while every host of ONE phishlet
+still shares a jar.
+
+Second, loading `login.yahoo.com` returned `Set-Cookie: <name>=DELETE; Max-Age=0` for
+*every* cookie it did not recognise - including ours. After the domain rewrite that
+delete landed on our base domain and wiped `__aitm_sid_*`/`__aitm_chal`/`__aitm_fp`.
+The relay now drops upstream set-cookies in the `__aitm_` namespace (`isOwnCookie`).
+Verified: two phishlet cookies coexist; sessions labelled correctly; microsoft/yahoo
+lures and microsoft replay unaffected.
