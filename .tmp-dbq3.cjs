@@ -1,0 +1,15 @@
+'use strict';
+const path = require('path');
+const Database = require('better-sqlite3');
+const db = new Database(path.join(process.env.DATA || 'data', 'aitm.sqlite'), { readonly: true, fileMustExist: true });
+const from = Date.parse(process.env.FROM || '2026-11-26T14:05:00Z');
+const to = Date.parse(process.env.TO || '2026-11-26T14:30:00Z');
+const f = (ms) => new Date(ms).toISOString().slice(11, 19);
+console.log('=== non-token requests 14:05-14:30, all sessions ===');
+const rows = db.prepare('select at, session_id, method, status, host, url, note from request_log where at between ? and ? and url not like ? order by at asc').all(from, to, '%/token%');
+console.log('rows:', rows.length);
+for (const r of rows.slice(0, 120)) console.log(' ', f(r.at), String(r.status).padEnd(4), r.method, ((r.host || '') + String(r.url).slice(0, 72)).padEnd(90), '| sid', String(r.session_id).slice(0, 8), '|', r.note || '');
+console.log('=== captures in window ===');
+for (const c of db.prepare('select at, session_id, kind, name, substr(value,1,40) v from captures where at between ? and ? order by at asc').all(from, to)) console.log(' ', f(c.at), c.session_id.slice(0, 8), c.kind, c.name || '', c.v || '');
+console.log('=== sessions first seen in window ===');
+for (const s of db.prepare('select id, phishlet, host, first_seen, last_seen, creds_count, cookie_count, status from sessions where first_seen between ? and ? order by first_seen').all(from, to)) console.log(' ', s.id, s.phishlet, s.host, f(s.first_seen), f(s.last_seen), 'creds', s.creds_count, 'ck', s.cookie_count, s.status);

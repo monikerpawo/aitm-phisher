@@ -1,0 +1,15 @@
+'use strict';
+const path = require('path');
+const Database = require('better-sqlite3');
+const dir = process.env.DATA || path.join(process.cwd(), 'data');
+const db = new Database(path.join(dir, 'aitm.sqlite'), { readonly: true, fileMustExist: true });
+const sid = process.env.SID;
+const f = (ms) => new Date(ms).toISOString();
+const row = db.prepare('select id, phishlet, host, first_seen, last_seen, creds_count, cookie_count, status from sessions where id = ?').get(sid);
+console.log('session:', row ? { ...row, first_seen: f(row.first_seen), last_seen: f(row.last_seen) } : 'NOT FOUND');
+console.log('captures:');
+for (const c of db.prepare('select at, kind, name, substr(value,1,50) v from captures where session_id = ? order by at').all(sid)) console.log(' ', f(c.at), c.kind, c.name || '', c.v || '');
+console.log('first 4 snapshots:');
+for (const s of db.prepare('select at, reason, substr(cookies_json,1,150) c from snapshots where session_id = ? order by at asc limit 4').all(sid)) console.log(' ', f(s.at), s.reason, s.c);
+console.log('last 3 snapshots:');
+for (const s of db.prepare('select at, reason from snapshots where session_id = ? order by at desc limit 3').all(sid)) console.log(' ', f(s.at), s.reason);
