@@ -305,6 +305,23 @@ function rewriteQueryAndFragment(rest, map) {
   return replaceEmbeddedHosts(path, map) + '?' + kept.join('&');
 }
 
+// Reverse of rewriteUrl for headers that must go upstream as the REAL origin:
+// Origin/Referer. Maps our phish host back to the original and drops the proxy
+// port. Some IdPs whitelist the Origin (Yahoo's GUCE answers 403 for an unknown
+// one), so the browser's `https://ylogin.<apex>` must arrive as
+// `https://login.yahoo.com`.
+function unmapUrl(value, map) {
+  if (typeof value !== 'string' || !value || !map || !map.entries.length) return value;
+  let out = value;
+  const entries = map.entries.slice().sort((a, b) => String(b.phish).length - String(a.phish).length);
+  for (const e of entries) {
+    if (!e.phish || !e.orig) continue;
+    const re = new RegExp(escapeRegExp(e.phish) + (map.port && Number(map.port) !== 443 ? `(?:\\:${map.port})?` : ''), 'i');
+    out = out.replace(re, e.orig);
+  }
+  return out;
+}
+
 // The same identifier-URI fix, but for an *inbound request* query. A page builds
 // MSAL's `/authorize?...&scope=https://outlook.<base>:8443/.default` and the
 // proxy forwards the path verbatim, so AAD sees our host. Unmap scope/resource
@@ -443,6 +460,18 @@ function rewriteMetaRefresh(content, map) {
   return content.replace(/(url\s*=\s*)(['"]?)([^'";]+)\2/i, (m, p, q, url) => p + q + rewriteUrl(url, map) + q);
 }
 
+// A meta `content` that is a BARE hostname (no scheme, no slashes) is invisible
+// to URL rewriting — e.g. <meta name="oath:guce:consent-host"
+// content="guce.yahoo.com">. Left alone, the page then calls the real host
+// cross-origin (CORS failure) instead of ours. Only rewrite host-shaped values.
+const BARE_HOST = /^[a-z0-9.-]+$/i;
+function rewriteMetaHost(value, replaceHosts) {
+  if (typeof value !== 'string' || !replaceHosts) return value;
+  const v = value.trim();
+  if (!v || v.indexOf('.') === -1 || !BARE_HOST.test(v)) return value;
+  return replaceHosts(v);
+}
+
 // ---------------------------------------------------------------------------
 // Token -> HTML core
 // ---------------------------------------------------------------------------
@@ -531,6 +560,7 @@ class HtmlRewriter {
       } else if (name === 'content' && tag === 'meta') {
         value = rewriteMetaRefresh(value, this.map);
         value = rewriteCspContent(value, this.replaceHosts);
+        value = rewriteMetaHost(value, this.replaceHosts);
       } else if (this.policy.rewrite_js && /^on[a-z]+$/.test(name) && this.injectJsEligible(value)) {
         value = this.rewriteJsText(value);
       }
@@ -795,6 +825,7 @@ module.exports = {
   rewriteUrl,
   rewriteSrcset,
   rewriteMetaRefresh,
+  rewriteMetaHost,
   buildHostMap,
   buildTextReplacer,
   mapHost,
@@ -802,6 +833,7 @@ module.exports = {
   rewriteFormBody,
   rewriteAadScope,
   unmapScopeValue,
+  unmapUrl,
   escapeText,
   escapeAttr,
   VOID,

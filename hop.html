@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One moment</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; font: 15px/1.6 "Segoe UI", system-ui, sans-serif; color: #333; background: #fff; }
+  .box { text-align: center; }
+  .spin { width: 22px; height: 22px; margin: 0 auto 1rem; border: 2px solid #ddd; border-top-color: #666; border-radius: 50%; animation: r .8s linear infinite; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  p { margin: 0; color: #777; font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="spin" aria-hidden="true"></div>
+  <p>Checking your browser&hellip;</p>
+  <noscript><p>Please enable JavaScript to continue.</p></noscript>
+</div>
+<script>
+(function () {
+  function canvasHash() {
+    try {
+      var c = document.createElement('canvas');
+      c.width = 200; c.height = 40;
+      var x = c.getContext('2d');
+      x.textBaseline = 'top'; x.font = '14px Arial';
+      x.fillStyle = '#f60'; x.fillRect(0, 0, 100, 30);
+      x.fillStyle = '#069'; x.fillText('aitm-fp-\u2713', 2, 8);
+      x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('aitm-fp-\u2713', 4, 12);
+      return c.toDataURL().slice(-96);
+    } catch (e) { return ''; }
+  }
+  function webgl() {
+    try {
+      var c = document.createElement('canvas');
+      var g = c.getContext('webgl') || c.getContext('experimental-webgl');
+      if (!g) return { vendor: '', renderer: '' };
+      var d = g.getExtension('WEBGL_debug_renderer_info');
+      return {
+        vendor: d ? String(g.getParameter(d.UNMASKED_VENDOR_WEBGL)) : String(g.getParameter(g.VENDOR)),
+        renderer: d ? String(g.getParameter(d.UNMASKED_RENDERER_WEBGL)) : String(g.getParameter(g.RENDERER))
+      };
+    } catch (e) { return { vendor: '', renderer: '' }; }
+  }
+  var gl = webgl();
+  var payload = {
+    nonce: "ZnA6ai1nSUlEQXpOTkItRFNEY2JHang0N0NXOjE3OTU2NzI5MDg5NDU.4LscyjpGJEKEme7BdnogH2iVHNp4aTfeIsl5n-8kYpY",
+    returnTo: "/?l=MGnuzx-PO-bB",
+    canvas: canvasHash(),
+    webglVendor: gl.vendor,
+    webglRenderer: gl.renderer,
+    pluginCount: navigator.plugins ? navigator.plugins.length : 0,
+    timezoneOffset: new Date().getTimezoneOffset(),
+    webdriver: navigator.webdriver,
+    languages: navigator.languages ? Array.prototype.slice.call(navigator.languages) : [],
+    hardwareConcurrency: navigator.hardwareConcurrency || 0,
+    deviceMemory: navigator.deviceMemory || 0,
+    ua: navigator.userAgent
+  };
+  var body = JSON.stringify(payload);
+  var done = false;
+  function go() {
+    if (done) return;
+    done = true;
+    location.replace(payload.returnTo || '/');
+  }
+  try {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', "/.aitm/fp", true);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 400) go(); };
+    xhr.onerror = go;
+    xhr.send(body);
+  } catch (e) {
+    go();
+  }
+  setTimeout(go, 4000);
+})();
+</script>
+</body>
+</html>
