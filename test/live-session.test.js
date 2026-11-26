@@ -15,13 +15,13 @@ const { LiveSessionStore } = require('../src/main/export');
 function get(url) {
   return new Promise((resolve, reject) => {
     http.get(url, (res) => {
-      res.resume();
-      resolve({ status: res.statusCode, location: res.headers.location, setCookie: [].concat(res.headers['set-cookie'] || []) });
+      let body = ''; res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, body, setCookie: [].concat(res.headers['set-cookie'] || []) }));
     }).on('error', reject);
   });
 }
 
-test('live session plants every cookie and redirects exactly once', async () => {
+test('live session plants every cookie and warms the target', async () => {
   const store = new LiveSessionStore();
   await store.start();
   const token = store.register({
@@ -36,11 +36,12 @@ test('live session plants every cookie and redirects exactly once', async () => 
   assert.ok(url.startsWith('http://'), 'loopback fallback stays plain http');
 
   const res = await get(url);
-  assert.strictEqual(res.status, 302);
-  assert.ok(res.location.startsWith('https://login.aitm.test:8443/'), 'the target keeps the phish port');
+  assert.strictEqual(res.status, 200, 'an HTML warm-up page, not a bare 302');
+  assert.match(res.body, /location\.replace\(/, 'the page navigates to the target itself');
+  assert.match(res.body, /https:\/\/login\.aitm\.test:8443\//, 'the target keeps the phish port');
   // The target also carries the planted jar's name list so the proxy can expire
   // stale cookies from a previous replay on the target host.
-  assert.match(res.location, /[?&]__keep=ESTSAUTH%2Cfpc/, 'target carries the __keep list');
+  assert.match(res.body, /__keep=ESTSAUTH%2Cfpc/, 'target carries the __keep list');
   assert.ok(res.setCookie.some((c) => c.startsWith('ESTSAUTH=v') && /Domain=aitm\.test/i.test(c)), 'domain cookie is scoped to the base');
   assert.ok(res.setCookie.some((c) => c.startsWith('fpc=w') && !/Domain=/i.test(c)), 'host-only cookie carries no Domain');
 
@@ -81,6 +82,6 @@ test('a fat cookie header does not 431 the injector', async () => {
     });
     req.on('error', reject);
   });
-  assert.strictEqual(res.status, 302);
+  assert.strictEqual(res.status, 200);
   await store.stop();
 });

@@ -81,7 +81,7 @@ function relayAad(req, res) {
   // bounces to login.live.com, which ignores a captured AAD `ESTSAUTH`, and the
   // MSA resource scope is unsupported on a work tenant (AADSTS500015).
   let upstreamPath = req.url || '';
-  if (/^\/consumers\//.test(upstreamPath)) upstreamPath = `/common/${upstreamPath.slice('/consumers/'.length)}`;
+  if (/^\/(consumers|organizations)\//.test(upstreamPath)) upstreamPath = `/common/${upstreamPath.replace(/^\/(consumers|organizations)\//, '')}`;
   upstreamPath = rewriteAadScope(upstreamPath);
   const headers = { ...req.headers, host: upstreamHost };
   delete headers.connection;
