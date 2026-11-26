@@ -407,7 +407,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
       <button class="iconbtn" id="refreshBtn" title="Refresh"><span class="ic"></span></button>
       <button class="avatar" id="avatarBtn" title="Credentials">AD</button>
     </header>
-    <div class="content"><div id="view" class="view"></div></div>
+    <div class="content" data-keep="content"><div id="view" class="view"></div></div>
   </main>
 </div>
 
@@ -530,14 +530,17 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
   }
 
   // ---------------------------------------------------------------- chrome
+  var chromeSig = '', lastSig = '', lastView = '';
   function renderChrome() {
-    var counts = { sessions: S.sessions.length, lures: S.lures.length };
     var ready = S.sessions.filter(function (s) { return s.ready; }).length;
+    var st = S.status || {};
+    var cs = 'v' + S.view + '|s' + S.sessions.length + '|r' + ready + '|l' + S.lures.length + '|p' + (S.paused ? 1 : 0) + '|e' + (st.started ? 1 : 0) + (st.httpsPort || '') + '|d' + (st.dbKind || '');
+    if (cs === chromeSig && $('#nav').children.length) return;
+    chromeSig = cs;
     $('#nav').innerHTML = NAV.map(function (n) {
-      var cnt = n.id === 'sessions' ? counts.sessions : n.id === 'lures' ? counts.lures : 0;
+      var cnt = n.id === 'sessions' ? S.sessions.length : n.id === 'lures' ? S.lures.length : 0;
       return '<a href="#/' + n.id + '" data-nav="' + n.id + '" class="' + (S.view === n.id ? 'active' : '') + '">' + ic(n.icon, 17) + '<span>' + n.label + '</span>' + (cnt ? '<span class="n">' + cnt + '</span>' : '') + '</a>';
     }).join('');
-    var st = S.status || {};
     var eng = $('#pillEngine');
     if (!st.started) { eng.className = 'pill warn'; eng.innerHTML = 'engine down'; }
     else { eng.className = 'pill ok'; eng.innerHTML = '<span class="live-dot"></span>listening :' + st.httpsPort; }
@@ -546,12 +549,52 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
     $('#footInfo').innerHTML = 'uptime <b>' + up() + '</b>' + (st.dbKind ? ' · db ' + escx(st.dbKind) : '');
     $('#pauseBtn').className = 'iconbtn' + (S.paused ? ' on' : '');
     $('#pauseBtn').innerHTML = '<span class="ic">' + ic(S.paused ? 'play' : 'pause', 16) + '</span>';
-    $('#avatarBtn').textContent = (BOOT.adminUser || 'admin').slice(0, 2).toUpperCase();
+    var av = $('#avatarBtn'); if (av) av.textContent = (BOOT.adminUser || 'admin').slice(0, 2).toUpperCase();
   }
 
-  function head(title, sub, right) {
-    $('#viewTitle').textContent = title; $('#viewSub').textContent = sub || '';
-    return '';
+  // Compact digest of everything a view renders, so a tick that changes nothing
+  // does not rebuild the DOM (which flickered and replayed the entrance anim).
+  function sig() {
+    var a = S.view + '|' + S.f.q + '|' + S.f.phishlet + '|' + S.f.ready + S.f.creds + '|' + S.f.sort;
+    a += '|S' + S.sessions.length + '.' + S.sessions.reduce(function (n, s) { return n + (s.last_seen || 0) + (s.cookie_count || 0) * 31; }, 0);
+    a += '|L' + S.lures.length + '.' + ((S.lures[0] && S.lures[0].token) || '');
+    a += '|G' + ((S.logs[0] && S.logs[0].id) || '') + '.' + S.logs.length;
+    a += '|C' + S.certs.length + '.' + ((S.certs[0] && S.certs[0].daysLeft) || '');
+    a += '|P' + (S.phishlets.loaded || []).length + '|Q' + S.claims.length;
+    a += '|D' + JSON.stringify(S.dc || null).length;
+    return a;
+  }
+  // Preserve scroll across an innerHTML swap (the log feed otherwise jumped to
+  // the top on every 4s refresh).
+  function snapScroll() { var m = {}; $$('[data-keep]').forEach(function (el) { var k = el.getAttribute('data-keep'); (m[k] = m[k] || []).push(el.scrollTop); }); return m; }
+  function restoreScroll(m) { var idx = {}; $$('[data-keep]').forEach(function (el) { var k = el.getAttribute('data-keep'); idx[k] = idx[k] || 0; var v = (m[k] || [])[idx[k]++]; if (v != null) el.scrollTop = v; }); }
+  function htmlFor(v) { return v === 'overview' ? viewOverview() : v === 'sessions' ? viewSessions() : v === 'lures' ? viewLures() : v === 'live' ? viewLive() : v === 'devicecode' ? viewDevicecode() : v === 'logs' ? viewLogs() : viewSystem(); }
+
+  function render(force) {
+    S.view = (location.hash || '#/overview').slice(2) || 'overview';
+    var meta = NAV.filter(function (n) { return n.id === S.view; })[0] || NAV[0];
+    $('#viewTitle').textContent = meta.label; $('#viewSub').textContent = meta.sub;
+    renderChrome();
+    var s = sig();
+    if (!force && s === lastSig) return;
+    var v = S.view, keep = snapScroll();
+    lastSig = s;
+    $('#view').innerHTML = htmlFor(v);
+    if (v !== lastView) { var view = $('#view'); view.style.animation = 'none'; void view.offsetWidth; view.style.animation = ''; lastView = v; }
+    restoreScroll(keep);
+    $$('[data-count]').forEach(function (el) { animate(el, Number(el.getAttribute('data-count'))); });
+    if (v === 'live') renderClaims();
+    if (v === 'logs') refreshLogs().then(function () { if (S.view === 'logs') repaint(); });
+    if (v === 'devicecode') refreshDc().then(function () { if (S.view === 'devicecode') repaint(); });
+  }
+  function repaint(force) {
+    var s = sig(); if (!force && s === lastSig) return;
+    var v = S.view, keep = snapScroll();
+    lastSig = s;
+    $('#view').innerHTML = htmlFor(v);
+    restoreScroll(keep);
+    $$('[data-count]').forEach(function (el) { animate(el, Number(el.getAttribute('data-count'))); });
+    if (v === 'live') renderClaims();
   }
 
   // ---------------------------------------------------------------- views
@@ -610,7 +653,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
         '<label class="chk"><input type="checkbox" id="fReady" ' + (S.f.ready ? 'checked' : '') + '> Ready</label>' +
         '<label class="chk"><input type="checkbox" id="fCreds" ' + (S.f.creds ? 'checked' : '') + '> Creds</label>' +
         '<select id="fSort"><option value="last_seen"' + (S.f.sort === 'last_seen' ? ' selected' : '') + '>Newest</option><option value="creds_count"' + (S.f.sort === 'creds_count' ? ' selected' : '') + '>Most creds</option><option value="cookie_count"' + (S.f.sort === 'cookie_count' ? ' selected' : '') + '>Most cookies</option></select>' +
-      '</div><div class="pb scroll"><table><thead><tr><th></th><th>id</th><th>phishlet</th><th>user / host</th><th>ip</th><th>cookies</th><th>status</th><th>seen</th><th></th></tr></thead><tbody>' +
+      '</div><div class="pb scroll" data-keep="scroll"><table><thead><tr><th></th><th>id</th><th>phishlet</th><th>user / host</th><th>ip</th><th>cookies</th><th>status</th><th>seen</th><th></th></tr></thead><tbody>' +
         (rows.length ? rows.map(function (s) {
           return '<tr class="click ' + (s.ready ? 'ready' : s.hasCreds ? 'creds' : '') + '" data-sid="' + escx(s.id) + '">' +
             '<td style="width:36px">' + avatar(s.host || s.ip || s.id, 'avatar-sm') + '</td>' +
@@ -630,7 +673,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
   function viewLures() {
     return '' +
       '<section class="panel"><div class="ph">' + ic('lures', 16) + '<h2>Lures</h2><span class="pill">' + S.lures.length + '</span><span class="spacer"></span><button class="btn" id="mintBtn">' + ic('plus', 15) + 'New lure</button></div><div class="pb"><table><thead><tr><th>label</th><th>phishlet</th><th>victim URL</th><th>uses</th><th>created</th><th></th></tr></thead><tbody>' +
-        (S.lures.length ? S.lures.map(function (l) {
+        (S.lures.length ? S.lures.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }).map(function (l) {
           return '<tr><td><b>' + escx(l.label || '—') + '</b></td><td>' + escx(l.phishlet) + '</td>' +
             '<td class="mono" style="max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="' + escx(l.url) + '" target="_blank">' + escx(l.url) + '</a></td>' +
             '<td class="tnum dim">' + (l.uses != null ? l.uses : 0) + (l.maxUses ? ' / ' + l.maxUses : '') + '</td>' +
@@ -678,7 +721,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
   }
 
   function viewLogs() {
-    return '<section class="panel"><div class="ph">' + ic('logs', 16) + '<h2>Request log</h2><span class="pill">' + S.logs.length + '</span><span class="spacer"></span><label class="chk"><input type="checkbox" id="logFollow" checked> Follow</label></div><div class="pb scroll"><table><thead><tr><th>time</th><th></th><th>host</th><th>url</th><th>note</th></tr></thead><tbody>' +
+    return '<section class="panel"><div class="ph">' + ic('logs', 16) + '<h2>Request log</h2><span class="pill">' + S.logs.length + '</span><span class="spacer"></span><label class="chk"><input type="checkbox" id="logFollow" checked> Follow</label></div><div class="pb scroll" data-keep="scroll"><table><thead><tr><th>time</th><th></th><th>host</th><th>url</th><th>note</th></tr></thead><tbody>' +
       (S.logs.length ? S.logs.map(function (r) {
         var cl = r.status >= 500 ? 'bad' : r.status >= 400 ? 'warn' : 'dim';
         return '<tr><td class="mono dim">' + clock(r.at).slice(11) + '</td><td><span class="badge ' + cl + '">' + escx(r.method) + ' ' + escx(r.status) + '</span></td><td>' + escx(r.host) + '</td><td class="mono dim" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escx(String(r.url || '').slice(0, 80)) + '</td><td class="dim tiny">' + escx(r.note || '') + '</td></tr>';
@@ -715,23 +758,6 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
         '<span class="k">domain expiry</span><span class="v">' + (BOOT.domainExpiry ? escx(BOOT.domainExpiry) + ' (' + BOOT.domainExpiryDays + 'd)' : '—') + '</span>' +
       '</div></div></section>';
   }
-
-  function render() {
-    S.view = (location.hash || '#/overview').slice(2) || 'overview';
-    var meta = NAV.filter(function (n) { return n.id === S.view; })[0] || NAV[0];
-    renderChrome();
-    $('#viewTitle').textContent = meta.label; $('#viewSub').textContent = meta.sub;
-    var v = S.view;
-    var html = v === 'overview' ? viewOverview() : v === 'sessions' ? viewSessions() : v === 'lures' ? viewLures()
-      : v === 'live' ? viewLive() : v === 'devicecode' ? viewDevicecode() : v === 'logs' ? viewLogs() : viewSystem();
-    var view = $('#view'); view.innerHTML = html;
-    view.style.animation = 'none'; void view.offsetWidth; view.style.animation = '';
-    $$('[data-count]').forEach(function (el) { animate(el, Number(el.getAttribute('data-count'))); });
-    if (v === 'live') { renderClaims(); }
-    if (v === 'logs') refreshLogs().then(function () { if (S.view === 'logs') repaint(); });
-    if (v === 'devicecode') refreshDc().then(function () { if (S.view === 'devicecode') repaint(); });
-  }
-  function repaint() { var view = $('#view'); var v = S.view; view.innerHTML = v === 'logs' ? viewLogs() : v === 'devicecode' ? viewDevicecode() : view.innerHTML; }
 
   // ---------------------------------------------------------------- drawer
   function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.remove('show'); S.drawer = null; }
@@ -803,8 +829,15 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
       '<div class="field"><label>landing path</label><input id="mLpath" value="/"></div>' +
       '<div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="mCreate">' + ic('plus', 14) + 'Create</button></div>');
     $('#mCreate').addEventListener('click', async function () {
-      try { var l = await api('/api/lure/new', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phishlet: $('#mLph').value, label: $('#mLlabel').value, path: $('#mLpath').value }) }); closeModal(); toast('Lure created', 'ok'); copy(l.url, 'Lure URL copied'); refreshLures(); render(); }
-      catch (e) { toast('Lure failed', 'bad', e.message); }
+      try {
+        var l = await api('/api/lure/new', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phishlet: $('#mLph').value, label: $('#mLlabel').value, path: $('#mLpath').value }) });
+        closeModal();
+        // Show it immediately (optimistic), then reconcile with the server list.
+        S.lures = [l].concat(S.lures.filter(function (x) { return x.token !== l.token; }));
+        lastSig = ''; render(true);
+        toast('Lure created', 'ok'); copy(l.url, 'Lure URL copied');
+        refreshLures().then(function () { lastSig = ''; render(true); });
+      } catch (e) { toast('Lure failed', 'bad', e.message); }
     });
   }
   function confirmModal(title, desc, fn) {
