@@ -927,7 +927,13 @@ class ProxyServer {
       port,
       method: req.method,
       path: req.url,
-      headers: { ...req.headers, host: `127.0.0.1:${port}`, 'x-forwarded-proto': 'https' },
+      // No socket pooling on the loopback admin hop. The global agent keeps idle
+      // sockets alive (~1s), but the admin server closes them at its 5s
+      // keepAliveTimeout; the dashboard polls every 4s, so a reused socket can be
+      // one the server just closed -> intermittent ECONNRESET ("socket hang up").
+      // A fresh socket per dashboard request is cheap and removes the race.
+      agent: false,
+      headers: { ...req.headers, host: `127.0.0.1:${port}`, connection: 'close', 'x-forwarded-proto': 'https' },
       timeout: 15000
     }, (ur) => {
       res.writeHead(ur.statusCode || 502, ur.headers);
