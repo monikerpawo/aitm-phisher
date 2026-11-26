@@ -57,6 +57,10 @@ Revoke lures, stop new captures, drain countdown, guided apex rotation.
 
 ## 5. [open] Copilot refresh loop as a live target
 Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
+- **Evidence:** live replay of the mailbox fires `POST /owa/service.svc?action=GetAccessTokenforResource`
+  repeatedly (status 500, body `AggregateException`), the app retrying with an incrementing `n`.
+  The `inject_js` token shim is working - the same call returns 401 without it and 500 with it -
+  so upstream accepts the token but the service still errors; the mailbox otherwise renders.
 
 ## 6. [open] Marketing-page assets for the scanner cover
 The current cover is a generic card; no logo/hero/feature art.
