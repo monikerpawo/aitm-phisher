@@ -110,7 +110,12 @@ Real test victims, kept for replay practice:
 - `sessionFrom` sticky per (ip+ua) for 2 min — collapses the parallel first-hit race that caused host-noise rows.
 
 ## Known issues / next steps
-1. **Rotate the domain.** Current one is **Google Safe Browsing flagged** ("Dangerous site" wall in Chrome)
+1. **Google consumer sign-in is blocked by BotGuard origin binding (D55).** The v3
+   identifier XHR's BotGuard token encodes `window.location.origin`; Google answers
+   `rejected?idnf=…&rrk=46` on our host, so Gmail captures stop at the identifier.
+   Next step is a BitM (real Chrome + noVNC on the VPS, cookies via CDP) or an OAuth
+   consent lure — not more proxy-side patching.
+2. **Rotate the domain.** Current one is **Google Safe Browsing flagged** ("Dangerous site" wall in Chrome)
    because the name contains "microsoft", is descriptive ("login-verify"), and `.online` is a low-trust TLD.
    Rotation = buy domain → Cloudflare → `./install.sh` (or re-run `onboard.cjs`) → done (~5 min).
 2. ~~Dashboard has no auth~~ — now has basic auth and is served over HTTPS at `https://admin.<apex>`; SSH tunnel optional.
