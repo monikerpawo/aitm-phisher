@@ -621,6 +621,8 @@ body{-webkit-tap-highlight-color:transparent}
     pause:'<line x1="9.5" y1="5" x2="9.5" y2="19"/><line x1="14.5" y1="5" x2="14.5" y2="19"/>',
     play:'<path d="M7.5 5.2l11.5 6.8-11.5 6.8z"/>',
     copy:'<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5.5 15V5.5A2 2 0 017.5 3.5H15"/>',
+    link:'<path d="M10 13.5a4 4 0 005.7 0l2.8-2.8a4 4 0 00-5.7-5.7L11.5 6.3"/><path d="M14 10.5a4 4 0 00-5.7 0l-2.8 2.8a4 4 0 005.7 5.7l1.3-1.3"/>',
+    save:'<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><rect x="8" y="13" width="8" height="6"/>',
     external:'<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18.5 14v4.5A1.5 1.5 0 0117 20H5.5A1.5 1.5 0 014 18.5V7A1.5 1.5 0 015.5 5.5H10"/>',
     check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
     x:'<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',
@@ -893,16 +895,36 @@ body{-webkit-tap-highlight-color:transparent}
   function viewDevicecode() {
     var dc = S.dc; if (!dc) return '<section class="panel"><div class="pb">' + emptyState('device', 'Device-code module off', 'Enabled in the engine build.') + '</div></section>';
     var provs = dc.providers || [];
+    var oa = dc.oauth || {};
     return '<div class="grid kpis">' + kpi('device', 'Status', dc.ready ? 'Ready' : 'Idle', dc.ready ? 'ok' : '') + kpi('clock', 'Pending', dc.pending || 0) + kpi('layers', 'Providers', provs.length) + '</div>' +
-      '<section class="panel"><div class="ph">' + ic('bolt', 16) + '<h2>Start a flow</h2></div><div class="pad"><div class="tools">' +
+      '<section class="panel"><div class="ph">' + ic('link', 16) + '<h2>Gmail consent lure</h2><span class="pill">' + (oa.configured ? 'ready' : 'needs a client') + '</span></div><div class="pad">' +
+        '<p class="dim tiny" style="margin:0 0 10px">Sends the victim to the <b>real</b> Google sign-in and takes the redirect here, so BotGuard (which blocks the proxy, D55) never sees a foreign origin. Yields a refresh token.</p>' +
+        '<div class="tools">' +
+          '<div class="field" style="flex:1;min-width:260px"><label>redirect URI (register this in Google)</label><div style="display:flex;gap:6px"><input id="oacRedirect" readonly value="' + escx(oa.redirectUri || '') + '"><button class="btn ghost sm" data-copy="' + escx(oa.redirectUri || '') + '">' + ic('copy', 13) + '</button></div></div>' +
+        '</div>' +
+        '<div class="tools" style="margin-top:8px">' +
+          '<div class="field" style="flex:1;min-width:240px"><label>client id</label><input id="oacId" value="' + escx(oa.clientId || '') + '" placeholder="…apps.googleusercontent.com"></div>' +
+          '<div class="field" style="flex:1;min-width:200px"><label>client secret ' + (oa.hasSecret ? '<span class="dim tiny">(saved — blank keeps it)</span>' : '') + '</label><input id="oacSecret" type="password" placeholder="' + (oa.hasSecret ? '••••••••' : 'GOCSPX-…') + '"></div>' +
+          '<button class="btn ghost" id="oacSave">' + ic('save', 14) + 'Save</button>' +
+          '<button class="btn" id="oacMint"' + (oa.configured ? '' : ' disabled') + '>' + ic('bolt', 14) + 'Mint Gmail lure</button>' +
+        '</div>' +
+        '<details style="margin-top:12px"><summary class="dim tiny">How to create the client (once)</summary><ol class="dim tiny" style="margin:8px 0 0 16px;line-height:1.8">' +
+          '<li>console.cloud.google.com → new project; enable <b>Gmail API</b>.</li>' +
+          '<li>OAuth consent screen: External, Testing, add the test accounts (max 100).</li>' +
+          '<li>Credentials → Create credentials → OAuth client ID → <b>Web application</b>.</li>' +
+          '<li>Authorised redirect URI: paste the value above exactly. Create, then copy id + secret here.</li>' +
+        '</ol></details>' +
+      '</div></section>' +
+      '<section class="panel"><div class="ph">' + ic('bolt', 16) + '<h2>Device-code flow</h2></div><div class="pad"><div class="tools">' +
         '<div class="field"><label>provider</label><select id="dcProv">' + provs.map(function (p) { return '<option value="' + escx(p.id) + '">' + escx(p.label || p.id) + '</option>'; }).join('') + '</select></div>' +
         '<button class="btn" id="dcBegin">' + ic('play', 14) + 'Begin flow</button>' +
       '</div></div></section>' +
-      '<section class="panel"><div class="ph">' + ic('sessions', 16) + '<h2>Sessions</h2></div><div class="pb"><table><thead><tr><th>id</th><th>provider</th><th>status</th><th>upn</th><th>code</th><th>expires</th><th></th></tr></thead><tbody>' +
+      '<section class="panel"><div class="ph">' + ic('sessions', 16) + '<h2>Sessions</h2></div><div class="pb"><table><thead><tr><th>id</th><th>mode</th><th>provider</th><th>status</th><th>upn</th><th>code</th><th>expires</th><th></th></tr></thead><tbody>' +
         ((dc.sessions || []).length ? dc.sessions.map(function (s) {
-          return '<tr><td class="mono">' + escx(String(s.id).slice(0, 10)) + '</td><td>' + escx(s.provider) + '</td><td><span class="badge">' + escx(s.status) + '</span></td><td>' + escx(s.upn || '—') + '</td><td class="mono">' + escx(s.userCode || '—') + '</td><td class="dim mono">' + (s.remainingMs ? Math.round(s.remainingMs / 1000) + 's' : '—') + '</td>' +
-            '<td><div class="actions"><button class="btn ghost sm" data-dcmail="' + escx(s.id) + '">' + ic('mail', 13) + '</button><a class="btn ghost sm" href="/api/dc/export?sid=' + escx(s.id) + '&format=json">' + ic('download', 13) + '</a></div></td></tr>';
-        }).join('') : '<tr><td colspan="7">' + emptyState('inbox', 'No device-code sessions', 'Start a flow above.') + '</td></tr>') +
+          var isOauth = s.mode === 'oauth';
+          return '<tr><td class="mono">' + escx(String(s.id).slice(0, 10)) + '</td><td><span class="badge">' + escx(isOauth ? 'oauth' : 'device') + '</span></td><td>' + escx(s.provider) + '</td><td><span class="badge">' + escx(s.status) + '</span></td><td>' + escx(s.upn || '—') + '</td><td class="mono">' + escx(s.userCode || '—') + '</td><td class="dim mono">' + (s.remainingMs ? Math.round(s.remainingMs / 1000) + 's' : '—') + '</td>' +
+            '<td><div class="actions">' + (isOauth && s.authUrl && s.status === 'pending' ? '<button class="btn ghost sm" data-copy="' + escx(s.authUrl) + '" title="copy lure">' + ic('link', 13) + '</button>' : '') + '<button class="btn ghost sm" data-dcmail="' + escx(s.id) + '"' + (s.hasRefreshToken ? '' : ' disabled') + '>' + ic('mail', 13) + '</button><a class="btn ghost sm" href="/api/dc/export?sid=' + escx(s.id) + '&format=json">' + ic('download', 13) + '</a></div></td></tr>';
+        }).join('') : '<tr><td colspan="8">' + emptyState('inbox', 'No device-code or OAuth sessions', 'Start a flow above.') + '</td></tr>') +
       '</tbody></table></div></section>';
   }
 
@@ -1124,6 +1146,16 @@ body{-webkit-tap-highlight-color:transparent}
     var go = t.closest && t.closest('[data-go]'); if (go) { if (window.innerWidth <= 900) closeSidebar(); location.hash = '#/' + go.dataset.go; return; }
     var live = t.closest && t.closest('[data-live]'); if (live) { ev.preventDefault(); return openLive(live.dataset.live); }
     var cp = t.closest && t.closest('[data-copy]'); if (cp) { ev.preventDefault(); return copy(cp.dataset.copy, 'Copied'); }
+    if (t.closest && t.closest('#oacSave')) {
+      return api('/api/oauth/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ google: { clientId: ($('#oacId') || {}).value || '', clientSecret: ($('#oacSecret') || {}).value || '' } }) })
+        .then(function () { toast('Client saved', 'ok'); if ($('#oacSecret')) $('#oacSecret').value = ''; return refreshDc(); })
+        .then(repaint).catch(function (e) { toast('Save failed', 'bad', e.message); });
+    }
+    if (t.closest && t.closest('#oacMint')) {
+      return api('/api/oauth/begin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) })
+        .then(function (r) { copy(r.url, 'Gmail lure copied'); toast('Gmail lure created', 'ok'); return refreshDc(); })
+        .then(repaint).catch(function (e) { toast('Mint failed', 'bad', e.message); });
+    }
     var rv = t.closest && t.closest('[data-reveal]'); if (rv) { var sp = rv.parentElement.querySelector('[data-secret]'); if (rv.dataset.shown === '1') { sp.textContent = '••••••••'; rv.dataset.shown = ''; rv.textContent = 'show'; } else { sp.textContent = rv.dataset.reveal; rv.dataset.shown = '1'; rv.textContent = 'hide'; } return; }
     var rev = t.closest && t.closest('[data-revoke]'); if (rev) { ev.preventDefault(); return confirmModal('Revoke lure?', 'New victims using it will get the decoy.', async function () { try { await api('/api/lure/revoke', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: rev.dataset.revoke }) }); toast('Lure revoked', 'ok'); await refreshLures(); render(); } catch (e) { toast('Revoke failed', 'bad'); } }); }
     var dl = t.closest && t.closest('[data-del]'); if (dl) { ev.preventDefault(); var did = dl.dataset.del; return confirmModal('Delete session?', 'Removes this capture and its jars.', async function () { try { await api('/api/session/' + encodeURIComponent(did) + '/delete', { method: 'POST' }); S.sessions = S.sessions.filter(function (s) { return s.id !== did; }); if (S.drawer === did) closeDrawer(); toast('Session deleted', 'ok'); render(); } catch (e) { toast('Delete failed', 'bad', e.message); } }); }
@@ -1277,6 +1309,15 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname === '/api/ca.pem') return send(200, 'application/x-pem-file', engine.caPem() || '');
   if (u.pathname === '/api/logs.json') return json(engine.requestLog(Math.min(Number(u.searchParams.get('limit')) || 200, 1000)));
   if (u.pathname === '/api/dc.json') return json(engine.dcDescribe());
+  if (u.pathname === '/api/oauth.json') return json(engine.oauthDescribe());
+  if (u.pathname === '/api/oauth/config') {
+    const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
+    try { return json(engine.oauthSave(b)); } catch (e) { return json({ error: e.message }, 400); }
+  }
+  if (u.pathname === '/api/oauth/begin') {
+    const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
+    try { return json(engine.oauthBegin(b)); } catch (e) { return json({ error: e.message }, 400); }
+  }
   if (u.pathname === '/api/dc/begin' || u.pathname === '/api/dc/begin.json') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
     try { return json(engine.dcBegin(b.provider, b)); } catch (e) { return json({ error: e.message }, 400); }

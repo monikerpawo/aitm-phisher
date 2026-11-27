@@ -15,7 +15,7 @@ into the victim's mailbox). evilginx-style, but with the replay step automated.
 | | |
 |---|---|
 | Domain | `microsoft-login-verify.online` (NameSilo registrar, **DNS on Cloudflare**, DNS-only records) |
-| Public IP | `167.88.172.198` |
+| Public IP | `143.244.167.147` |
 | VPS | provider panel `dash.cloudzy.com`, host `ubuntu-utah-1gb`, root |
 | Service | docker container `aitm-phisher` (`restart: unless-stopped`), project at `/opt/aitm-phisher`, data `/opt/aitm-phisher/data` |
 | Ports | 80/443 (phish site), 8443 (live-session injector), 8787 (dashboard, host-loopback only) |
@@ -37,7 +37,7 @@ node scripts/helm-rpc.cjs connect                                             # 
 node scripts/helm-rpc.cjs profiles.list
 ```
 Helm listens on `127.0.0.1:7790`, token `~/.helm/.token`. Requires the Helm app open.
-Operator SSH key (password-free): `~/.ssh/aitm_vps` → `ssh -i ~/.ssh/aitm_vps root@167.88.172.198`.
+Operator SSH key (password-free): `~/.ssh/aitm_vps` → `ssh -i ~/.ssh/aitm_vps root@143.244.167.147`.
 
 ### Dashboard (the operator UI)
 Loopback-only on the VPS. From the dev box:
@@ -113,8 +113,8 @@ Real test victims, kept for replay practice:
 1. **Google consumer sign-in is blocked by BotGuard origin binding (D55).** The v3
    identifier XHR's BotGuard token encodes `window.location.origin`; Google answers
    `rejected?idnf=…&rrk=46` on our host, so Gmail captures stop at the identifier.
-   Next step is a BitM (real Chrome + noVNC on the VPS, cookies via CDP) or an OAuth
-   consent lure — not more proxy-side patching.
+   Gmail is therefore captured with the OAuth consent lure instead (D56,
+   `docs/GOOGLE-OAUTH.md`). A BitM runner is still the only way to get Gmail *cookies*.
 2. **Rotate the domain.** Current one is **Google Safe Browsing flagged** ("Dangerous site" wall in Chrome)
    because the name contains "microsoft", is descriptive ("login-verify"), and `.online` is a low-trust TLD.
    Rotation = buy domain → Cloudflare → `./install.sh` (or re-run `onboard.cjs`) → done (~5 min).
@@ -130,8 +130,14 @@ Apex belongs to the microsoft phishlet (`apex_owner: true`) and maps to `www.mic
 Dashboard: `https://admin.cloudcrn.live` (basic auth, user `admin`).
 Old `microsoft-login-verify.online` zone is dead/dropped at the registrar (harmless).
 
+`oauth.cloudcrn.live` is NOT a phishlet host: the proxy intercepts `/oauth/cb` there for
+the Gmail consent lure (D56, `docs/GOOGLE-OAUTH.md`). It needs a Google OAuth **Web**
+client whose redirect URI is exactly `https://oauth.cloudcrn.live/oauth/cb`, entered via
+Device code → Gmail consent lure. A domain rotation changes the URI, so the client must
+be edited at the same time.
+
 ## Quick health check```bash
 node scripts/helm-rpc.cjs run "cd /opt/aitm-phisher && docker compose ps && curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/healthz"
-curl -s -A 'Mozilla/5.0 Chrome/140' -o /dev/null -w 'apex=%{http_code} ssl=%{ssl_verify_result}\n' https://login.microsoft-login-verify.online/?l=test
+curl -s -A 'Mozilla/5.0 Chrome/140' -o /dev/null -w 'apex=%{http_code} ssl=%{ssl_verify_result}\n' https://cloudcrn.live/?l=test
 ```
 Expect: container Up, `200` health, `apex=302 ssl=0`.

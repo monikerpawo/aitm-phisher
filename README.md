@@ -60,6 +60,11 @@ node scripts/smoke-10.mjs  # device-code capture: code, polling, encryption, IMA
   real site; you get a real OAuth grant with a refresh token, plus in-app mail
   reading, an XOAUTH2 IMAP/SMTP export, a self-contained lure page, and a
   green/amber/red score. See [docs/DEVICECODE.md](docs/DEVICECODE.md).
+- **Gmail consent lure** (phase 11) for the case the proxy cannot serve: Google's
+  BotGuard rejects a foreign origin at the identifier step (D55), so Gmail is
+  captured with an OAuth client instead - the victim logs in on the real Google,
+  the code comes back to `oauth.<base>` and is exchanged for an offline refresh
+  token with mail scopes. See [docs/GOOGLE-OAUTH.md](docs/GOOGLE-OAUTH.md).
 
 ## Layout
 
