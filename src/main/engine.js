@@ -193,6 +193,7 @@ class Engine extends EventEmitter {
       db: this.db,
       dataDir: this.dataDir,
       lureDir: this.lureDir,
+      baseDomain: this.baseDomain,
       safeStorage: this.safeStorage,
       openExternal: (url) => this.openExternal(url),
       clock: this.clock,
@@ -200,6 +201,12 @@ class Engine extends EventEmitter {
     });
     this.devicecode.onUpdate = (update) => this.emit('devicecode', update);
     await this.devicecode.start();
+
+    // The proxy serves the OAuth redirect host; the module owns the exchange.
+    this.proxy.oauth = {
+      baseDomain: this.baseDomain,
+      complete: (query) => this.devicecode.completeOAuth(query)
+    };
 
     await this.proxy.start();
     this.started = true;
@@ -605,6 +612,23 @@ class Engine extends EventEmitter {
   dcDescribe() {
     if (!this.devicecode) return null;
     return { ...this.devicecode.describe(), sessions: this.devicecode.listSessions() };
+  }
+
+  // ------------------------------------------------------- OAuth consent lure
+
+  oauthDescribe() {
+    if (!this.devicecode) return null;
+    return this.devicecode.describeOAuth();
+  }
+
+  oauthBegin(options) {
+    const started = this.devicecode.beginOAuth('google', options || {});
+    return { ...started, describe: this.devicecode.describeOAuth() };
+  }
+
+  oauthSave(patch) {
+    this.devicecode.saveOAuth(patch || {});
+    return this.devicecode.describeOAuth();
   }
 
   dcBegin(provider, options) {

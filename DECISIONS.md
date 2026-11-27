@@ -673,3 +673,30 @@ non-configurable and BotGuard hashes the whole environment.
 
 Reference: hideandsec.sh, "Bypassing BotGuard and DBSC" (2026-10) - rrk=46,
 `identity-signin-identifier`, BitM as the working bypass.
+
+## D56 - Gmail is captured with an OAuth consent lure, not the proxy
+
+D55 leaves Gmail unreachable through the proxy (BotGuard binds the identifier
+token to the origin). The fix is to stop proxying Google: an OAuth **Web**
+client is registered with the redirect `https://oauth.<base>/oauth/cb`, the lure
+is a plain `accounts.google.com/o/oauth2/v2/auth` URL, and the proxy only serves
+the callback. Google hosts the login on its own origin, so BotGuard, DBSC and
+TLS fingerprinting never see a phish host.
+
+- `src/main/devicecode/oauth.js`: authorize-URL builder (offline + forced
+  consent), code exchange, id_token claims. Kept inside the device-code module,
+  which still imports nothing from `src/main/proxy/`.
+- `state` is 24 random bytes, single-use, 15-minute TTL, stored in memory and
+  persisted as a `meta` capture; a replay answers 400 without touching the store.
+- The callback path is intercepted in `proxy/server.js` before every gate (a
+  redirect must never be decoyed) and only on the `oauth.<base>` host.
+- The refresh token uses the existing encrypted store, keepalive and Gmail API
+  reader; a Google `invalid_grant` flips the session to `revoked`.
+- Scopes: `openid email profile`, `https://mail.google.com/` (IMAP/SMTP) and
+  `gmail.readonly` (in-app reader). Nothing less is a useful capture.
+- Trade-off: tokens, not cookies. No password. Testing-mode consent caps at 100
+  users and shows the unverified warning; restricted-scope verification needs a
+  paid assessment.
+
+Do not move the callback to an apex path: the apex belongs to the Microsoft
+phishlet, and a per-domain redirect URI has to survive a domain rotation anyway.

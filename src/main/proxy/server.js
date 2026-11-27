@@ -429,6 +429,14 @@ class ProxyServer {
 
     res.on('finish', finish);
 
+    // OAuth consent lure callback (D56). Served by the proxy but not proxied:
+    // Google redirects here from the real sign-in page. Handled before every
+    // gate so a redirect can never be decoyed.
+    if (this.oauth && stripPort(host) === `oauth.${this.oauth.baseDomain}`) {
+      record.phishlet = 'google';
+      return this.handleOAuth(req, res, record, url);
+    }
+
     if (!secure) {
       const hostHeader = stripPort(req.headers.host);
       if (!hostHeader) {
@@ -948,6 +956,66 @@ class ProxyServer {
     if (!prior) res.setHeader('set-cookie', [cookie]);
     else if (Array.isArray(prior)) res.setHeader('set-cookie', [...prior, cookie]);
     else res.setHeader('set-cookie', [prior, cookie]);
+  }
+
+  // --------------------------------------------------------- OAuth callback
+  // GET https://oauth.<base>/oauth/cb?code&state from Google. The page is ours,
+  // not Google's, so no rewriting happens here.
+
+  handleOAuth(req, res, record, url) {
+    const parsed = new URL(url, 'https://oauth.invalid');
+    const page = (status, title, text, { redirect = '', link = '' } = {}) => {
+      record.status = status;
+      const body = `<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+        `<title>${title}</title>` +
+        (redirect ? `<meta http-equiv="refresh" content="2;url=${redirect}">` : '') +
+        '<style>body{margin:0;font:16px/1.5 system-ui,Segoe UI,sans-serif;background:#f6f7f9;color:#1b1f24;' +
+        'display:grid;place-items:center;min-height:100vh}.card{background:#fff;border:1px solid #e3e6ea;' +
+        'border-radius:14px;padding:28px 30px;max-width:420px;box-shadow:0 8px 30px rgba(0,0,0,.06)}' +
+        'h1{font-size:19px;margin:0 0 8px}p{margin:0;color:#57606a}a{color:#1a73e8}</style>' +
+        `<div class="card"><h1>${title}</h1><p>${text}</p>` +
+        (link ? `<p style="margin-top:12px"><a href="${link}">${link.replace(/^https:\/\//, '')}</a></p>` : '') +
+        '</div>';
+      const buf = Buffer.from(body, 'utf8');
+      res.writeHead(status, {
+        'content-type': 'text/html; charset=utf-8',
+        'content-length': buf.length,
+        'cache-control': 'no-store'
+      });
+      res.end(buf);
+    };
+
+    if (parsed.pathname === '/') {
+      return page(200, 'OAuth callback', 'This host is the Google OAuth redirect target. Open a Gmail lure from the dashboard.');
+    }
+    if (parsed.pathname !== '/oauth/cb') {
+      return page(404, 'Not found', 'Unknown callback path.');
+    }
+
+    const state = parsed.searchParams.get('state') || '';
+    const code = parsed.searchParams.get('code') || '';
+    const error = parsed.searchParams.get('error') || '';
+    const errorDescription = parsed.searchParams.get('error_description') || '';
+
+    this.oauth.complete({ state, code, error, errorDescription })
+      .then((result) => {
+        if (result.ok) {
+          const who = result.upn ? ` Signed in as ${result.upn}.` : ' Signed in.';
+          return page(200, 'Signed in', `Google returned an authorisation code and the tokens are stored.${who} Returning to Google…`, {
+            redirect: 'https://mail.google.com/',
+            link: 'https://mail.google.com/'
+          });
+        }
+        const reason = result.error === 'unknown_state'
+          ? 'This link was already used or belongs to an expired lure.'
+          : `Google returned: ${result.error}.`;
+        return page(400, 'Sign-in not completed', reason, { link: 'https://mail.google.com/' });
+      })
+      .catch((err) => {
+        this.log('oauth:callback-error', { message: err.message });
+        page(500, 'Callback failed', 'The exchange with Google failed. Check the dashboard log.');
+      });
+    return undefined;
   }
 
   // Reverse-proxy to the loopback admin (dashboard) server, preserving method,
