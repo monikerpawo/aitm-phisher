@@ -634,3 +634,42 @@ Mitigations shipped:
 
 This lifts the replay from ~25% to ~75-90% first-try (retry always works). A fully
 deterministic fix needs a server-side retry, still open.
+
+## D55 - Google consumer sign-in is blocked by BotGuard origin binding (rrk=46)
+
+Google's 2026 v3 sign-in no longer posts a form. The identifier goes out as an XHR
+`batchexecute` (rpcid `MI613e`) whose payload carries a BotGuard token
+(`identity-signin-identifier`). That token encodes `window.location.origin`, and the
+server verifies it; our origin is `accounts.<base>`, so the lookup is rejected with
+`/v3/signin/rejected?idnf=<email>&rrk=46` - the page says "Couldn't find your
+account" even for accounts that exist.
+
+Proved on prod, same egress IP and same browser: the real page at
+`accounts.google.com` reaches the password page, the proxied page at
+`accounts.<base>` is rejected. The RPC request is otherwise byte-identical (URL,
+body, `Origin`, `Referer`, cookies, `x-goog-ext-*`); the captured MI613e response
+carries the rejection.
+
+Ruled out, each by test:
+- IP/ASN (direct from the VPS also succeeds),
+- the `continue` parameter (plain `/ServiceLogin` and a Google-host continue both fail),
+- h1 vs h2 upstream (`AITM_UPSTREAM_H2=1` changes nothing),
+- missing Chrome client-hint headers (synthesising `x-client-data`,
+  `x-chrome-id-consistency-request`, `x-browser-*` changes nothing),
+- our `__aitm_*` cookies (stripped upstream, unchanged),
+- our inject_js (an empty inject still fails),
+- loading the BotGuard frame from real `accounts.google.com/_/bscframe` (it becomes
+  cross-origin and BotGuard throws `SecurityError: ... reading 'href' from
+  'Location'`, so the token degrades to an error string).
+
+Consequence: through the proxy we capture the **identifier** (regex on the `f.req`
+payload and the DOM beacon both fire) but never reach the password, so no session.
+Yahoo is unaffected and captures normally.
+
+Fixing it needs a different transport for Google: Browser-in-the-Middle (a real
+Chrome on the VPS streamed over noVNC, cookies pulled by CDP) or an OAuth consent
+lure. Do not chase `window.location` patching - Chrome's Location properties are
+non-configurable and BotGuard hashes the whole environment.
+
+Reference: hideandsec.sh, "Bypassing BotGuard and DBSC" (2026-10) - rrk=46,
+`identity-signin-identifier`, BitM as the working bypass.

@@ -1,7 +1,8 @@
 # AitM Phisher
 
-Adversary-in-the-middle phishing engine for **Microsoft 365**, **Google
-Workspace** and **Yahoo Mail**, shipped as a single Windows `.exe`.
+Adversary-in-the-middle phishing engine for **Microsoft 365** and **Yahoo Mail**,
+plus Google/Gmail (proxy path currently blocked by BotGuard at the identifier
+step - see [DECISIONS D55](DECISIONS.md)), shipped as a single Windows `.exe`.
 
 Electron main process runs the proxy core in plain CommonJS Node; the renderer
 is HTML/CSS/vanilla JS. No React, no TypeScript.

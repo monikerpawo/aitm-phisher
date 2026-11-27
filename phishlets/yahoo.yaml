@@ -136,6 +136,7 @@ proxy_hosts:
 auth_urls:
   - /account/challenge/
   - /account/login
+  - /validate
   - /?.done=
   - /config/login
 
@@ -219,7 +220,51 @@ capture:
     where: body_json
     path: crumb
 
-# Yahoo inject_js is intentionally OFF: Next.js (App Router) hydrates the whole
-# document, and an injected <script> node makes hydration throw (React #412). The
-# guce consent host is instead fixed on the wire (rewriteMetaHost) and the upstream
-# Origin is unmapped, so no injection is needed; capture rules read the form fields.
+# Yahoo's Next.js page fills two hidden fields from JS after hydration:
+# `browser-fp-data` (device fingerprint) and `deviceCapability` (WebAuthn).
+# A visitor who submits before hydration posts them empty and Yahoo answers
+# `challenge/fail?eid=3000` ("Something went wrong") even for a real account.
+# A small inject fills plausible values on submit when they are still empty.
+#
+# It is deliberately tiny: Next.js (App Router) hydrates the whole document and
+# an injected <script> used to make hydration throw (React #412). The listener
+# only touches the two hidden inputs, and only when they are empty, so a
+# hydrated page keeps its own real values.
+inject_js: |
+  (function () {
+    if (window.__aitmYahoo) return;
+    window.__aitmYahoo = true;
+    function fp() {
+      var nav = navigator;
+      return JSON.stringify({
+        webdriver: nav.webdriver ? 1 : 0,
+        language: nav.language,
+        colorDepth: screen.colorDepth,
+        deviceMemory: nav.deviceMemory || 8,
+        pixelRatio: window.devicePixelRatio || 1,
+        hardwareConcurrency: nav.hardwareConcurrency || 8,
+        timezoneOffset: new Date().getTimezoneOffset(),
+        timezone: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return 'UTC'; } })(),
+        sessionStorage: 1, localStorage: 1, indexedDb: 1,
+        cpuClass: 'unknown', platform: nav.platform, doNotTrack: nav.doNotTrack || 'unknown',
+        webgl: (function () { try { return document.createElement('canvas').getContext('webgl') ? 1 : 0; } catch (e) { return 0; } })(),
+        adBlock: 0, hasLiedLanguages: 0, hasLiedResolution: 0, hasLiedOs: 0, hasLiedBrowser: 0,
+        touchSupport: { points: nav.maxTouchPoints || 0, event: 'ontouchstart' in window ? 1 : 0, start: 0 },
+        resolution: { w: String(screen.width), h: String(screen.height) },
+        availableResolution: { w: String(screen.availWidth), h: String(screen.availHeight) },
+        ts: { render: Date.now() }
+      });
+    }
+    document.addEventListener('submit', function (e) {
+      try {
+        var form = e.target;
+        var f = form.querySelector('[name="browser-fp-data"]');
+        if (f && !f.value) f.value = fp();
+        var d = form.querySelector('[name="deviceCapability"]');
+        if (d && !d.value) d.value = JSON.stringify({
+          pa: { status: true },
+          isWebAuthnSupported: Boolean(window.PublicKeyCredential)
+        });
+      } catch (err) { /* never break the login over a filler */ }
+    }, true);
+  })();

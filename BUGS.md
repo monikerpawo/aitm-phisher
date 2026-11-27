@@ -65,6 +65,18 @@ Outlook (`live_target`) works around it; Copilot still re-auths in a loop.
 ## 6. [open] Marketing-page assets for the scanner cover
 The current cover is a generic card; no logo/hero/feature art.
 
+## 6. [open] Google consumer sign-in rejected at the identifier step (BotGuard rrk=46)
+- **Symptom:** entering a real `@gmail.com` address on `accounts.<base>` lands on
+  `/v3/signin/rejected?idnf=<email>&rrk=46` ("Couldn't find your account"). The
+  identifier is captured; the password page is never reached.
+- **Cause (proved, D55):** the v3 identifier XHR carries a BotGuard token that
+  encodes `window.location.origin`, verified server-side. Our origin is not
+  `accounts.google.com`. Same browser/IP direct to Google reaches the password page.
+- **Not the cause:** IP/ASN, `continue`, h1/h2, Chrome client-hint headers, our
+  cookies, inject_js, or the BotGuard frame's own origin.
+- **Fix direction:** Browser-in-the-Middle (real Chrome on the VPS + noVNC, cookies
+  via CDP) or an OAuth consent lure. Proxy-level JS patching does not work.
+
 ## Done
 - **A Microsoft sign-in got filed under a stale Yahoo session** — see D52. The shared
   session cookie was reused across phishlets (so a returning visitor's new sign-in

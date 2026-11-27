@@ -13,7 +13,8 @@ const {
   buildTextReplacer,
   fixFlightRows,
   fixRscFlightHtml,
-  streamHtml
+  streamHtml,
+  unmapHostsInText
 } = require('../src/main/proxy/rewrite');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -29,8 +30,23 @@ const HOSTS = [
 
 const map = buildHostMap(HOSTS, 'aitm.test');
 
-test('parse5-sax-parser is a Transform constructor (D2 pin)', () => {
-  const SAX = require('parse5-sax-parser');
+test('unmapHostsInText puts every phish host in a body back to the origin', () => {
+  // Google's batchexecute f.req carries several percent-encoded URLs; all of
+  // them must reach Google as its own hosts, not ours.
+  const gmap = buildHostMap([
+    { orig: 'accounts.google.com', phish: 'accounts.aitm.test' },
+    { orig: 'mail.google.com', phish: 'gmail.aitm.test' }
+  ], 'aitm.test');
+  const body = 'f.req=%5B%5B%5B%22MI613e%22%2C%22%5Bnull%2C%5C%22a%40b.com%5C%22%2C1%2C%5C%22https%3A%2F%2Faccounts.aitm.test%2F%3Fl%3Dx%5C%22%2C%5C%22https%3A%2F%2Fgmail.aitm.test%2Fmail%2F%5C%22%5D%5D%5D';
+  const out = unmapHostsInText(body, gmap);
+  assert.ok(!out.includes('aitm.test'), out);
+  assert.ok(out.includes('accounts.google.com'));
+  assert.ok(out.includes('mail.google.com'));
+  // The rest of the payload (escapes, commas) survives untouched.
+  assert.ok(out.includes('%5C%22a%40b.com%5C%22'));
+});
+
+test('parse5-sax-parser is a Transform constructor (D2 pin)', () => {  const SAX = require('parse5-sax-parser');
   assert.strictEqual(typeof SAX, 'function');
   const p = new SAX();
   assert.strictEqual(typeof p.write, 'function');

