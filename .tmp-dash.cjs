@@ -32,7 +32,12 @@ const AUTH = 'Basic ' + Buffer.from('admin:Mathebulalungile!1').toString('base64
   console.log('viewText:', JSON.stringify(String(await ev('(document.querySelector("#view")||{}).innerText || ""')).slice(0, 240)));
   await ev('(function(){var b=document.querySelector("[data-doctor]");if(b)b.click();return 1;})()');
   await sleep(4000);
-  console.log('modalText:', JSON.stringify(String(await ev('(document.querySelector("#modalBox")||{}).innerText || ""')).slice(0, 260)));
+  console.log('modalText:', JSON.stringify(String(await ev('(document.querySelector("#modalBox")||{}).innerText || ""')).slice(0, 120)));
+  await ev('(function(){var c=document.querySelector("#modalBox [data-close]");if(c)c.click();var b=document.querySelector("[data-suggest]");if(b)b.click();return 1;})()');
+  await sleep(500);
+  await ev('(function(){var i=document.querySelector("#sgBase");if(i){i.value="acme";}var b=document.querySelector("[data-do-suggest]");if(b)b.click();return 1;})()');
+  await sleep(9000);
+  console.log('suggest:', JSON.stringify(String(await ev('(document.querySelector("#sgBody")||{}).innerText || ""')).slice(0, 200)));
   const shot = await cmd('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(__dirname, '.tmp-dash.png'), Buffer.from(shot.data, 'base64'));
   console.log('console errors:', cons.slice(0, 8).join(' | ') || '(none)');

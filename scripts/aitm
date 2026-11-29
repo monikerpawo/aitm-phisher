@@ -15,7 +15,7 @@ VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.
 cmd="${1:-help}"; shift || true
 case "$cmd" in
   # ── API / read commands (delegate to the container) ──
-  doctor|sessions|ready|show|live|browser|export|lure|lures|revoke|certs|whoami|logs)
+  doctor|sessions|ready|show|live|browser|export|lure|lures|revoke|certs|whoami|logs|suggest)
     dc "$cmd" "$@" ;;
   domain-remove) docker compose exec -T aitm node scripts/aitm-domain-remove.cjs "$@" ;;
   domains) docker compose exec -T aitm node scripts/aitm-domain-remove.cjs domains ;;
@@ -74,6 +74,7 @@ ${B}Ops${R}
   aitm update | backup [file] | restore <file>
   aitm rotate <newdomain>   switch apex (NS already on Cloudflare)
   aitm domains             list Cloudflare domains (choose one to remove)
+  aitm suggest <base> [tlds]   clean + available domain name ideas
   aitm domain-remove [zone] [--only apex,wild,hosts,acme] [--keep a,b] [--zone-drop] [--dry]
                            menu: pick domain -> pick records -> confirm
   aitm teardown [--keep-data] [--keep-domain]   firewall off + DNS + uninstall

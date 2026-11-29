@@ -165,13 +165,15 @@ aitm update | backup [file] | restore <file>
 aitm rotate <newdomain>                  # switch apex (NS already on Cloudflare)
 aitm uninstall [--purge]
 aitm domains                             # list Cloudflare domains
+aitm suggest <base> [tlds]               # clean + available domain name ideas
 aitm domain-remove                       # menu: pick domain -> pick records -> confirm
 aitm domain-remove ex.com --only apex,wild --dry   # scriptable: target + classes + preview
 aitm teardown [--keep-data] [--keep-domain]   # firewall off + DNS + uninstall
 ```
 
 **Dashboard → Domains** does the same without a terminal: list Cloudflare
-domains, **Health check** (doctor as a checklist), **Rotate**, and **Remove**
+domains, **Health check** (doctor as a checklist), **Suggest names** (clean +
+available candidates, one click to rotate), **Rotate**, and **Remove**
 (tick records, optionally the whole zone). Overview has a Domain-health button too.
 
 Raw commands (equivalents):
