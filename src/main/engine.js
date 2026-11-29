@@ -840,8 +840,11 @@ class Engine extends EventEmitter {
   // A reusable lure for live-session targets. `label: 'live'` keeps it out of the
   // way of campaign lures and lets us find it again on the next open.
   liveLure(phishletName) {
-    const existing = this.lures.list().find((l) => l.phishlet === phishletName && l.label === 'live');
-    if (existing) return existing.token;
+    // Only reuse a token that is still live: a revoked/expired one (the operator
+    // revoked it, or burned the apex) would decoy every replay to the cover page.
+    const live = this.lures.list().filter((l) => l.phishlet === phishletName && l.label === 'live');
+    const usable = live.find((l) => this.lures.peek(l.token));
+    if (usable) return usable.token;
     if (!this.loader.get(phishletName)) return '';
     return this.createLure({ phishlet: phishletName, path: '/', label: 'live' }).token;
   }

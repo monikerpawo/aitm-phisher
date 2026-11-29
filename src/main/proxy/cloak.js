@@ -599,6 +599,14 @@ class Cloak {
     }
 
     const url = String(req.url || '');
+    // A replay hop (`__keep`) is authenticated by the cookie jar it plants, not by
+    // a lure token: the token may have been revoked, expired, or the apex may be
+    // burning while the operator replays an old capture. The injector always adds
+    // `__keep`, so a real replay never depends on the lure's state.
+    if (/__keep/.test(url) || /\.sable\/reset/.test(url)) {
+      this.markLured(sessionId);
+      return { pass: true, lure: null, keep: true };
+    }
     const tokenMatch = /[?&](?:l|lure)=([A-Za-z0-9_-]+)/.exec(url);
     const token = lureToken || (tokenMatch ? tokenMatch[1] : null);
 

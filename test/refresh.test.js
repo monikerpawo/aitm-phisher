@@ -96,6 +96,22 @@ test('keepalive drops a cookie the upstream expires', async () => {
   }
 });
 
+test('a revoked live lure is replaced, not reused', async () => {
+  const { engine, sid } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
+  try {
+    const first = await engine.mintLiveLink(sid);
+    const token = /[?&]l=([A-Za-z0-9_-]+)/.exec(first.target);
+    assert.ok(token, 'the replay target carries a lure');
+    engine.revokeLure(token[1]);
+    const second = await engine.mintLiveLink(sid);
+    const again = /[?&]l=([A-Za-z0-9_-]+)/.exec(second.target);
+    assert.ok(again, 'a fresh lure is planted');
+    assert.notStrictEqual(again[1], token[1], 'the dead token is not reused');
+  } finally {
+    await engine.stop();
+  }
+});
+
 test('clearing cookies empties the jar but keeps the session and creds', async () => {
   const { engine, sid } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
   try {

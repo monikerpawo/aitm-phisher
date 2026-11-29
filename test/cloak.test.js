@@ -274,6 +274,19 @@ test('rate limit default tolerates a real page\'s subresource burst', () => {
   }
 });
 
+test('a replay hop (__keep) passes without a valid lure', () => {
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const cloak = new Cloak({ secret: 's', lures, clock: () => 1000 });
+  const cfg = cloak.config({});
+  const ctx = { sessionId: 'sess-keep', baseDomain: 'sable.test' };
+  // The injector's hop: the token may be revoked, expired or exhausted.
+  const res = cloak.checkReferrer(cfg, { url: '/mail/?l=deadbeef&__keep=ESTSAUTH%2Cfpc', headers: {} }, null, ctx);
+  assert.strictEqual(res.pass, true);
+  assert.strictEqual(res.keep, true);
+  // And the session stays qualified for the rest of the app.
+  assert.strictEqual(cloak.checkReferrer(cfg, { url: '/owa/service.svc', headers: {} }, null, ctx).pass, true);
+});
+
 test('a lure with max uses is a hard ticket, not a soft counter', () => {
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const token = lures.create({ label: 'one-shot', maxUses: 2 });
