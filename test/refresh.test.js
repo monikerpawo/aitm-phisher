@@ -96,8 +96,34 @@ test('keepalive drops a cookie the upstream expires', async () => {
   }
 });
 
-test('keepalive reports a rejected session', async () => {
-  const { engine, sid } = await booted(async () => ({ status: 401, headers: {}, setCookie: [] }));
+test('clearing cookies empties the jar but keeps the session and creds', async () => {
+  const { engine, sid } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
+  try {
+    engine.db.addCapture({ sessionId: sid, at: Date.now(), kind: 'credential', name: 'password', value: 'pw', source: 'form', method: 'POST', phishlet: 'microsoft' });
+    assert.ok(engine.db.latestCookies(sid), 'a snapshot exists to start with');
+    const r = await engine.clearSessionCookies(sid);
+    assert.strictEqual(r.snapshots, 1);
+    assert.strictEqual(engine.db.latestCookies(sid), null, 'no snapshot survives');
+    assert.ok(engine.db.getSession(sid), 'the session row stays');
+    assert.deepStrictEqual(Object.keys(engine.sessionDetail(sid).credentials), ['password'], 'credentials stay');
+    assert.strictEqual(engine.proxy.jars.get(sid).size(), 0, 'the in-memory jar is dropped');
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('clearing all cookies hits every session', async () => {
+  const { engine, sid } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
+  try {
+    const r = await engine.clearAllCookies();
+    assert.ok(r.sessions >= 1);
+    assert.strictEqual(engine.db.latestCookies(sid), null);
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('keepalive reports a rejected session', async () => {  const { engine, sid } = await booted(async () => ({ status: 401, headers: {}, setCookie: [] }));
   try {
     const r = await engine.refreshSession(sid);
     assert.strictEqual(r.ok, false);

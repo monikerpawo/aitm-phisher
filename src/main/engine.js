@@ -661,6 +661,32 @@ class Engine extends EventEmitter {
     return this.openLiveSession(id, { open: false, ttlMs: Engine.COPY_LINK_TTL_MS });
   }
 
+  // Wipe a session's stored cookies (jars in memory + snapshots + cookie rows).
+  // The session and its credentials stay, so it can still be replayed later
+  // after a fresh capture.
+  clearSessionCookies(id) {
+    const session = this.db.getSession(id);
+    if (!session) throw new Error(`unknown session: ${id}`);
+    const res = this.db.clearCookies(id);
+    if (this.proxy) {
+      this.proxy.jars.drop(id);
+      if (this.proxy.jarSigs) this.proxy.jarSigs.delete(id);
+    }
+    return { id, ...res };
+  }
+
+  clearAllCookies() {
+    const ids = this.db.listSessions({ limit: 100000, offset: 0 }).map((s) => s.id);
+    let snapshots = 0;
+    let captures = 0;
+    for (const id of ids) {
+      const r = this.clearSessionCookies(id);
+      snapshots += r.snapshots;
+      captures += r.captures;
+    }
+    return { sessions: ids.length, snapshots, captures };
+  }
+
   // Keep a jar warm, so Microsoft keeps sliding ESTSAUTH/ESTSAUTHPERSISTENT
   // instead of the capture dying on its own clock. One server-side hit through
   // our own proxy: the app's target loads, upstream re-issues its cookies, and

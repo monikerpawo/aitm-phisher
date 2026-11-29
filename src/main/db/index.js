@@ -207,6 +207,9 @@ class SqliteStore {
         SELECT * FROM captures WHERE session_id = ? AND kind = 'credential' ORDER BY at ASC
       `),
       deleteSession: db.prepare('DELETE FROM sessions WHERE id = ?'),
+      deleteSnapshots: db.prepare('DELETE FROM snapshots WHERE session_id = ?'),
+      deleteCookieCaptures: db.prepare("DELETE FROM captures WHERE session_id = ? AND kind = 'cookie'"),
+      resetCookieCount: db.prepare('UPDATE sessions SET cookie_count = 0 WHERE id = ?'),
       setMeta: db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value'),
       getMeta: db.prepare('SELECT value FROM meta WHERE key = ?')
     };
@@ -494,6 +497,15 @@ class SqliteStore {
 
   deleteSession(id) {
     this.stmt.deleteSession.run(id);
+  }
+
+  // Drop every stored cookie for a session but keep the session and its
+  // credentials. Used before a clean replay and by "clear all cookies".
+  clearCookies(id) {
+    const snaps = this.stmt.deleteSnapshots.run(id).changes;
+    const caps = this.stmt.deleteCookieCaptures.run(id).changes;
+    this.stmt.resetCookieCount.run(id);
+    return { snapshots: snaps, captures: caps };
   }
 
   close() {
