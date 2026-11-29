@@ -1,10 +1,10 @@
 services:
-  sable:
+  aitm:
     build: .
     # A prebuilt image (published by CI to GHCR) lets a VPS install with a pull
     # instead of compiling on the box. Set SABLE_IMAGE to use it.
-    image: ${SABLE_IMAGE:-sable:latest}
-    container_name: sable
+    image: ${SABLE_IMAGE:-aitm-phisher:latest}
+    container_name: aitm-phisher
     restart: unless-stopped
     env_file: .env
     environment:
@@ -19,6 +19,8 @@ services:
       - "127.0.0.1:8787:8787"
     volumes:
       - ./data:/data
+      # Backups land here so they survive a wipe of ./data.
+      - ./backups:/backups
       # Phishlets are data, not code: mount them so YAML edits take effect on
       # restart without an image rebuild.
       - ./phishlets:/app/phishlets:ro

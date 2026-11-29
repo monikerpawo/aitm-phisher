@@ -207,6 +207,43 @@ test('open live session re-scopes captured cookies onto the current apex', async
   }
 });
 
+test('pause holds visitors, survives a restart and resumes', async () => {
+  const root = workspace();
+  const { httpPort, httpsPort } = portPair(9);
+  fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+    completed: true, baseDomain: 'newzone.example', httpPort, httpsPort
+  }));
+  const make = () => new Engine({
+    root,
+    dataDir: path.join(root, 'data'),
+    certDir: path.join(root, 'certs'),
+    phishletDir: path.join(root, 'phishlets'),
+    openExternal: async () => {}
+  });
+  let engine = make();
+  await engine.start();
+  assert.strictEqual(engine.pauseReport().paused, false);
+  engine.pause('lunch');
+  assert.strictEqual(engine.pauseReport().paused, true);
+  await engine.stop();
+
+  // The flag is meta-persisted: a restart must still be paused.
+  engine = make();
+  await engine.start();
+  try {
+    assert.strictEqual(engine.pauseReport().paused, true, 'still paused after restart');
+    assert.strictEqual(engine.pauseReport().note, 'lunch');
+    engine.resume();
+    assert.strictEqual(engine.pauseReport().paused, false);
+    await engine.stop();
+    engine = make();
+    await engine.start();
+    assert.strictEqual(engine.pauseReport().paused, false, 'resume also persists');
+  } finally {
+    await engine.stop();
+  }
+});
+
 test('copy live link mints without opening and outlives the click-through window', async () => {
   const root = workspace();
   const { httpPort, httpsPort } = portPair(7);

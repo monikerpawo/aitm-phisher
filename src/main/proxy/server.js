@@ -275,6 +275,7 @@ class ProxyServer {
     // Returns { active, since, ... } while burning, else null. Set by the
     // Engine; absent in a bare ProxyServer (smokes), so burn is a no-op there.
     this.burnState = options.burnState || (() => null);
+    this.pauseState = options.pauseState || (() => null);
     this.cloak = options.cloak || new Cloak({
       log: (t, d) => this.log(t, d)
     });
@@ -667,6 +668,18 @@ class ProxyServer {
         return undefined;
       }
       return this.continueSecure(req, res, record, phishlet, host, url, sessionId, jar);
+    }
+
+    // Maintenance gate: while paused, visitors without a session start get a
+    // "back shortly" page, but a login already in progress (it carries a session
+    // cookie) and every replay keep working.
+    if (this.pauseState() ) {
+      const sidName = this.sessionCookieName(phishlet);
+      const hasSid = parseCookieHeader(req.headers.cookie || '').some((c) => c.name === sidName && c.value);
+      if (!hasSid && !/[?&]__keep=/.test(url)) {
+        record.cloak = { decision: 'decoy', gate: 'pause', reason: 'paused: visitor held' };
+        return this.maintenancePage(res, host);
+      }
     }
 
     // Burn gate: while the apex is burning, a session first seen after the burn
@@ -1315,6 +1328,36 @@ class ProxyServer {
       'content-type': 'text/html; charset=utf-8',
       'content-length': Buffer.byteLength(body),
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff'
+    });
+    res.end(body);
+  }
+
+  // 503 with a friendly body, so a paused apex reads as "temporarily away"
+  // rather than the cloak's 404 decoy or a Cloudflare error. `retry-after` keeps
+  // crawlers and Mail-link scanners from calling it gone.
+  maintenancePage(res, host) {
+    const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${host || 'Sign in'}</title>
+<style>
+  :root{color-scheme:light dark}
+  body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;background:#f5f6f8;color:#1b1b1f}
+  @media(prefers-color-scheme:dark){body{background:#141417;color:#ecedf0}}
+  .box{max-width:34rem;padding:2.2rem;text-align:center}
+  h1{font-size:1.25rem;margin:0 0 .6rem}
+  p{margin:0 0 .4rem;opacity:.75}
+  .dot{width:10px;height:10px;border-radius:50%;background:#c98b00;display:inline-block;margin-right:.5rem;vertical-align:middle}
+</style></head><body><div class="box">
+  <h1><span class="dot"></span>We'll be right back</h1>
+  <p>${host ? host.replace(/[<>&]/g, '') + ' is ' : 'This sign-in page is '}temporarily paused.</p>
+  <p>Reload this page in a few minutes to continue.</p>
+</div></body></html>`;
+    res.writeHead(503, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': Buffer.byteLength(body),
+      'cache-control': 'no-store',
+      'retry-after': '600',
       'x-content-type-options': 'nosniff'
     });
     res.end(body);

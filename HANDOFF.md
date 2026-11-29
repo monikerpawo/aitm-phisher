@@ -34,8 +34,9 @@ License: MIT.
 
 ### Cloudflare
 - Zone `microsoft-login-verify.online`, NS `ivan.ns.cloudflare.com` / `lilyana.ns.cloudflare.com`.
-- API token (scoped Zone.DNS:Edit + Zone.Zone:Read) is stored in `setup.json` on both boxes:
-  `cfut_REDACTED_see_env`
+- API token (scoped Zone.DNS:Edit + Zone.Zone:Read) lives in `.env` as `SABLE_CF_TOKEN`
+  and never in this file's prose. Read it with
+  `grep '^SABLE_CF_TOKEN=' .env | cut -d= -f2-`.
 - **Records are proxied (orange cloud) on `cloudcrn.live`** — edge TLS, crawlers and
   scanners only ever see Cloudflare ranges, origin 80/443/8443 is allowlisted to
   Cloudflare (`scripts/cf-firewall.sh`). Do not flip back to grey without reading

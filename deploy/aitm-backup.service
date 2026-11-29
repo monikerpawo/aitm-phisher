@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly AitM capture DB backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/aitm-phisher
+ExecStart=/usr/bin/docker compose exec -T aitm node scripts/backup.cjs

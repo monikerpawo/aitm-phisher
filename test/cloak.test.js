@@ -274,8 +274,28 @@ test('rate limit default tolerates a real page\'s subresource burst', () => {
   }
 });
 
-test('referrer gate qualifies a session once, not every request', () => {
-  // Microsoft's redirect chain and every subresource drop the `?l=` token, so
+test('a lure with max uses is a hard ticket, not a soft counter', () => {
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const token = lures.create({ label: 'one-shot', maxUses: 2 });
+  assert.strictEqual(lures.check(token).ok, true);
+  assert.strictEqual(lures.check(token).ok, true);
+  const third = lures.check(token);
+  assert.strictEqual(third.ok, false);
+  assert.match(third.reason, /exhausted/);
+  // peek(), used by the challenge gate, must agree without consuming a use.
+  assert.strictEqual(lures.peek(token), false);
+});
+
+test('an expired lure is refused and never qualifies', () => {
+  let now = 1000;
+  const lures = new LureStore({ secret: 's', clock: () => now });
+  const token = lures.create({ label: 'ttl', ttlMs: 5000 });
+  now += 6000;
+  assert.match(lures.check(token).reason, /expired/);
+  assert.strictEqual(lures.peek(token), false);
+});
+
+test('referrer gate qualifies a session once, not every request', () => {  // Microsoft's redirect chain and every subresource drop the `?l=` token, so
   // gating each request individually would decoy the whole login.
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const token = lures.create({ label: 'campaign' });

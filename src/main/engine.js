@@ -67,6 +67,9 @@ class Engine extends EventEmitter {
     // Burn/rotate state, loaded from the DB on start() and kept in memory so the
     // proxy hot path reads it without a query. Null = not burning.
     this._burn = null;
+    // Maintenance mode: visitors are held on a "back shortly" page while replays
+    // and in-flight logins still work.
+    this._paused = null;
     // How long new visitors stay decoyed after a burn before it is safe to
     // rotate. Overridable for a fast local burn.
     this.burnDrainMs = Number(options.burnDrainMs || process.env.SABLE_BURN_DRAIN_MS) || 5 * 60 * 1000;
@@ -111,6 +114,8 @@ class Engine extends EventEmitter {
     this._burn = burn && burn.active
       ? { active: true, since: Number(burn.since) || Date.now(), drainMs: Number(burn.drainMs) || this.burnDrainMs, revoked: Number(burn.revoked) || 0 }
       : null;
+    const paused = this.db.getMeta('pause', null);
+    this._paused = paused && paused.at ? { at: Number(paused.at), note: String(paused.note || '') } : null;
     this.cloak = new Cloak({
       secret,
       lures: this.lures,
@@ -150,6 +155,7 @@ class Engine extends EventEmitter {
       // While burning, the proxy decoys sessions first seen after the burn so
       // in-flight logins finish and new victims bounce to the cover.
       burnState: () => this.burnMeta(),
+      pauseState: () => this._paused,
       phishlets: loaded,
       log: (type, detail) => this.emit('log', { type, ...detail }),
       onCapture: (capture) => this.onCapture(capture),
@@ -401,6 +407,26 @@ class Engine extends EventEmitter {
     } catch (err) {
       this.emit('log', { type: 'warn', message: `could not persist lures: ${err.message}` });
     }
+  }
+
+  // -------------------------------------------------------------- pause
+
+  pause(note = '') {
+    this._paused = { at: Date.now(), note: String(note || '') };
+    try { this.db.setMeta('pause', this._paused); } catch (err) { /* in-memory still works */ }
+    this.emit('log', { type: 'pause', message: 'paused: visitors held' });
+    return this.pauseReport();
+  }
+
+  resume() {
+    this._paused = null;
+    try { this.db.setMeta('pause', null); } catch (err) { /* ignore */ }
+    this.emit('log', { type: 'pause', message: 'resumed' });
+    return this._paused;
+  }
+
+  pauseReport() {
+    return { paused: !!this._paused, since: this._paused ? this._paused.at : null, note: this._paused ? this._paused.note : '' };
   }
 
   // -------------------------------------------------------------- burn/rotate

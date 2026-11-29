@@ -26,6 +26,26 @@ a cloud service.
 
 ---
 
+## 1a. Pause, backups, alerting
+
+- **Pause** (Overview) holds new visitors on a "back shortly" 503 page. Replays
+  and logins already in progress still work, keepalive keeps running, DNS and
+  certs are untouched. Resume is one click. Prefer it to stopping the box: the
+  dashboard dies with the box and only SSH or the provider panel can start it.
+- **Backups** run nightly at ~04:17 to `/opt/aitm-phisher/backups`
+  (`aitm-backup.timer`, 7-day retention, gzipped SQLite online backups). They live
+  outside `./data`, so a wipe of the live DB does not take them. Copy one off the
+  box occasionally with `scp`.
+- **Alerting**: the watchdog checks healthz, disk and certificate every 5 minutes
+  (`aitm-watchdog.timer`). Set `AITM_ALERT_WEBHOOK` (Discord/Slack webhook URL) in
+  `/etc/aitm/alert.env`, root-owned, out of the repo. Without it the watchdog only
+  writes to the journal.
+- **Dashboard lockout**: 5 bad passwords from one IP parks it for 15 minutes
+  (`AITM_LOGIN_MAX`, `AITM_LOGIN_BLOCK_MS`). Behind Cloudflare the key is
+  `CF-Connecting-IP`.
+
+---
+
 ## 2. Accounts & prerequisites (one time)
 
 | Need | Where | Notes |

@@ -1,0 +1,7 @@
+[Unit]
+Description=Sable health watchdog (engine, disk, certificate)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/aitm-phisher/scripts/watchdog.sh

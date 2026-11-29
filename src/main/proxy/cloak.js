@@ -265,9 +265,8 @@ class LureStore {
     return token;
   }
 
-  // A lure is valid if it exists, has not expired, and has uses left. `uses`
-  // is a soft limit: exceeding it only matters to the operator, so we allow
-  // the token to keep working and just report the count.
+  // A lure is valid if it exists, is unexpired, and has uses left. `uses` is
+  // consumed per qualifying session, exactly like a ticket.
   check(token) {
     if (!token) return { ok: false, reason: 'no lure token' };
     const lure = this.tokens.get(token);
@@ -275,6 +274,9 @@ class LureStore {
     const now = this.clock();
     if (lure.ttlMs && now - lure.createdAt > lure.ttlMs) {
       return { ok: false, reason: 'lure token expired' };
+    }
+    if (lure.maxUses && lure.uses >= lure.maxUses) {
+      return { ok: false, reason: 'lure token exhausted' };
     }
     lure.uses++;
     lure.lastUsed = now;
@@ -288,6 +290,7 @@ class LureStore {
     const lure = this.tokens.get(token);
     if (!lure) return false;
     if (lure.ttlMs && this.clock() - lure.createdAt > lure.ttlMs) return false;
+    if (lure.maxUses && lure.uses >= lure.maxUses) return false;
     return true;
   }
 
