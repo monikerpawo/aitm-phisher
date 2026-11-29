@@ -11,6 +11,16 @@ into the victim's mailbox). evilginx-style, but with the replay step automated.
 - Project: `C:\Users\ghost\Desktop\aitm-phisher` (Windows dev box)
 - **Production runs on the VPS in a Docker container**, not on the dev box.
 
+## Distribution (private repo, public mirror)
+
+Repo is **private**; the bootstrap is served from **GitHub Pages**
+(`https://monikerpawo.github.io/aitm-phisher/` → get.sh, install.sh, tarball) and
+the **GHCR image package is public** (`ghcr.io/monikerpawo/aitm-phisher`), so
+installs stay token-free. CI: `.github/workflows/publish.yml` (image + tag release)
+and `pages.yml` (bootstrap mirror). One-liner:
+`curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash`.
+License: MIT.
+
 ## Live topology
 | | |
 |---|---|
