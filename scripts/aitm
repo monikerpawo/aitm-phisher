@@ -71,7 +71,8 @@ ${B}Ops${R}
   aitm certs | renew | firewall on|off|status | proxy on|off|status
   aitm update | backup [file] | restore <file>
   aitm rotate <newdomain>   switch apex (NS already on Cloudflare)
-  aitm domain-remove [--zone] [--dry]   delete this zone's records (opt: the zone)
+  aitm domain-remove [zone] [--only apex,wild,hosts,acme] [--keep a,b] [--pick] [--zone-drop] [--dry]
+                           delete this zone's DNS (choose zone/records)
   aitm teardown [--keep-data] [--keep-domain]   firewall off + DNS + uninstall
   aitm uninstall [--purge]
 EOF
