@@ -949,7 +949,10 @@ class Engine extends EventEmitter {
         hook._zoneId = null;
       }
       try {
-        await this.issueCert({ domain: host, challenge: 'dns-01', altNames: [host] });
+        // HTTP-01, not DNS-01: Cloudflare does not serve a TXT at a proxied
+        // hostname, so `_acme-challenge.<proxied host>` is NXDOMAIN. The HTTP
+        // challenge rides through the proxy to this listener and renews fine.
+        await this.issueCert({ domain: host, challenge: 'http-01', altNames: [host] });
         notes.push('cert: issued');
       } finally {
         if (hook && saved) { hook.zone = saved.zone; hook.token = saved.token; hook._zoneId = saved.zid; }

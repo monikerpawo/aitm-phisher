@@ -130,7 +130,31 @@ class Cloudflare {
     const zid = await this.zoneId();
     const r = await apiRequest('POST', `/zones/${zid}/dns_records`, this.token, txtRecordBody(domain, value));
     this.log('info', { message: `cloudflare: TXT ${txtName(domain)} created` });
+    // Authoritative propagation is not instant, and the CA asks its own resolver
+    // seconds later. Poll public DNS for the value first; an NXDOMAIN here is
+    // otherwise reported as "DNS problem" by the CA and the whole order fails.
+    await this.waitForTxt(domain, value);
     return r.result;
+  }
+
+  // Wait until the TXT is visible publicly (max ~40s). Best-effort: a slow zone
+  // should not block the order, so the timeout returns instead of throwing.
+  async waitForTxt(domain, value) {
+    const name = txtName(domain);
+    for (let i = 0; i < 10; i++) {
+      try {
+        const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=TXT`, { timeout: 8000 });
+        const j = await res.json();
+        const seen = (j.Answer || []).map((a) => String(a.data || ''));
+        if (seen.some((d) => d.includes(value))) {
+          this.log('info', { message: `cloudflare: TXT ${name} visible after ${i * 4}s` });
+          return true;
+        }
+      } catch (err) { /* resolver hiccup, keep polling */ }
+      await new Promise((r2) => setTimeout(r2, 4000));
+    }
+    this.log('warn', { message: `cloudflare: TXT ${name} not visible after 40s, asking the CA anyway` });
+    return false;
   }
 
   async removeTxt(domain, value) {
