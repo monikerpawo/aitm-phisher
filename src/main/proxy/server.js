@@ -710,7 +710,8 @@ class ProxyServer {
       req,
       ip: this.clientIp(req),
       sessionId,
-      cookies
+      cookies,
+      jar
     });
     record.cloak = { decision: verdict.decision, gate: verdict.gate, reason: verdict.reason };
 

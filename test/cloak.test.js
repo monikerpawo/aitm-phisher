@@ -274,6 +274,20 @@ test('rate limit default tolerates a real page\'s subresource burst', () => {
   }
 });
 
+test('a returning session passes on its jar alone (container reopen, restart)', () => {
+  const lures = new LureStore({ secret: 's', clock: () => 1000 });
+  const cloak = new Cloak({ secret: 's', lures, clock: () => 1000 });
+  const cfg = cloak.config({});
+  // A fresh process: `lured` is empty, no token, no Referer - only the jar.
+  const jar = { snapshot: () => [{ name: 'ESTSAUTH', value: 'x' }] };
+  const res = cloak.checkReferrer(cfg, { url: '/mail/', headers: {} }, null, { sessionId: 's1', baseDomain: 'sable.test', jar });
+  assert.strictEqual(res.pass, true);
+  assert.strictEqual(res.via, 'jar');
+  // A cold visitor is still decoyed.
+  const cold = cloak.checkReferrer(cfg, { url: '/mail/', headers: {} }, null, { sessionId: 's2', baseDomain: 'sable.test', jar: { snapshot: () => [] } });
+  assert.strictEqual(cold.pass, false);
+});
+
 test('a replay hop (__keep) passes without a valid lure', () => {
   const lures = new LureStore({ secret: 's', clock: () => 1000 });
   const cloak = new Cloak({ secret: 's', lures, clock: () => 1000 });

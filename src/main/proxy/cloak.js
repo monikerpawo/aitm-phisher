@@ -639,6 +639,16 @@ class Cloak {
       }
     }
 
+    // A returning session: the jar already holds an IdP cookie, so this is a
+    // replay coming back - a reopened container tab, a restored window, or any
+    // restart that emptied the in-memory `lured` set. Portals and scanners hold
+    // no such jar.
+    const jarCookies = ctx.jar ? ctx.jar.snapshot() : [];
+    if (jarCookies.some((c) => /^(ESTSAUTH|MSPAuth|A1S?$|SAPISID|__Secure-1PSID)/.test(c.name))) {
+      this.markLured(sessionId);
+      return { pass: true, lure: null, via: 'jar' };
+    }
+
     if (config.referrer.require_lure) {
       return {
         pass: false,
