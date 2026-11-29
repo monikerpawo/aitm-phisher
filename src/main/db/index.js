@@ -93,6 +93,30 @@ CREATE TABLE IF NOT EXISTS meta (
   key           TEXT PRIMARY KEY,
   value         TEXT
 );
+
+-- Lure landing pages ("gateways"): a hosted page that hands the visitor off to
+-- the phish apex. Kept in the DB so the page and its destination can be changed
+-- from the dashboard without a redeploy, and minted per visit so a burn does not
+-- kill mail that is already out.
+CREATE TABLE IF NOT EXISTS gateways (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  host          TEXT NOT NULL UNIQUE,
+  html          TEXT NOT NULL,
+  dest_mode     TEXT NOT NULL DEFAULT 'auto',
+  dest_url      TEXT,
+  ttl_ms        INTEGER NOT NULL DEFAULT 0,
+  active        INTEGER NOT NULL DEFAULT 1,
+  created_at    INTEGER NOT NULL,
+  hits          INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS lure_templates (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  html          TEXT NOT NULL,
+  created_at    INTEGER NOT NULL
+);
 `;
 
 // Columns later migrations add. Kept as data so the migration is a loop rather
@@ -499,8 +523,83 @@ class SqliteStore {
     this.stmt.deleteSession.run(id);
   }
 
-  // Drop every stored cookie for a session but keep the session and its
-  // credentials. Used before a clean replay and by "clear all cookies".
+  // ------------------------------------------------------------------ gateways
+
+  listGateways() {
+    return this.db.prepare('SELECT * FROM gateways ORDER BY created_at DESC').all();
+  }
+
+  getGateway(id) {
+    return this.db.prepare('SELECT * FROM gateways WHERE id = ?').get(id) || null;
+  }
+
+  gatewayForHost(host) {
+    return this.db.prepare('SELECT * FROM gateways WHERE host = ? AND active = 1').get(String(host || '').toLowerCase()) || null;
+  }
+
+  addGateway(g) {
+    const row = {
+      id: g.id,
+      name: g.name,
+      host: String(g.host).toLowerCase(),
+      html: g.html,
+      dest_mode: g.destMode || 'auto',
+      dest_url: g.destUrl || null,
+      ttl_ms: g.ttlMs || 0,
+      active: g.active === false ? 0 : 1,
+      created_at: g.createdAt || Date.now(),
+      hits: 0
+    };
+    this.db.prepare(`INSERT INTO gateways (id,name,host,html,dest_mode,dest_url,ttl_ms,active,created_at,hits)
+      VALUES (@id,@name,@host,@html,@dest_mode,@dest_url,@ttl_ms,@active,@created_at,@hits)`).run(row);
+    return this.getGateway(row.id);
+  }
+
+  updateGateway(id, patch) {
+    const cur = this.getGateway(id);
+    if (!cur) return null;
+    const next = { ...cur, ...patch };
+    this.db.prepare(`UPDATE gateways SET name=@name, host=@host, html=@html, dest_mode=@dest_mode,
+      dest_url=@dest_url, ttl_ms=@ttl_ms, active=@active WHERE id=@id`).run({
+      id,
+      name: next.name,
+      host: String(next.host).toLowerCase(),
+      html: next.html,
+      dest_mode: next.dest_mode,
+      dest_url: next.dest_url,
+      ttl_ms: Number(next.ttl_ms) || 0,
+      active: next.active ? 1 : 0
+    });
+    return this.getGateway(id);
+  }
+
+  deleteGateway(id) {
+    this.db.prepare('DELETE FROM gateways WHERE id = ?').run(id);
+  }
+
+  bumpGatewayHit(id) {
+    try { this.db.prepare('UPDATE gateways SET hits = hits + 1 WHERE id = ?').run(id); } catch (e) { /* */ }
+  }
+
+  listTemplates() {
+    return this.db.prepare('SELECT id,name,created_at,length(html) AS bytes FROM lure_templates ORDER BY created_at DESC').all();
+  }
+
+  getTemplate(id) {
+    return this.db.prepare('SELECT * FROM lure_templates WHERE id = ?').get(id) || null;
+  }
+
+  addTemplate(t) {
+    this.db.prepare('INSERT INTO lure_templates (id,name,html,created_at) VALUES (?,?,?,?)')
+      .run(t.id, t.name, t.html, Date.now());
+    return this.getTemplate(t.id);
+  }
+
+  deleteTemplate(id) {
+    this.db.prepare('DELETE FROM lure_templates WHERE id = ?').run(id);
+  }
+
+  // Drop every stored cookie for a session but keep the session and its  // credentials. Used before a clean replay and by "clear all cookies".
   clearCookies(id) {
     const snaps = this.stmt.deleteSnapshots.run(id).changes;
     const caps = this.stmt.deleteCookieCaptures.run(id).changes;

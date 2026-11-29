@@ -1,0 +1,128 @@
+'use strict';
+
+// Gateways: a landing page on its own host that hands off to a fresh lure. The
+// page is stored in the DB and rendered per visit, so burning the apex does not
+// break mail already sent.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const https = require('node:https');
+
+const { Engine } = require('../src/main/engine');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function portPair(offset = 0) {
+  const base = 23000 + ((process.pid % 900) * 4) + offset;
+  return { httpPort: base, httpsPort: base + 1 };
+}
+
+function workspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-gw-'));
+  for (const d of ['data', 'certs', 'phishlets']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const f of fs.readdirSync(path.join(ROOT, 'phishlets')).filter((x) => /\.ya?ml$/i.test(x))) {
+    fs.copyFileSync(path.join(ROOT, 'phishlets', f), path.join(root, 'phishlets', f));
+  }
+  return root;
+}
+
+async function booted() {
+  const root = workspace();
+  const { httpPort, httpsPort } = portPair();
+  fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+    completed: true, baseDomain: 'sable.test', httpPort, httpsPort
+  }));
+  const engine = new Engine({
+    root, dataDir: path.join(root, 'data'), certDir: path.join(root, 'certs'),
+    phishletDir: path.join(root, 'phishlets'), openExternal: async () => {}
+  });
+  await engine.start();
+  return engine;
+}
+
+function get(port, host, pathname) {
+  return new Promise((resolve, reject) => {
+    const req = https.request({ host: '127.0.0.1', port, path: pathname, rejectUnauthorized: false, headers: { host } }, (res) => {
+      let body = '';
+      res.on('data', (d) => { body += d; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('a gateway page is hardened and points at a fresh lure', async () => {
+  const engine = await booted();
+  try {
+    const gw = engine.createGateway({ name: 'inv', host: 'go.other.test' });
+    const page = engine.gatewayPage(gw);
+    assert.match(page.html, /name="robots" content="noindex,nofollow"/i);
+    assert.match(page.html, /rel="icon" href="\/favicon.ico"/i);
+    assert.match(page.html, /<noscript>/i);
+    // The destination is a real lure on the phish host, embedded base64.
+    assert.match(page.dest, /^https:\/\/[a-z0-9.-]+\.sable\.test\/\?l=[A-Za-z0-9_-]+$/);
+    const decoded = Buffer.from(/([A-Za-z0-9+/=]{16,})/.exec(page.html.split('enc":"')[1])[1] || '', 'base64').toString();
+    assert.strictEqual(decoded, page.dest);
+    assert.ok(engine.lures.list().some((l) => page.dest.endsWith(l.token)), 'the token is a real lure');
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('two visits mint different tokens (a burn cannot kill sent mail)', async () => {
+  const engine = await booted();
+  try {
+    const gw = engine.createGateway({ name: 'inv', host: 'go.other.test' });
+    const a = engine.gatewayPage(gw).dest;
+    const b = engine.gatewayPage(gw).dest;
+    assert.notStrictEqual(a, b);
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('fixed mode uses the operator URL verbatim', async () => {
+  const engine = await booted();
+  try {
+    const gw = engine.createGateway({ name: 'fix', host: 'go.other.test', destMode: 'fixed', destUrl: 'https://elsewhere.test/x?y=1' });
+    assert.strictEqual(engine.gatewayPage(gw).dest, 'https://elsewhere.test/x?y=1');
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('the proxy serves the gateway host with robots and favicon', async () => {
+  const engine = await booted();
+  try {
+    engine.createGateway({ name: 'inv', host: 'go.other.test' });
+    const port = engine.httpsPort;
+    const page = await get(port, 'go.other.test', '/');
+    assert.strictEqual(page.status, 200);
+    assert.match(page.body, /noindex/);
+    assert.strictEqual(page.headers['cache-control'], 'no-store');
+    const robots = await get(port, 'go.other.test', '/robots.txt');
+    assert.match(robots.body, /Disallow: \//);
+    const icon = await get(port, 'go.other.test', '/favicon.ico');
+    assert.strictEqual(icon.headers['content-type'], 'image/png');
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('moving a gateway changes the host it answers on', async () => {
+  const engine = await booted();
+  try {
+    const gw = engine.createGateway({ name: 'inv', host: 'go.other.test' });
+    // DNS/cert are best-effort without a token, so just assert the host moved.
+    const moved = await engine.moveGateway(gw.id, 'go.newhost.test');
+    assert.strictEqual(moved.gateway.host, 'go.newhost.test');
+    assert.strictEqual(engine.gatewayForHost('go.other.test'), null);
+    assert.ok(engine.gatewayForHost('go.newhost.test'));
+  } finally {
+    await engine.stop();
+  }
+});

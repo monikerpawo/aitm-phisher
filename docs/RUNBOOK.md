@@ -26,8 +26,28 @@ a cloud service.
 
 ---
 
-## 1a. Pause, backups, alerting
+## 1a. Gateways (landing pages)
 
+A gateway is a landing page served by the engine on its **own domain**, so mail
+carries only that domain and the phish apex never appears in the message. Each
+visit mints a fresh lure, so a burn no longer invalidates mail already sent (a
+clicks during a burn is still decoyed, by design; it works again after unburning
+or rotating).
+
+- **Gateways → New**: name, host (a domain that is not the phish apex), template.
+- Destination: *auto-mint* (recommended) or a *fixed URL*. The fixed mode points
+  at any external URL verbatim.
+- **Move host** re-points the gateway: it writes a proxied A record and orders a
+  DNS-01 cert. Both are best-effort and the failure reason is reported — a zone
+  that is not in this Cloudflare account (or a token without scope on it) has to
+  be handled by hand.
+- Templates hold the LureForge HTML; a gateway is seeded from one. The engine
+  injects `noindex`, a favicon, a `<noscript>` fallback and a live countdown, and
+  rewrites the destination per render, so re-pasting HTML is enough to change a
+  page.
+- Serve `/robots.txt` (`Disallow: /`) and `/favicon.ico` automatically.
+
+## 1a. Pause, backups, alerting
 - **Pause** (Overview) holds new visitors on a "back shortly" 503 page. Replays
   and logins already in progress still work, keepalive keeps running, DNS and
   certs are untouched. Resume is one click. Prefer it to stopping the box: the

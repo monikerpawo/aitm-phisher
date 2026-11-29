@@ -284,6 +284,9 @@ class ProxyServer {
     // Engine; absent in a bare ProxyServer (smokes), so burn is a no-op there.
     this.burnState = options.burnState || (() => null);
     this.pauseState = options.pauseState || (() => null);
+    // Gateway landing pages (see serveGateway).
+    this.gatewayFor = options.gatewayFor || null;
+    this.gatewayRender = options.gatewayRender || null;
     // Lifetime stamped on upstream cookies that arrive without one, so a replayed
     // login does not vanish with the tab. Mirrors the live-plant horizon.
     this.cookieLifetimeMs = Number(options.cookieLifetimeMs) ||
@@ -538,6 +541,36 @@ class ProxyServer {
     return this.handleSecure(req, res, record, host, url);
   }
 
+  // Gateway hosts: the stored landing page, its support files, and nothing else.
+  serveGateway(req, res, record, gw, url) {
+    const pathOnly = String(url || '/').split('?')[0];
+    record.phishlet = 'gateway';
+    record.status = 200;
+    if (pathOnly === '/robots.txt') {
+      const body = 'User-agent: *\nDisallow: /\n';
+      res.writeHead(200, { 'content-type': 'text/plain', 'content-length': Buffer.byteLength(body), 'cache-control': 'no-store' });
+      return res.end(body);
+    }
+    if (pathOnly === '/favicon.ico' || pathOnly === '/apple-touch-icon.png') {
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': FAVICON_PNG.length, 'cache-control': 'public, max-age=3600' });
+      return res.end(FAVICON_PNG);
+    }
+    if (pathOnly !== '/') {
+      // Single-page: anything else is the page itself (keeps deep links working).
+      record.note = 'gateway: path fallback';
+    }
+    const page = this.gatewayRender(gw);
+    const body = Buffer.from(page.html, 'utf8');
+    res.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': body.length,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin'
+    });
+    return res.end(body);
+  }
+
   handleSecure(req, res, record, host, url) {
     // Operator dashboard first: `admin.<baseDomain>` would otherwise match the
     // drift rule and be proxied to Microsoft. Served through this same TLS
@@ -547,6 +580,13 @@ class ProxyServer {
       record.status = 0;
       record.phishlet = 'admin';
       return this.handleAdminLocal(req, res);
+    }
+
+    // Gateway page: a lure landing on its own host, served before phishlet
+    // resolution because the host belongs to no phishlet.
+    if (this.gatewayFor) {
+      const gw = this.gatewayFor(host);
+      if (gw) return this.serveGateway(req, res, record, gw, url);
     }
 
     const phishlet = this.phishletForHost(host);
