@@ -16,6 +16,7 @@
     phishlets: { loaded: [], errors: [], files: [] },
     editor: { name: null, saved: '', dirty: false },
     lures: [],
+    burn: null,
     log: [],
     engineLog: []
   };
@@ -80,6 +81,7 @@
       tab.classList.add('active');
       $(`#pane-${tab.dataset.tab}`).classList.add('active');
       if (tab.dataset.tab === 'lures') renderLures();
+      if (tab.dataset.tab === 'burn') refreshBurn();
       if (tab.dataset.tab === 'devicecode') { dcRefresh().then(renderDcConfig); dcEnsureTicker(); }
       if (tab.dataset.tab === 'log') renderLog();
     });
@@ -266,6 +268,7 @@
         </div>
         <div class="actions">
           <button class="btn" id="act-live">Open live session</button>
+          <button class="btn ghost" id="act-live-copy" title="Copy the injector link - paste it into the browser container you want the jar planted in">Copy live link</button>
           <button class="btn ghost" id="act-cookies">Export cookies.txt</button>
           <button class="btn ghost" id="act-curl">Export curl</button>
           <button class="btn ghost" id="act-json">Copy JSON</button>
@@ -325,6 +328,16 @@
         toast(`Live link opened (${res.cookieCount} cookies, expires in ${Math.round(res.expiresInMs / 1000)}s)`);
       } catch (err) {
         toast(`Open live failed: ${err.message}`, true);
+      }
+    });
+
+    $('#act-live-copy').addEventListener('click', async () => {
+      try {
+        const res = await window.api.sessions.liveLink(d.id);
+        await window.api.clipboard(res.url);
+        toast(`Live link copied (${res.cookieCount} cookies, valid ${Math.round(res.expiresInMs / 1000)}s) - paste it in the container you want`);
+      } catch (err) {
+        toast(`Copy live link failed: ${err.message}`, true);
       }
     });
 
@@ -552,6 +565,68 @@
       toast(`Create failed: ${err.message}`, true);
     }
   });
+
+  // ------------------------------------------------------------------ burn
+
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
+  }
+
+  async function refreshBurn() {
+    try { state.burn = await window.api.burn.status(); } catch (err) { state.burn = { active: false }; }
+    renderBurn();
+  }
+
+  function renderBurn() {
+    const body = $('#burn-state');
+    if (!body) return;
+    const b = state.burn || { active: false, safe: true, ready: 0, inFlight: 0, revoked: 0 };
+    const base = (state.status && state.status.baseDomain) || '';
+    body.textContent = b.active
+      ? `${base} is BURNING — new visitors are decoyed. ${b.safe ? 'Drained: safe to rotate.' : 'Draining: ' + fmtDur(b.secondsLeft) + ' left, ' + b.inFlight + ' session(s) in flight.'}`
+      : `${base} is live. Burn revokes every open lure and decoys new visitors so in-flight logins finish before you rotate.`;
+    const burn = $('#btn-burn');
+    const unburn = $('#btn-unburn');
+    if (burn) burn.hidden = !!b.active;
+    if (unburn) unburn.hidden = !b.active;
+    const kpis = $('#burn-kpis');
+    if (kpis) {
+      kpis.innerHTML = b.active
+        ? `<span class="badge warn">drain ${b.safe ? 'safe' : fmtDur(b.secondsLeft)}</span>
+           <span class="badge ok">${b.ready} ready to replay</span>
+           <span class="badge ${b.inFlight ? 'warn' : ''}">${b.inFlight} in flight</span>
+           <span class="badge">${b.revoked} lure(s) revoked</span>`
+        : `<span class="badge ok">${state.sessions.filter((s) => s.ready).length} ready to replay</span>
+           <span class="badge">${state.lures.length} open lure(s)</span>`;
+    }
+    const tb = $('#burn-lures') && $('#burn-lures tbody');
+    if (tb) {
+      tb.innerHTML = state.lures.length
+        ? state.lures.map((l) => `<tr><td>${esc(l.label || '-')}</td><td>${l.uses}${l.maxUses ? ' / ' + l.maxUses : ''}</td></tr>`).join('')
+        : '<tr><td colspan="2" class="muted small">No open lures.</td></tr>';
+    }
+  }
+
+  $('#btn-burn').addEventListener('click', () => {
+    if (!window.confirm('Burn the apex? Every open lure is revoked and new visitors are decoyed.')) return;
+    window.api.burn.start({})
+      .then(() => refreshLures())
+      .then(refreshBurn)
+      .then(() => toast('Apex burned — new visitors are decoyed'))
+      .catch((err) => toast(`Burn failed: ${err.message}`, true));
+  });
+  $('#btn-unburn').addEventListener('click', () => {
+    window.api.burn.end()
+      .then(refreshBurn)
+      .then(() => toast('Burn cleared — new visitors admitted again'))
+      .catch((err) => toast(`Failed: ${err.message}`, true));
+  });
+  window.api.on('engine:burn', (report) => { state.burn = report || { active: false }; renderBurn(); });
+  setInterval(() => {
+    if (document.getElementById('pane-burn').classList.contains('active')) refreshBurn();
+  }, 4000);
 
   // -------------------------------------------------------------------- log
 

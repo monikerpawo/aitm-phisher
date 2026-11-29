@@ -10,7 +10,9 @@ const os = require('os');
 const path = require('path');
 
 function dataRoot() {
-  if (process.env.SABLE_HOME) return process.env.SABLE_HOME;
+  // `AITM_HOME` is the pre-rename name; a box deployed then still sets it.
+  const home = process.env.SABLE_HOME || process.env.AITM_HOME;
+  if (home) return home;
   if (process.platform === 'win32' && process.env.APPDATA) {
     return path.join(process.env.APPDATA, 'Sable');
   }

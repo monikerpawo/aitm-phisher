@@ -104,6 +104,7 @@ function wireEngine() {
   engine.on('started', (status) => send('engine:status', status));
   engine.on('stopped', () => send('engine:status', { started: false }));
   engine.on('devicecode', (update) => send('engine:devicecode', update));
+  engine.on('burn', (report) => send('engine:burn', report));
 }
 
 function registerIpc() {
@@ -140,6 +141,9 @@ function registerIpc() {
   ipcMain.handle('lures:list', () => (engine ? engine.listLures() : []));
   ipcMain.handle('lures:create', (_e, spec) => engine.createLure(spec));
   ipcMain.handle('lures:revoke', (_e, token) => engine.revokeLure(token));
+  ipcMain.handle('burn:status', () => (engine ? engine.burnReport() : { active: false }));
+  ipcMain.handle('burn:start', (_e, opts) => engine.burn(opts || {}));
+  ipcMain.handle('burn:end', () => engine.endBurn());
 
   ipcMain.handle('sessions:list', (_e, { limit = 200, offset = 0 } = {}) =>
     (engine ? engine.listSessions(limit, offset) : []));
@@ -163,6 +167,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('sessions:openLive', (_e, id) => engine.openLiveSession(id));
+  ipcMain.handle('sessions:liveLink', (_e, id) => engine.mintLiveLink(id));
 
   ipcMain.handle('certs:list', () => (engine ? engine.certReport() : []));  ipcMain.handle('certs:ca', () => (engine ? engine.caPem() : null));
   ipcMain.handle('certs:issue', (_e, spec) => engine.issueCert(spec || {}));

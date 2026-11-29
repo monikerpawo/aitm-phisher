@@ -109,6 +109,17 @@ test('a captured lifetime is honoured, floored so a short nonce survives the rep
   await store.stop();
 });
 
+test('a copied link keeps its longer window even when the store default is short', async () => {
+  let now = 1000;
+  const store = new LiveSessionStore({ ttlMs: 50, clock: () => now });
+  await store.start();
+  const token = store.register({ cookies: [], targetUrl: 'https://login.sable.test/', ttlMs: 5000 });
+  now += 1000;
+  const res = await get(store.url(token));
+  assert.strictEqual(res.status, 200, 'still usable past the store default');
+  await store.stop();
+});
+
 // A long-lived lab accumulates a fat cookie jar and the browser sends all of it
 // to the injector too; the 16 KB default made the one-shot link itself 431.
 test('a fat cookie header does not 431 the injector', async () => {

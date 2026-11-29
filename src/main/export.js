@@ -167,7 +167,7 @@ class LiveSessionStore {
     return now + this.persistMs;
   }
 
-  register({ cookies, targetUrl, phishHost }) {
+  register({ cookies, targetUrl, phishHost, ttlMs }) {
     const token = crypto.randomBytes(16).toString('base64url');
     this.tokens.set(token, {
       token,
@@ -175,6 +175,9 @@ class LiveSessionStore {
       targetUrl: targetUrl || `https://${phishHost}/`,
       phishHost: phishHost || '',
       createdAt: this.clock(),
+      // Copy-then-paste needs a longer window than a click-through open; an
+      // entry may override the store default.
+      ttlMs: ttlMs || null,
       used: false
     });
     return token;
@@ -188,7 +191,7 @@ class LiveSessionStore {
     const entry = this.tokens.get(token);
     if (!entry) return { ok: false, reason: 'unknown token' };
     if (entry.used) return { ok: false, reason: 'token already used' };
-    if (this.clock() - entry.createdAt > this.ttlMs) {
+    if (this.clock() - entry.createdAt > (entry.ttlMs || this.ttlMs)) {
       this.tokens.delete(token);
       return { ok: false, reason: 'token expired' };
     }

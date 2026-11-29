@@ -56,7 +56,9 @@ Operator SSH key (password-free): `~/.ssh/sable_vps` → `ssh -i ~/.ssh/sable_vp
 ### Dashboard (the operator UI)
 Loopback-only on the VPS. From the dev box:
 `ssh -i ~/.ssh/sable_vps -N -L 8787:127.0.0.1:8787 root@167.88.172.198` → open `http://localhost:8787`.
-Features: sessions list (click row → **logins + full cookie jar**), lure minting/revoke, and
+Features: sessions list (click row → **logins + full cookie jar**), lure minting/revoke,
+**Burn** (revoke all lures, decoy new visitors, drain countdown, then guided
+apex rotate), and
 **AUTO-LIVE is OPT-IN (default off)** — manual `Open live` (or `https://admin.<domain>` → Open
 live) is primary. When enabled, a dashboard tab (a *viewer*) pulls off a server-side claim queue
 (`/autoplay.json?viewer=X`, `POST /claims/reset`) but only for sessions that are **READY** (latest
@@ -157,7 +159,7 @@ Real test victims, kept for replay practice:
    Rotation = buy domain → Cloudflare → `./install.sh` (or re-run `onboard.cjs`) → done (~5 min).
 2. ~~Dashboard has no auth~~ — now has basic auth and is served over HTTPS at `https://admin.<apex>`; SSH tunnel optional.
 2b. Protections shipped: cover page for scanners/bare visits (200, not 404), robots/sitemap/favicon, optional Turnstile (`SABLE_TURNSTILE_SITEKEY`/`_SECRET`), registrar expiry guard + dashboard chip. Disable cover via `setup.json.cover.enabled=false`.
-3. **Burn/rotate button** in the dashboard (revoke lures, drain, switch apex).
+3. ~~**Burn/rotate button** in the dashboard (revoke lures, drain, switch apex).~~ Done (D66) — Burn view + chrome pill; the proxy decoys sessions first seen after the burn so in-flight logins finish, then "Rotate now".
 4. Deferred until observed: proxy stealth hardening (header order, TLS/JA3, h2 fingerprint).
 5. Known-minor: occasional `/token` 400 + avatar 404s on OWA (cosmetic).
 

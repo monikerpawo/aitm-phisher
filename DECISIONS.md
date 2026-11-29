@@ -924,3 +924,22 @@ Marine Power, mike -> URAL).
 
 
 
+
+## D66 - Burn/rotate is one guided control, keyed on session first-seen
+
+Rotating the apex while victims are mid-login loses them, and revoking lures
+by hand one at a time is error-prone, so the two are one flow: **Burn** =
+revoke every open lure + decoy new visitors, **drain** = wait for in-flight
+logins, **rotate** = the existing `domain-ops.rotate`.
+
+Newness is decided by `ProxyServer.sessionFirstSeen` (first request of a
+session id), compared to the burn's `since`. A session first seen at/after
+the burn is decoyed; one seen earlier passes so its login completes and its
+jar is kept. `db.hasSession` was rejected as the test: rows only appear on
+first capture, so a login already mid-flow would be decoyed.
+
+Burn state is persisted (DB meta `burn`) and kept in memory for the proxy hot
+path. `session-ready.js` is shared so the drain's READY count can never drift
+from the dashboard badge. Alternative: a per-lure revoke-all button only
+(rejected - no drain awareness, and the proxy kept admitting new victims).
+

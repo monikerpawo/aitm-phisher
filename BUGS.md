@@ -52,8 +52,24 @@ Status: `open` > `doing` > `done`. Only take the top `open` item.
 - **Fix/verify:** ship the current `rewrite.js`. `cdn-dynmedia-1.microsoft.com` ->
   `cdn-dynmedia-1.<apex>`, `uhf.*`/`wcpstatic.*` likewise; no 502/ENOTFOUND on the CDN hosts.
 
-## 4. [open] Burn/rotate control in the dashboard
+## 4. [done] Burn/rotate control in the dashboard
 Revoke lures, stop new captures, drain countdown, guided apex rotation.
+- **Cause (gap):** lures could only be revoked one at a time
+  (`/api/lure/revoke`), rotation existed (`domain-ops.rotate` via
+  `/api/domain/rotate`), but nothing tied them: no single burn, no signal that
+  new victims must stop, no drain awareness, and the proxy had no "burning"
+  notion so new logins kept arriving during the switch.
+- **Fix:** the engine owns persisted burn state (`burn`/`endBurn`/`burnReport`,
+  meta `burn`); `burn()` revokes every open lure. The proxy decoys any session
+  first seen at/after the burn (in-flight logins pass, tracked by
+  `sessionFirstSeen`). Dashboard gets a **Burn** view + chrome pill + drain
+  countdown + "Rotate now" (existing rotate flow). Shared `session-ready.js`
+  keeps the drain's READY count identical to the badge.
+- **Verified:** `test/burn.test.js` (revoke-all, persistence across restart,
+  proxy decides on first-seen), suite 400/400; live smoke of
+  `/api/burn/start|.json|/end` revokes lures and reports a countdown.
+- **Do not:** gate on `db.hasSession` — session rows only exist after a
+  capture, so that would decoy a login already mid-flow. First-seen is the line.
 
 ## 5. [done] Copilot refresh loop as a live target
 Outlook (`live_target`) works around it; Copilot still re-auths in a loop.

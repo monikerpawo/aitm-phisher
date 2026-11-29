@@ -206,3 +206,41 @@ test('open live session re-scopes captured cookies onto the current apex', async
     await engine.stop();
   }
 });
+
+test('copy live link mints without opening and outlives the click-through window', async () => {
+  const root = workspace();
+  const { httpPort, httpsPort } = portPair(7);
+  fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+    completed: true, baseDomain: 'newzone.example', httpPort, httpsPort
+  }));
+  let opened = 0;
+  const engine = new Engine({
+    root,
+    dataDir: path.join(root, 'data'),
+    certDir: path.join(root, 'certs'),
+    phishletDir: path.join(root, 'phishlets'),
+    openExternal: async () => { opened++; }
+  });
+  await engine.start();
+  try {
+    const at = Date.now();
+    const sid = 's-copy-link';
+    engine.db.ensureSession({ sessionId: sid, phishlet: 'microsoft', host: 'login.newzone.example', at, ip: '1.2.3.4', ua: 'x', referer: '' });
+    engine.db.addSnapshot({ sessionId: sid, at, reason: 'credential', cookies: [
+      { name: 'ESTSAUTH', value: 'v', domain: 'newzone.example', path: '/', secure: true, httpOnly: true }
+    ] });
+    engine.db.markCaptured(sid, at);
+
+    const res = await engine.mintLiveLink(sid);
+    assert.strictEqual(opened, 0, 'copying must not open a browser');
+    assert.match(res.url, /\/open\//);
+    assert.strictEqual(res.expiresInMs, Engine.COPY_LINK_TTL_MS);
+    assert.ok(Engine.COPY_LINK_TTL_MS > engine.live.ttlMs, 'longer than the click-through window');
+    assert.strictEqual([...engine.live.tokens.values()].pop().ttlMs, Engine.COPY_LINK_TTL_MS);
+
+    await engine.openLiveSession(sid);
+    assert.strictEqual(opened, 1, 'open still opens');
+  } finally {
+    await engine.stop();
+  }
+});

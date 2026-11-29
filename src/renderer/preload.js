@@ -26,12 +26,19 @@ contextBridge.exposeInMainWorld('api', {
     revoke: (token) => ipcRenderer.invoke('lures:revoke', token)
   },
 
+  burn: {
+    status: () => ipcRenderer.invoke('burn:status'),
+    start: (opts) => ipcRenderer.invoke('burn:start', opts),
+    end: () => ipcRenderer.invoke('burn:end')
+  },
+
   sessions: {
     list: (opts) => ipcRenderer.invoke('sessions:list', opts),
     detail: (id) => ipcRenderer.invoke('sessions:detail', id),
     export: (id, format) => ipcRenderer.invoke('sessions:export', { id, format }),
     saveExport: (id, format) => ipcRenderer.invoke('sessions:saveExport', { id, format }),
-    openLive: (id) => ipcRenderer.invoke('sessions:openLive', id)
+    openLive: (id) => ipcRenderer.invoke('sessions:openLive', id),
+    liveLink: (id) => ipcRenderer.invoke('sessions:liveLink', id)
   },
 
   certs: {
@@ -76,7 +83,7 @@ contextBridge.exposeInMainWorld('api', {
   on: (channel, handler) => {
     const allowed = new Set([
       'engine:log', 'engine:request', 'engine:capture', 'engine:sessions',
-      'engine:phishlets', 'engine:status', 'engine:devicecode'
+      'engine:phishlets', 'engine:status', 'engine:devicecode', 'engine:burn'
     ]);
     if (!allowed.has(channel)) throw new Error(`channel not allowed: ${channel}`);
     const wrapped = (_event, payload) => handler(payload);

@@ -26,6 +26,7 @@
     <button class="tab" data-tab="devicecode" role="tab">Device code</button>
     <button class="tab" data-tab="phishlets" role="tab">Phishlets</button>
     <button class="tab" data-tab="lures" role="tab">Lures</button>
+    <button class="tab" data-tab="burn" role="tab">Burn</button>
     <button class="tab" data-tab="log" role="tab">Request log</button>
   </nav>
 
@@ -134,6 +135,29 @@
             <thead>
               <tr><th>Label</th><th>Phishlet</th><th>URL</th><th>Uses</th><th></th></tr>
             </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Burn / rotate --------------------------------------------------- -->
+    <section class="pane" id="pane-burn">
+      <div class="split">
+        <div class="card wide">
+          <h2>Burn &amp; rotate</h2>
+          <p class="muted small" id="burn-state">…</p>
+          <div class="row">
+            <button class="btn danger" id="btn-burn">Burn apex</button>
+            <button class="btn ghost" id="btn-unburn" hidden>Stop burning</button>
+          </div>
+          <div class="burn-kpis" id="burn-kpis" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"></div>
+        </div>
+
+        <div class="card wide">
+          <h2>Open lures</h2>
+          <table class="table" id="burn-lures">
+            <thead><tr><th>Label</th><th>Uses</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
