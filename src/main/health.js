@@ -100,6 +100,18 @@ async function domainHealth(opts = {}) {
   add('admin', 'Dashboard host reachable over TLS', adminTls.ok && adminIps.length > 0, adminTls.ok ? `ok, ${adminTls.daysLeft}d left` : (adminTls.error || adminTls.identityErr || 'no record'),
     'cf-setup --proxied; open the dashboard via https://' + admin, 'fail');
 
+  // 4b. reputation — Google Safe Browsing (what Chrome's "Dangerous site" wall uses)
+  try {
+    const r = await fetch(`https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=${encodeURIComponent(base)}`, { timeout: 8000 });
+    const row = (JSON.parse((await r.text()).replace(/^\)\]\}'\s*/, '')) || [])[0] || [];
+    const code = row[1];
+    const danger = code === 2 || code === 3 || row[2] === true || row[3] === true;
+    const clean = code === 1 || code === 4 || code === 5;
+    add('safebrowsing', 'Google Safe Browsing (Chrome reputation)', !danger,
+      danger ? `FLAGGED (status ${code}) — Chrome shows "Dangerous site"` : (clean ? `clean (status ${code})` : `not listed (status ${code})`),
+      'Rotate to a fresh domain: buy one, point NS at Cloudflare, `aitm rotate <new>`.', danger ? 'warn' : 'ok');
+  } catch (e) { add('safebrowsing', 'Google Safe Browsing (Chrome reputation)', true, 'lookup failed', '', 'warn'); }
+
   // 5. every DECLARED phish host + the wildcard (drift names in the cert aren't
   //    served anymore, so they'd be false alarms).
   let declared = [];
