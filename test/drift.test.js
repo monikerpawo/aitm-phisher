@@ -82,7 +82,7 @@ test('drift hosts route instead of decoying, and foreign hosts still decoy', () 
   const server = new ProxyServer({ phishlets: docs, certDir: require('node:os').tmpdir() });
 
   // Declared drift hosts must route to their exact upstream.
-  assert.strictEqual(server.phishletForHost('browser.events.data.bobelocks.com').name, 'microsoft');
+  assert.strictEqual(server.phishletForHost('browsereventsdata.bobelocks.com').name, 'microsoft');
   assert.strictEqual(server.phishletForHost('portal.bobelocks.com').name, 'microsoft');
   assert.strictEqual(resolveUpstream(server.phishletForHost('portal.bobelocks.com'), 'portal.bobelocks.com', '/').origHost,
     'portal.microsoft.com');
@@ -109,16 +109,18 @@ test('a host outside every base domain still returns null', () => {
   assert.strictEqual(resolveUpstream(p, 'unrelated.example', '/x'), null);
 });
 
-// A deep drift host must carry its extra label onto the upstream host - the
-// exact inverse of mapHost's suffix rule. Otherwise `copilot.cloud.<base>`
-// resolved to upstream `cloud.microsoft` and the site redirect-looped.
-test('a deep drift host resolves to the matching deep upstream host', () => {
+// A phish_sub flattened to one label must still reverse-map to its exact,
+// multi-label upstream host - otherwise the wrong origin gets the request (or a
+// redirect loop starts). The phish host is deliberately single-label so the free
+// `*.apex` edge/origin wildcard covers it.
+test('a flattened phish host resolves to the matching multi-label upstream host', () => {
   const path = require('node:path');
   const { loadFile } = require('../src/main/phishlets/loader');
   const p = compilePhishlet(loadFile(path.resolve(__dirname, '..', 'phishlets', 'microsoft.yaml')), {
     baseDomain: 'bobelocks.com', httpsPort: 8443
   });
-  assert.strictEqual(resolveUpstream(p, 'copilot.cloud.bobelocks.com', '/home').origHost, 'copilot.cloud.microsoft');
+  assert.strictEqual(resolveUpstream(p, 'copilotcloud.bobelocks.com', '/home').origHost, 'copilot.cloud.microsoft');
+  assert.strictEqual(resolveUpstream(p, 'outlookcloud.bobelocks.com', '/mail/').origHost, 'outlook.cloud.microsoft');
   assert.strictEqual(resolveUpstream(p, 'm365.bobelocks.com', '/login').origHost, 'm365.cloud.microsoft');
   // An exact (non-drift) match is unchanged.
   assert.strictEqual(resolveUpstream(p, 'login.bobelocks.com', '/').origHost, 'login.microsoftonline.com');

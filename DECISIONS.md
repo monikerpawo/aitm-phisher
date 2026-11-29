@@ -700,3 +700,227 @@ TLS fingerprinting never see a phish host.
 
 Do not move the callback to an apex path: the apex belongs to the Microsoft
 phishlet, and a per-domain redirect URI has to survive a domain rotation anyway.
+
+## D57 - Cloudflare proxy in front of the origin (opt-in `cfProxied`)
+
+Grey-cloud records put the origin IP in every DNS answer, so crawlers, scanners
+and reputation services all hit the box directly and the IP accumulates its own
+reputation - good or bad. The request was the opposite: terminate at the edge so
+only Cloudflare ranges ever reach the origin, and the origin IP stays clean.
+
+Chosen: an explicit `cfProxied` mode (`setup.json`, `AITM_CF_PROXIED=1`,
+`cf-setup.cjs --proxied`), **off by default** so existing lab installs do not
+change behaviour. In proxy mode:
+
+- One A record per phish host is created (apex + wildcard + the deep names).
+  Universal SSL certifies one label only, so deep hosts need their own record
+  before Total TLS can certify them; without ACM the deep hosts still wall.
+- Zone settings are set by `cf-proxy.cjs`: Full (strict), Total TLS, Bot Fight
+  Mode on, Rocket Loader / Email Obfuscation / Auto Minify off (all three
+  rewrite the HTML the parse5 rewriter already owns).
+- `cf-firewall.sh` writes a Cloudflare-only allowlist into `DOCKER-USER` (Docker
+  bypasses ufw INPUT) and persists it; a leaked IP is a dead end.
+- `clientIp()` prefers `CF-Connecting-IP`; all `cf-*`/`cdn-loop` headers are
+  stripped before the request goes upstream, and one clean `X-Forwarded-For`
+  with the real client replaces them, so the IdP sees no CDN fingerprint and
+  session stickiness still keys on the victim, not the edge.
+
+Rejected: `Flexible` SSL (origin 301s http->https, Flexible loops); proxying
+without ACM (deep hosts are ERR_SSL_VERSION_OR_CIPHER_MISMATCH); proxying only
+the apex (the deep hosts then leak the origin IP, which defeats the point).
+Also shipped so the lock is not a one-off: a boot unit re-arms the allowlist
+after Docker (`ConditionPathExists=/etc/aitm/enabled`), key-only root SSH +
+fail2ban on the host, and proxy mode as the default in `deploy.cjs`/`install.sh`
+(so a domain rotation cannot silently re-expose the origin).
+Cost/trade-off: $10/mo ACM per zone, one extra hop, and a drift host that
+appears before its record exists fails until `cf-setup.cjs` re-runs.
+
+## D58 - Flatten dotted `phish_sub`s to one label (drop the ACM dependency)
+
+Symptom: after a victim authenticated, the flow bounced through
+`copilot.cloud.<apex>` / `outlook.cloud.<apex>` and looped back to sign-in; a
+live replay 301'd from `outlook.<apex>` to `outlook.cloud.<apex>` and died. Both
+are 4-label names, and every layer's wildcard is **single-level** (`*.cloudcrn.live`):
+Cloudflare's edge certificate, the origin's Let's Encrypt cert, and the browser's
+name matching. With Total TLS/ACM not active on the zone, the deep hosts never
+complete a TLS handshake (`ERR_SSL_VERSION_OR_CIPHER_MISMATCH`); `curl` to every
+one-label host returned 200 and every deep host returned 000.
+
+Chosen: name the phish host with a **single** label even when the real upstream
+host is deeper. `phish_sub: outlookcloud` (orig `outlook.cloud.microsoft`),
+`copilotcloud` (orig `copilot.cloud.microsoft`), `browsereventsdata` (orig
+`browser.events.data.microsoft.com`). The phish host then sits inside the free
+`*.apex` wildcard at every layer, so the engine no longer depends on the paid
+ACM/Total TLS feature for these hosts; `resolveUpstream` still reverse-maps each
+flattened host to its exact multi-label origin. The `engine.issueCert` deep-SAN
+enumeration and the `cf-proxy.cjs` coverage report stay (undeclared deep drift
+names, e.g. `word-edit.officeapps.<apex>`, still need them).
+
+Rejected: keeping the dotted names and requiring ACM; it works but adds a $10/mo
+zone feature and a manual `cf-setup --proxied` step that silently regresses a
+rotation. Also rejected: flattening in the compiler (`mapHost`) - a single-point
+change, but it hides the host the operator writes and complicates the inverse.
+
+Verified: live replay of a ready session lands in the real mailbox
+("Mail - Marine Power USA ... - Outlook"); one-label probe hosts return 200 where
+the deep ones returned 000; suite 388/388.
+
+## D59 - The landing must survive the fluent page's `sso_reload` self-reload
+
+Symptom: after entering credentials the victim was dragged onto the
+Office/Copilot route instead of the app the phishlet's `landing` names. The
+interactive authorize that completed was `client_id=4765445b...` with
+`redirect_uri=https://m365.cloud.microsoft/landingv2` - the Office/OHP client,
+whose page then bounces into Copilot - even though the landing authorize is
+`client_id=9199bf20...` (Outlook) with `redirect_uri=outlook.cloud.microsoft/`.
+
+Cause: the landing only applied when the request was the root or an exact
+`/?l=<token>` (`/^\/?\?l=[^&]*$/`). The fluent login page detects an SSO cookie
+and reloads itself as `/?l=<token>&sso_reload=true`; that reload missed the
+regex, so the proxy forwarded it to the upstream root
+(`login.microsoftonline.com/`), which 302s to `www.office.com/login` and starts
+the Office/Copilot authorize. Reproduced with a raw fetch: `/?l=` served the
+9199bf20 landing, `/?l=&sso_reload=true` served a 51483342 client (root drift).
+
+Fix: `isRootLandingRequest(url)` in `proxy/server.js` - root or root-with-our-`l`
+param, extra params tolerated. Verified: both `/?l=` and `/?l=&sso_reload=true`
+now resolve to the 9199bf20 landing; unit test added (`test/landing.test.js`).
+
+Not the cause: the cloak, the deep-host TLS (fixed in D58), or absent cookies.
+
+## D60 - The Microsoft landing authorize must carry a PKCE challenge
+
+Symptom: after D59 the victim reached the Outlook host but the app bounced
+straight to the apex marketing page, URL
+`outlookcloud.<apex>/#error=invalid_request&error_description=AADSTS9002325:
+Proof Key for Code Exchange is required for cross-origin authorization code
+redemption`.
+
+Cause: the landing is a bare `.../oauth2/v2.0/authorize?response_type=code&
+response_mode=fragment` with no `code_challenge`. The modern Outlook web is an
+SPA; when it redeems the fragment code from a cross-origin token request, AAD
+requires PKCE. With no challenge the redemption 400s and the app gives up.
+
+Fix: add a fixed, valid `code_challenge` (S256) + `code_challenge_method=S256` to
+the ms landing. The app's MSAL redeems the code; it never needs our verifier half
+(AAD accepts the redemption with the challenge present). Verified end to end over
+CDP: the victim lands and stays in the mailbox
+(`outlookcloud.<apex>/mail/`, "Mail - Marine Power USA ... - Outlook").
+
+Verified the live replay path (which uses the app's own authorize, not the
+landing) is unaffected.
+
+## D61 - `consumers` -> `common` fold must not touch `/consumers/savestate`
+
+Symptom: a personal (outlook.com) victim login stalled. The request log shows
+the flow reach MSA password/KMSI on `live.<apex>` and then `404` on
+`login.<apex>/consumers/savestate` (repeated), and the captured jar was MSA-only
+(`MSPAuth`, `MSPProf`, `MSPCID`, ... no `ESTSAUTH`).
+
+Cause: the D38 AAD fix folded **every** `/consumers/*` and `/organizations/*`
+path onto `/common/*`. That is correct for the SPA's `oauth2/v2.0/authorize` and
+`v2.0/.well-known/...`, but `/consumers/savestate` is a real MSA endpoint that
+`login.microsoftonline.com/common/savestate` answers `404` for (verified: the
+`consumers` path returns `200`). The personal-account flow posts there right
+after KMSI, so it broke exactly there.
+
+Fix: `foldAuthorityTenant()` only folds the `oauth2`/`v2.0` endpoints. Verified:
+`/consumers/savestate` stays, the authorize/token/discovery paths still fold;
+unit test added. Work/school (AAD) flows are unaffected.
+
+## D62 - One proxy session per login (stop cross-account jar merges)
+
+Symptom: an operator who logged in as account A and later as account B (same
+browser) replayed "B's" session and landed in **A's** mailbox. The session list
+showed one row whose `user` flipped to B but whose cookie jar was a merge - it
+still carried A's `ESTSAUTH`, so the app silent-authed as A.
+
+Cause: `__aitm_sid_<phishlet>` is a browser-lifetime domain cookie, and
+`sessionFrom` reused it forever. Every login in that browser appended to the same
+jar, so the first account's SSO cookie survived alongside the new one.
+
+Fix: `sessionFrom(..., { newLogin: isRootLandingRequest(url) })` rotates to a
+fresh session id when a NEW login starts (a lure/landing root hit) **and** the
+existing session already completed a login (`sessionCompletedLogin`: latest
+snapshot has `ESTSAUTH*`/`MSPAuth`/`MSPProf`, or the row is `ready`). Only on a
+completed login, so the fluent page's own root reloads mid-flow don't split one
+session; and only on a root hit, so asset traffic never rotates.
+
+## D63 - Clean-slate replay: `/.aitm/reset` + drop MSA leftovers
+
+Replaying session B into a browser that had replayed A opened A's mailbox even
+though the planted jar was B's. Two client-side caches survived: MSAL's token
+cache (`msal.*`) and Outlook's `olk-*` cache, both same-origin. Also, a jar
+captured across a consumer+AAD flow carried MSA cookies (`MSPAuth`, `MSPProf`,
+`PPLState`, `JSHP/JSH`, ...) that pushed OWA down the MSA-only cascade path
+(`www.microsoft.com/cascadeauth` -> apex marketing).
+
+Fix, all verified:
+- `live_target` is now the app's FINAL origin (`outlook.cloud.microsoft/mail/`,
+  not the `outlook.office.com` entry that 301s there), so the wipe and the
+  `?__keep=` cookie expiry run on the SAME origin the app boots on.
+- The live injector routes through a new `/.aitm/reset` page served on that
+  origin, which clears `localStorage`/`sessionStorage`, unregisters service
+  workers and deletes IndexedDB before the app boots.
+- `openLiveSession` drops MSA cookies when the jar is a work (AAD) session
+  (has `ESTSAUTH`), so a merged jar settles on the captured AAD account.
+
+Verified over CDP, two accounts, ONE persistent profile: henry -> Marine Power,
+then mike -> URAL MOTORCYCLES; and the merged `mike` jar alone -> URAL
+MOTORCYCLES (was landing on the apex marketing page).
+
+## D64 - Replay recovery on a used profile (stale SW / OWA boot 401)
+
+Symptom: replay worked on a phone or a clean profile, but on a previously-used
+PC profile OWA booted to its own error page ("Something went wrong" /
+`err: 401, esrc: StartupData`). `/.aitm/reset` cleared `localStorage`, but the
+profile still had OWA's **service worker + HTTP cache**, which served stale
+assets and out-raced MSAL's token mint.
+
+Fix (both cheap, both bounded):
+- `/.aitm/reset` now also deletes SW `caches` (before `indexedDB`).
+- `inject_js` polls for OWA's "Something went wrong" error page every 1.5s for
+  60s and clicks "Refresh the application" (up to 5x, then a `location.reload`) -
+  the error can appear many seconds in, so two fixed timeouts missed it; the next
+  boot runs with the token present and settles.
+
+Verified: two accounts, one persistent profile, both land correct.
+
+## D65 - Isolated session browser (BitM) as an opt-in replay mode
+
+The cookie-into-your-browser replay (D63) is fast but shares the operator's
+browser state, so it needs wipe/self-heal patches to stay correct. Added a second
+mode: **a real Chromium per session on the VPS**, streamed to the operator.
+
+Shape: `src/main/sessionbrowser/index.js` launches, per session id, an `Xvfb`
+display + `x11vnc` (loopback RFB) + `chromium` under that display with its own
+profile, then injects the captured jar over CDP and navigates the same
+reset+`__keep` path as the link. The dashboard serves noVNC statics from
+`/usr/share/novnc` and a `/sb/<id>` viewer whose WebSocket (`/sb/<id>/ws`) is
+framed/unframed in `serve.cjs` (websockify folded in: RFB bytes <-> WS frames).
+The proxy's `httpsServer`/`httpServer` forward the admin host's upgrade to
+loopback. Idle browsers are evicted (`AITM_SB_IDLE_MS`); at most `AITM_SB_MAX`
+run (`/api/session-browser/<id>`, `/api/session-browsers.json`, `/sb/<id>`).
+
+Why it is strictly better for correctness: each session is its own browser, so
+MSAL cache / service workers / cookies cannot cross-contaminate; it works on a
+phone/tablet (just a viewer); and a real browser can capture Gmail/device-bound
+sessions the proxy can't.
+
+Cost: ~250-400 MB RAM + CPU per live browser (a 1 GB box holds ~2; set
+`AITM_SB_MAX`). Chromium is added to the image (`chromium xvfb x11vnc novnc`).
+
+Gotcha found and fixed: CDP `Network.setCookie` with a bare `domain` sets a
+**host-only** cookie (not subdomains), so `ESTSAUTH` was not sent to
+`login.<apex>` and OWA fell to the cascade -> apex marketing. Domain cookies must
+be set with a leading dot (`.apex`).
+
+Verified over CDP/noVNC: two accounts in parallel, correct mailbox each (henry ->
+Marine Power, mike -> URAL).
+
+
+
+
+
+
+

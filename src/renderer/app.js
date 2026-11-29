@@ -975,6 +975,21 @@
     const err = d.lastError;
     const assessment = d.assessment;
 
+    const ca = d.ca;
+    const caTitle = ca && (ca.subtype === 'CA_REQUIRES_DEVICE'
+      ? 'Conditional Access: a managed device is required'
+      : ca.subtype === 'CA_BLOCKED_FLOW'
+        ? 'Conditional Access: the device-code flow is blocked'
+        : 'Blocked by Conditional Access');
+    const caHtml = ca ? `
+      <div class="dc-err">
+        <strong>${esc(caTitle)}</strong>
+        <p>${esc(ca.detail || '')}</p>
+        <code>${esc(ca.code || 'AADSTS53003')}${ca.requiresDevice ? ' / device-state' : ''} / terminal</code>
+        ${ca.raw ? `<pre style="margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font-size:11.5px;color:#6b7480">${esc(ca.raw)}</pre>` : ''}
+        <p style="margin-top:6px"><em>Victim copy:</em> ${esc(ca.victimCopy || '')}</p>
+      </div>` : '';
+
     const errHtml = err ? `
       <div class="dc-err">
         <strong>${esc(err.title || err.code)}</strong>
@@ -1019,11 +1034,13 @@
           ${!captured ? '<button class="btn ghost" id="dc-reissue">New code</button>' : ''}
           <button class="btn ghost" id="dc-lure">Lure page</button>
           <button class="btn ghost" id="dc-savelure">Save lure</button>
+          ${d.status === 'pending' && !ca ? '<button class="btn ghost" id="dc-mark-ca">CA blocked?</button>' : ''}
           ${d.status === 'pending' ? '<button class="btn danger" id="dc-cancel">Cancel</button>' : ''}
         </div>
       </div>
 
       ${errHtml}
+      ${caHtml}
       ${codeHtml}
       ${scoreHtml}
 
@@ -1054,6 +1071,14 @@
     on('dc-open-verify', async (e) => { e.preventDefault(); await window.api.openExternal(d.verificationUri); });
     on('dc-reissue', async () => { await window.api.dc.reissue(d.id); await dcSelect(d.id); toast('New code issued'); });
     on('dc-cancel', async () => { await window.api.dc.cancel(d.id); await dcRefresh(); await dcSelect(d.id); });
+    on('dc-mark-ca', async () => {
+      const line = (window.prompt('CA subtype - type "flow", "other", or leave blank for device-state', 'device') || '').toLowerCase();
+      const subtype = /flow/.test(line) ? 'CA_BLOCKED_FLOW' : /other|unknown/.test(line) ? 'CA_BLOCKED' : 'CA_REQUIRES_DEVICE';
+      await window.api.dc.markCa(d.id, subtype);
+      await dcRefresh();
+      await dcSelect(d.id);
+      toast('Conditional Access block recorded');
+    });
     on('dc-lure', async () => {
       const r = await window.api.dc.lure(d.id, {});
       const w = window.open('', '_blank');

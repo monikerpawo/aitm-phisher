@@ -76,6 +76,46 @@ Notes:
 - Lower the TTL to 60 before a campaign so an IdP-driven host change is quick
   to propagate.
 
+### DNS-only vs Cloudflare proxy (orange cloud)
+
+DNS-only ("grey cloud") puts the origin IP in every answer: crawlers, scanners
+and URL-reputation services all hit the box directly and the IP builds up a
+reputation trail (flagged once, hard to shake).
+
+Proxied ("orange cloud") makes every query answer a Cloudflare anycast address.
+Cloudflare terminates edge TLS, the Host header still carries the phish hostname
+so routing and per-host certificates are unchanged, and the origin learns the
+real client from `CF-Connecting-IP`. **Do it once the zone setup below is
+complete** -- flipping records to proxied without edge coverage is an instant
+TLS wall:
+
+1. `node scripts/cf-setup.cjs --proxied` -- creates one A record per phish host
+   (apex + wildcard plus the deep names; Total TLS needs a record per name).
+2. `node scripts/cf-proxy.cjs on` -- Full (strict), Total TLS, Rocket Loader /
+   Email Obfuscation / Auto Minify off, Bot Fight Mode on. Needs a token with
+   Zone Settings + SSL and Certificates edit, and **Advanced Certificate
+   Manager** ($10/mo per zone: Universal SSL only covers one label and the phish
+   hosts are deeper).
+3. `sh scripts/cf-firewall.sh on` **on the VPS** -- 80/443/8443 answer Cloudflare
+   ranges only, so a leaked IP is a dead end.
+4. Issue/refresh the origin wildcard (DNS-01) so Full (strict) validates.
+
+Never use SSL mode "Flexible": the origin answers HTTP with a 301 to HTTPS, and
+Flexible makes that a redirect loop. Revert with `cf-firewall.sh off`,
+`cf-setup.cjs --grey`, `cf-proxy.cjs off` in that order.
+
+### One box, many burned domains
+
+The lock is per-box, not per-domain: proxied records + the Cloudflare-only
+allowlist mean a reported domain costs Cloudflare reputation and nothing else.
+When one dies, buy the next and run `node scripts/deploy.cjs <new-domain>`
+(orange-cloud and origin lock are the default; `--grey` reverts).
+
+The box itself should be hardened once, not per campaign:
+`sh scripts/host-harden.sh` (key-only root SSH + fail2ban). Keep the old domain's
+zone alive and proxied — the old lure URLs keep resolving to the same origin
+with no extra exposure.
+
 ---
 
 ## 3. Firewall
@@ -93,6 +133,11 @@ Notes:
   redirect, or re-point the ports in the first-run wizard. **ACME HTTP-01 only
   works on port 80** -- a CA always connects to 80, never to 8080.
 - Windows: `netsh advfirewall firewall add rule name="AitM 443" dir=in action=allow protocol=TCP localport=443` (repeat for 80).
+
+Behind the Cloudflare proxy, restrict inbound 80/443/8443 to Cloudflare ranges
+(`scripts/cf-firewall.sh on`). Note that Docker publishes ports through FORWARD,
+so ufw's INPUT rules do not cover them; the script writes to `DOCKER-USER` and
+persists with netfilter-persistent. Keep 22 reachable from the operator.
 
 ---
 

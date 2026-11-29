@@ -188,8 +188,52 @@ function extractCodes(body) {
   return codes;
 }
 
-// Classify a provider response. `raw` is always preserved by the caller so an
-// unknown code is never swallowed.
+// AADSTS53003 is a single code with three very different meanings, and the
+// meaning lives only in the prose (`error_description`). The subtype decides
+// whether a retry can ever succeed: a device-state grant is unwinnable by
+// device code (the polling client presents no device), while an auth-flow block
+// leaves any browser flow untouched. Both are terminal for the code.
+const CA_COPY = {
+  CA_BLOCKED_FLOW: {
+    severity: 'error',
+    action: 'stop',
+    requiresDevice: false,
+    title: 'Conditional Access blocks the device-code flow',
+    detail: 'A CA policy blocks the device-code authentication type itself. No header, scope or claim changes it. Any browser flow (AitM, or a PKCE redirect) is unaffected - switch method for this tenant.',
+    victimCopy: "Your organisation blocks this sign-in type. Use the link to sign in instead."
+  },
+  CA_REQUIRES_DEVICE: {
+    severity: 'error',
+    action: 'stop',
+    requiresDevice: true,
+    title: 'Conditional Access requires a managed device',
+    detail: 'A device-state CA grant (compliant or hybrid Azure AD joined) refused the sign-in. Device code can never satisfy it - the polling client presents no device identity, and the browser only carries the user. Replay via AitM from the victim\'s own machine.',
+    victimCopy: "Your organisation requires a managed device. This sign-in won't complete - use the link instead."
+  },
+  CA_BLOCKED: {
+    severity: 'error',
+    action: 'stop',
+    requiresDevice: false,
+    title: 'Blocked by Conditional Access',
+    detail: 'A CA policy refused the sign-in (AADSTS53003). Read the sign-in log Conditional Access tab for the policy and grant control before assuming a retry will help.',
+    victimCopy: "Your organisation's sign-in policy blocked this attempt. Use the link to sign in instead."
+  }
+};
+
+// Derive the 53003 subtype from the provider's own words.
+function caSubtype(body) {
+  const text = String((body && (body.error_description || body.error)) || '');
+  if (/authentication flow/i.test(text)) return { subtype: 'CA_BLOCKED_FLOW', requiresDevice: false, ...CA_COPY.CA_BLOCKED_FLOW };
+  if (/compliant|hybrid|joined|device state|managed device/i.test(text)) return { subtype: 'CA_REQUIRES_DEVICE', requiresDevice: true, ...CA_COPY.CA_REQUIRES_DEVICE };
+  return { subtype: 'CA_BLOCKED', requiresDevice: false, ...CA_COPY.CA_BLOCKED };
+}
+
+function isCa(error) {
+  return Boolean(error) && (error.code === 'AADSTS53003' || String(error.subtype || '').startsWith('CA_'));
+}
+
+// Classify a provider response. The raw body is always preserved so an unknown
+// code, or the prose that distinguishes a 53003 subtype, is never swallowed.
 function classify(status, body) {
   const codes = extractCodes(body);
   // An AADSTS code names the *actual* cause, while `error` is the generic OAuth
@@ -201,7 +245,7 @@ function classify(status, body) {
   const known = MICROSOFT[chosen];
 
   if (known) {
-    return {
+    const base = {
       code: chosen,
       known: true,
       httpStatus: status,
@@ -209,8 +253,12 @@ function classify(status, body) {
       severity: known.severity,
       title: known.title,
       detail: known.detail,
-      codes
+      codes,
+      raw: body
     };
+    // 53003 is not one verdict - fold in the prose-derived subtype.
+    if (chosen === 'AADSTS53003') Object.assign(base, caSubtype(body));
+    return base;
   }
 
   // Unknown: keep the verbatim code and the provider's own words.
@@ -222,10 +270,11 @@ function classify(status, body) {
     severity: 'error',
     title: `Unrecognised error (${chosen})`,
     detail: (body && (body.error_description || body.error)) || `HTTP ${status} with no body`,
-    codes
+    codes,
+    raw: body
   };
 }
 
 const ACTIONS = new Set(['continue', 'backoff', 'restart', 'stop', 'none']);
 
-module.exports = { classify, extractCodes, CODES: MICROSOFT, ACTIONS, AADSTS_RE };
+module.exports = { classify, extractCodes, caSubtype, isCa, CODES: MICROSOFT, CA_COPY, ACTIONS, AADSTS_RE };

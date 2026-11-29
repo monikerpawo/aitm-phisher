@@ -29,6 +29,7 @@ node scripts/smoke-7.mjs   # UI paints a session + 4 export actions + wizard
 node scripts/smoke-8.mjs   # ACME HTTP-01 + runbook coverage
 node scripts/smoke-9.mjs   # packaged app boots; native binding unpacked
 node scripts/smoke-10.mjs  # device-code capture: code, polling, encryption, IMAP
+node scripts/capture.cjs --user a@b.com --pass 'secret'  # browserless ROPC capture (no browser, no device code)
 ```
 
 ## What it does
@@ -88,6 +89,7 @@ src/renderer/                index.html, app.css, app.js, preload.js
 phishlets/{microsoft,google,yahoo}.yaml
 docs/HOSTING.md              the operator runbook
 docs/DEVICECODE.md           device-code runbook
+docs/ROPC.md                 browserless capture runbook
 docs/QUICKSTART-MICROSOFT.md how to run it against M365, step by step
 scripts/lab-setup.ps1           one-command lab setup (hosts + CA)
 scripts/check-real-microsoft.cjs diagnose the real-MS chain without a browser

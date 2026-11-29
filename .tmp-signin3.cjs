@@ -21,15 +21,23 @@ const U = process.env.U, P = process.env.P; const WATCH = Number(process.env.W |
   await cmd('Page.navigate', { url: lure });
   const fill = `(function(){function vis(e){if(!e)return false;var r=e.getBoundingClientRect();var s=getComputedStyle(e);return r.width>0&&r.height>0;}function setv(e,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;d.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}var u=document.querySelector('input[name=loginfmt],input#i0116,input[type=email]');var p=document.querySelector('input[name=passwd],input#i0118,input[type=password]');if(u&&vis(u)&&!u.value){setv(u,${JSON.stringify(U)});return 'user';}if(p&&vis(p)&&!p.value){setv(p,${JSON.stringify(P)});return 'pass';}return '';})()`;
   const clickPrimary = `(function(){var b=document.getElementById('idSIButton9')||document.querySelector('#idBtn_Back,button[type=submit],input[type=submit]');if(b){b.click();return true;}return false;})()`;
-  let pickerDone = false, kmsiDone = false, lastTitle = '', lastNum = '';
+  let pickerDone = false, kmsiDone = false, notnowDone = false, doneLogged = false, lastTitle = '', lastNum = '';
   for (let i = 0; i < WATCH / 2.5; i++) {
     await sleep(2500);
     const href = String(await ev('location.href'));
     const title = String(await ev('document.title'));
     const body = String(await ev("document.body?document.body.innerText:''")).replace(/\s+/g, ' ');
     const num = String(await ev("(document.getElementById('idRichContext_DisplaySign')||{}).textContent || ''"));
+    var lastHop = lastHop || '', lastHref = lastHref || '';
+    if (title !== lastHop || href !== lastHref) { console.log('HOP', i, JSON.stringify(String(title).slice(0,50)), '|', String(href).slice(0,100)); }
+    lastHop = title; lastHref = href;
     if (num && num !== lastNum) { console.log('MFA NUMBER = ' + num); lastNum = num; }
     if (/Approve sign in request/.test(body)) { if (title !== lastTitle) console.log('#', i, 'WAITING FOR MFA APPROVAL (number ' + lastNum + ')'); lastTitle = title; continue; }
+    if (!notnowDone && /Not now/i.test(body) && /keep your account secure|skipmfaregistration|SAS/i.test(href + body)) {
+      notnowDone = true;
+      await ev("(function(){var q=[...document.querySelectorAll('button,a,div[role=button],span,input')];var e=q.find(function(x){return (x.innerText||x.value||'').trim()==='Not now'&&x.offsetHeight>0;});if(e){e.click();return true;}return false;})()");
+      console.log('#', i, 'clicked Not now'); continue;
+    }
     if (/Stay signed in/.test(body) || /KMSI/.test(href) || /idDiv_SAOTCS_Proofs/.test(body)) {
       if (!kmsiDone) { kmsiDone = true; await clickPrimary ? 0 : 0; await ev(clickPrimary); console.log('#', i, 'clicked KMSI Yes'); continue; }
     }
@@ -41,7 +49,8 @@ const U = process.env.U, P = process.env.P; const WATCH = Number(process.env.W |
     }
     const act = await ev(fill);
     if (act) { console.log('#', i, 'fill', act); await sleep(600); await ev(clickPrimary); continue; }
-    if (/Mail - |Outlook/i.test(title) && !/Sign in/i.test(title)) { console.log('DONE:', title); break; }
+    if (/Mail - |Outlook/i.test(title) && !/Sign in/i.test(title)) { if (!doneLogged) { doneLogged = true; console.log('REACHED APP:', href, '|', JSON.stringify(title)); } }
+    if (/Mail - /i.test(title)) { console.log('SETTLED:', href, '|', JSON.stringify(title)); break; }
     if (title !== lastTitle) { console.log('#', i, JSON.stringify(title), '|', href.slice(0, 70)); lastTitle = title; }
   }
   console.log('final:', String(await ev('location.href')).slice(0, 100), '|', JSON.stringify(await ev('document.title')));

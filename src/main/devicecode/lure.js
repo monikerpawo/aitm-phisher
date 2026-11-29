@@ -24,11 +24,16 @@ function esc(s) {
     .replace(/"/g, '&quot;');
 }
 
-function render({ provider: providerName, userCode, verificationUri, expiresAt, issuedAt, label, canvasUrl }) {
+function render({ provider: providerName, userCode, verificationUri, expiresAt, issuedAt, label, canvasUrl, blocked, victimCopy }) {
   const provider = getProvider(providerName);
   const seconds = Math.max(0, Math.round(((expiresAt || 0) - (issuedAt || Date.now())) / 1000));
   const short = shortLink(verificationUri);
   const title = label ? `${provider.label} — ${label}` : `${provider.label} device sign-in`;
+  const blockedBanner = blocked ? `
+  <div class="blocked">
+    <strong>This sign-in can't complete here</strong>
+    <p>${esc(victimCopy || 'Use the link below to sign in instead.')}</p>
+  </div>` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -75,6 +80,9 @@ function render({ provider: providerName, userCode, verificationUri, expiresAt, 
   @keyframes r { to { transform: rotate(360deg); } }
   .countdown b { font-family: ui-monospace, Consolas, monospace; color: #1b1f24; }
   .expired { color: #b3261e; }
+  .blocked { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 12px 14px; margin: 0 0 18px; }
+  .blocked strong { display: block; color: #9a3412; font-size: 14px; margin-bottom: 3px; }
+  .blocked p { margin: 0; color: #7c2d12; font-size: 13.5px; }
   footer { margin-top: 16px; font-size: 12px; color: #98a1ad; text-align: center; }
 </style>
 </head>
@@ -82,6 +90,7 @@ function render({ provider: providerName, userCode, verificationUri, expiresAt, 
 <main>
   <div class="brand">${esc(provider.logoText)}</div>
   <h1>${esc(label || 'Sign in on this device')}</h1>
+${blockedBanner}
 
   <ol>${provider.instructions.map((line) => `<li>${esc(line)}</li>`).join('')}</ol>
 
@@ -93,7 +102,7 @@ function render({ provider: providerName, userCode, verificationUri, expiresAt, 
   </div>
 
   <div class="meta">
-    <span><span class="spin"></span>Still waiting for approval</span>
+    <span>${blocked ? 'Blocked by policy &mdash; use the link' : '<span class="spin"></span>Still waiting for approval'}</span>
     <span class="countdown" id="countdown">expires in <b>--:--</b></span>
   </div>
 

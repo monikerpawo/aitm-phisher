@@ -187,6 +187,7 @@ test('open live session re-scopes captured cookies onto the current apex', async
     engine.db.ensureSession({ sessionId: sid, phishlet: 'microsoft', host: 'login.newzone.example', at, ip: '1.2.3.4', ua: 'x', referer: '' });
     engine.db.addSnapshot({ sessionId: sid, at, reason: 'credential', cookies: [
       { name: 'ESTSAUTH', value: 'v', domain: 'oldzone.test', path: '/', secure: true, httpOnly: true },
+      { name: 'MSPAuth', value: 'm', domain: 'oldzone.test', path: '/', secure: true, httpOnly: true },
       { name: '__Host-GAPS', value: 'g', domain: '', path: '/', secure: true, httpOnly: true }
     ] });
     engine.db.markCaptured(sid, at);
@@ -197,6 +198,10 @@ test('open live session re-scopes captured cookies onto the current apex', async
     assert.strictEqual(byName.get('ESTSAUTH').domain, 'newzone.example');
     // __Host- must stay host-only (no Domain) or the browser rejects it.
     assert.strictEqual(byName.get('__Host-GAPS').domain, '');
+    // A work (AAD) jar drops MSA leftovers so OWA does not take the cascade path.
+    assert.strictEqual(byName.has('MSPAuth'), false);
+    // The live target is the app's FINAL origin so reset + cookie expiry share it.
+    assert.match(entry.targetUrl, /^https:\/\/outlookcloud\.newzone\.example(?::\d+)?\//);
   } finally {
     await engine.stop();
   }

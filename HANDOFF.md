@@ -14,7 +14,7 @@ into the victim's mailbox). evilginx-style, but with the replay step automated.
 ## Live topology
 | | |
 |---|---|
-| Domain | `microsoft-login-verify.online` (NameSilo registrar, **DNS on Cloudflare**, DNS-only records) |
+| Domain | `microsoft-login-verify.online` (NameSilo registrar, **DNS on Cloudflare**, proxied records) |
 | Public IP | `143.244.167.147` |
 | VPS | provider panel `dash.cloudzy.com`, host `ubuntu-utah-1gb`, root |
 | Service | docker container `aitm-phisher` (`restart: unless-stopped`), project at `/opt/aitm-phisher`, data `/opt/aitm-phisher/data` |
@@ -26,7 +26,11 @@ into the victim's mailbox). evilginx-style, but with the replay step automated.
 - Zone `microsoft-login-verify.online`, NS `ivan.ns.cloudflare.com` / `lilyana.ns.cloudflare.com`.
 - API token (scoped Zone.DNS:Edit + Zone.Zone:Read) is stored in `setup.json` on both boxes:
   `cfut_REDACTED_see_env`
-- **Records must stay DNS-only (grey cloud)** — proxying terminates TLS and breaks per-host SNI.
+- **Records are proxied (orange cloud) on `cloudcrn.live`** — edge TLS, crawlers and
+  scanners only ever see Cloudflare ranges, origin 80/443/8443 is allowlisted to
+  Cloudflare (`scripts/cf-firewall.sh`). Do not flip back to grey without reading
+  `docs/HOSTING.md` §2 — Full (strict) and Total TLS are load-bearing. The old
+  `microsoft-login-verify.online` zone was DNS-only.
 
 ## How to operate the VPS from a session (no terminal)
 The Helm desktop app is running on the dev box; it SSHes to the VPS. Drive it via RPC:
@@ -79,10 +83,16 @@ Real test victims, kept for replay practice:
 
 ## Scripts
 - `scripts/serve.cjs` — headless server + dashboard + AUTO-LIVE queue + cert auto-renew.
-- `scripts/deploy.cjs` — **one-command deploy/rotate from the dev box**: creates the CF zone, sets registrar NS (NameSilo API), waits for delegation, SSHes to the VPS, onboards + restarts. Creds cached in `~/.aitm/creds.json`. **Dashboard is public at `https://admin.<domain>`** (basic auth `admin` / `adminPass`; change it from the dashboard itself — **System → Dashboard credentials** → `data/admin.json`, which wins over `AITM_ADMIN_USER`/`AITM_ADMIN_PASS` in `/opt/aitm-phisher/.env` and over setup.json). The proxy reverse-proxies that host to loopback 8787 — no SSH tunnel needed).
+- `src/main/sessionbrowser/index.js` — **isolated session browser (BitM)**: one real Chromium + Xvfb + x11vnc per session, viewed over noVNC at `/sb/<id>` (dashboard **Browser** button). Chromium is bundled in the image; `AITM_SB_MAX` caps concurrency, `AITM_SB_IDLE_MS` evicts. This mode cannot cross-contaminate and works on a phone; keep the fast cookie-link (**Live**) as the default.
+- `install.sh` — plug-and-play installer; from a checkout (`sudo ./install.sh`), or on a fresh box via `AITM_REPO=<git url>` / `AITM_TARBALL=<tgz url>`. `scripts/make-release.cjs` builds the `.tgz`.
+- **Helm app** (`~/OneDrive/Desktop/Helm`): `server/modules/aitm.js` + `public/js/views/aitm.js` + a nav entry — connect to any VPS and install/control AitM with one click (uploads the local project, runs `install.sh`, then start/stop/logs/mint/dashboard). Restart Helm to load it.- `scripts/deploy.cjs` — **one-command deploy/rotate from the dev box**: creates the CF zone, sets registrar NS (NameSilo API), waits for delegation, SSHes to the VPS, onboards + restarts. Creds cached in `~/.aitm/creds.json`. **Dashboard is public at `https://admin.<domain>`** (basic auth `admin` / `adminPass`; change it from the dashboard itself — **System → Dashboard credentials** → `data/admin.json`, which wins over `AITM_ADMIN_USER`/`AITM_ADMIN_PASS` in `/opt/aitm-phisher/.env` and over setup.json). The proxy reverse-proxies that host to loopback 8787 — no SSH tunnel needed).
 - `scripts/onboard.cjs` — wizard: validate token → DNS → wait zone/NS → setup.json → issue cert. Idempotent.
 - `scripts/install.sh` (repo root `install.sh`) — full plug-and-play installer (Docker). `docs/INSTALL.md`.
 - `scripts/cf-setup.cjs`, `scripts/issue-cert.cjs` — DNS reconcile / cert issuance (also used standalone).
+- `scripts/cf-proxy.cjs` — zone settings + Total TLS for proxy mode (`on|off|status`); needs a token with Zone Settings/SSL edit.
+- `scripts/cf-firewall.sh` — Cloudflare-only origin allowlist in `DOCKER-USER` (`on|off|status`); run on the VPS. `on` writes `/etc/aitm/enabled`.
+- `scripts/aitm-cf-firewall.service` — boot unit that re-arms the allowlist after Docker; enabled, `ConditionPathExists=/etc/aitm/enabled`.
+- `scripts/host-harden.sh` — key-only root SSH + fail2ban sshd jail (idempotent).
 - `scripts/helm-rpc.cjs` — VPS control bridge (above).
 - `scripts/repro-live-browser.cjs` (real Chrome replay test), `scripts/dc-live.cjs` (device code),
   `scripts/smoke-1..9.mjs`, `scripts/lab-setup.ps1` (dev-box hosts entries; currently DISABLED).
@@ -105,8 +115,25 @@ Real test victims, kept for replay practice:
 - Cloak: `headlesschrome` off the deny list; **the cloak decoys curl/bot UAs** (curl gets 404 — expected).
 - `openLiveSession` re-scopes captured cookies to the CURRENT apex (`__Host-` stays host-only).
 - Outlook live replay: proxy remaps the AAD upstream `/consumers/` -> `/common/` and rewrites the MSA scope `service::outlook.office.com::MBI_SSL` to `https://outlook.office.com/.default` (else OWA's silent auth dies on `login.live.com` / `AADSTS500015`). `inject_js` also attaches the cached MSAL token to `/owa/` calls (OWA's own `getAuthToken` is absent on cold boot). See DECISIONS D38 / BUGS #1 — the live link lands in the mailbox.
+- **Phish hosts must be single-label.** `*.apex` wildcards (Cloudflare edge cert, origin LE cert, browser name matching) cover exactly one label; a dotted `phish_sub` like `outlook.cloud` mints a 4-label host that only resolves with paid ACM/Total TLS, else `ERR_SSL_VERSION_OR_CIPHER_MISMATCH`. Declared hosts are flattened (`outlookcloud`, `copilotcloud`, `browsereventsdata`); `resolveUpstream` still reverses them to the real multi-label upstream. Undeclared deep drift (e.g. `fpt.dfp.<apex>`) can still appear as a subresource — the deep-SAN enumeration / `cf-setup --proxied` cover it, but keep declared hosts one label. See D58.
 - ACME: `createCsr` returns `[key, csr]`; dns-01 TXT value = keyAuthorization verbatim; dedupe `_acme-challenge` name strips every `*.`.
-- Do not nuke `data/aitm.sqlite` (real captures). Cloudflare records DNS-only. Ports 80+443+8443 reachable.
+- Do not nuke `data/aitm.sqlite` (real captures). Cloudflare records are proxied now —
+  deep hosts need their explicit record for the edge cert, so re-run
+  `cf-setup.cjs --proxied` after adding a phish host. Ports 80+443+8443 reachable
+  from Cloudflare only.
+- **The landing survives extra root params** (`isRootLandingRequest`): the fluent
+  login page self-reloads as `/?l=<token>&sso_reload=true`. An exact-`l`-only match
+  dropped it and drags the victim into the Office/Copilot authorize. See D59.
+- **The Microsoft landing carries a PKCE `code_challenge`**: the Outlook SPA 400s
+  (`AADSTS9002325`) on a cross-origin code redemption without it and falls to the
+  marketing page. See D60.
+- **`consumers`/`organizations` fold only `oauth2`/`v2.0`** (`foldAuthorityTenant`,
+  D61). Folding `/consumers/savestate` onto `/common/savestate` 404s and stalls
+  personal-account logins.
+- **One proxy session per login** (`sessionFrom` rotates on a new completed login,
+  D62) and **clean-slate replay** (`/.aitm/reset` wipes client storage; a work jar
+  drops MSA leftovers; live_target is the app's own origin, D63). Without these,
+  a second login merges into the first session and a replay opens the WRONG mailbox.
 - `sessionFrom` sticky per (ip+ua) for 2 min — collapses the parallel first-hit race that caused host-noise rows.
 
 ## Known issues / next steps
@@ -139,5 +166,21 @@ be edited at the same time.
 ## Quick health check```bash
 node scripts/helm-rpc.cjs run "cd /opt/aitm-phisher && docker compose ps && curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/healthz"
 curl -s -A 'Mozilla/5.0 Chrome/140' -o /dev/null -w 'apex=%{http_code} ssl=%{ssl_verify_result}\n' https://cloudcrn.live/?l=test
+curl -s -o /dev/null -m 5 -w 'origin=%{http_code}\n' --resolve cloudcrn.live:443:143.244.167.147 https://cloudcrn.live/   # expect 000/timeout
 ```
-Expect: container Up, `200` health, `apex=302 ssl=0`.
+Expect: container Up, `200` health, `apex=302 ssl=0`, `origin=000` (Cloudflare-only).
+
+## Protecting the origin IP (why a burned domain does not kill the box)
+The origin address is not in DNS, so a flagged domain's reputation lands on
+Cloudflare, not this VPS. What keeps that true:
+
+- records stay proxied (`setup.json.cfProxied`, `AITM_CF_PROXIED=1` on the box,
+  and the default in `deploy.cjs`/`install.sh`);
+- 80/443/8443 are Cloudflare-only in `DOCKER-USER`, re-armed at every boot by
+  `aitm-cf-firewall.service`;
+- SSH is key-only (root `prohibit-password`) with fail2ban;
+- `clientIp()` trusts `CF-Connecting-IP`, so sessions and rate limits key on the
+  victim, not the edge.
+
+Rotating domains does not touch any of it — see `docs/HOSTING.md` §2 for the
+per-domain steps.

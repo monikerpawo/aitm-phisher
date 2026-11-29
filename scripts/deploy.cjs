@@ -42,13 +42,19 @@ if (!DOMAIN) { console.error('usage: node scripts/deploy.cjs <domain> [--cf-toke
 const creds = loadCreds();
 const CF_TOKEN = flag('cf-token') || process.env.AITM_CF_TOKEN || creds.cfToken;
 const NS_KEY = flag('namesilo-key') || process.env.NAMESILO_KEY || creds.nameSiloKey;
-const VPS = flag('vps') || process.env.AITM_VPS || creds.vps || 'root@167.88.172.198';
+const VPS = flag('vps') || process.env.AITM_VPS || creds.vps || 'root@143.244.167.147';
 const SSH_KEY = flag('ssh-key') || process.env.AITM_SSH_KEY || creds.sshKey || path.join(os.homedir(), '.ssh', 'aitm_vps');
 // Optional chosen dashboard credentials, forwarded to the VPS onboarder and to
 // .env-style env. Blank keeps the existing setup.json value.
 const ADMIN_USER = flag('admin-user') || process.env.AITM_ADMIN_USER || '';
 const ADMIN_PASS = flag('admin-pass') || process.env.AITM_ADMIN_PASS || '';
 const EMAIL = flag('email') || creds.email || '';
+// Orange-cloud the new zone by default: the origin IP should never be the thing
+// that carries a burned domain's reputation. AITM_CF_PROXIED=0 or --grey keeps
+// the old DNS-only behaviour.
+const PROXIED = process.argv.includes('--grey') ? false
+  : process.argv.includes('--proxied') ? true
+    : process.env.AITM_CF_PROXIED !== '0';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const B = '\x1b[1m'; const D = '\x1b[2m'; const G = '\x1b[32m'; const R = '\x1b[31m'; const X = '\x1b[0m';
@@ -180,11 +186,23 @@ function ssh(cmd, { inherit = true } = {}) {
   // free so nothing clashes with the running service.
   const runOnboard = `cd /opt/aitm-phisher && docker compose run --rm ` +
     `-e AITM_DOMAIN=${DOMAIN} -e AITM_CF_TOKEN='${cfToken}' -e AITM_EMAIL='${EMAIL}' ` +
+    `-e AITM_CF_PROXIED=${PROXIED ? '1' : '0'} ` +
     (ADMIN_USER ? `-e AITM_ADMIN_USER='${ADMIN_USER}' ` : '') +
     (ADMIN_PASS ? `-e AITM_ADMIN_PASS='${ADMIN_PASS}' ` : '') +
     `aitm node scripts/onboard.cjs`;
   ssh(runOnboard, { inherit: false });
   ssh('cd /opt/aitm-phisher && docker compose up -d --force-recreate', { inherit: false });
+
+  // --- origin lockdown ------------------------------------------------------
+  // The allowlist lives in DOCKER-USER and is re-armed by a boot unit, so a new
+  // campaign never depends on remembering these two commands.
+  if (PROXIED) {
+    step('locking the origin to Cloudflare + zone settings');
+    ssh('sh /opt/aitm-phisher/scripts/cf-firewall.sh on', { inherit: false });
+    ssh('cp /opt/aitm-phisher/scripts/aitm-cf-firewall.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable aitm-cf-firewall.service', { inherit: false });
+    // Settings need extra token scopes; do not fail the deploy if they are absent.
+    ssh(`cd /opt/aitm-phisher && docker compose exec -T aitm node scripts/cf-proxy.cjs on || echo '  (cf-proxy needs Zone Settings/SSL edit scopes)'`, { inherit: false });
+  }
 
   // --- record the registrar expiry (the classic silent domain killer) -------
   if (nsKey) {

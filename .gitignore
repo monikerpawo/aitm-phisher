@@ -6,4 +6,5 @@ data/
 *.log
 logs/
 .tmp/
+.tmp-*
 native/

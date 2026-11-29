@@ -181,7 +181,9 @@ class DeviceCodeFlow {
       return this.acceptToken(res, 'devicecode');
     }
 
-    const error = classify(res.status, res.json || {});
+    // Keep the raw text body: for 53003 the prose is the only thing that
+    // distinguishes a retryable-wrong from a permanently-blocked policy.
+    const error = { ...classify(res.status, res.json || {}), raw: res.raw || null };
     this.lastError = error;
     // `authorization_pending` (and a mistyped code) is the healthy wait state,
     // not a failure - log it as such so the timeline does not look broken.
@@ -343,11 +345,21 @@ class DeviceCodeFlow {
       onUpdate({ phase: 'expired', error: cause });
       return;
     }
+    this.record('flow:regenerate', { regeneration: this.regenerations + 1, cause: cause && cause.code });
+    onUpdate({ phase: 'regenerating', cause });
+    let issued;
+    try {
+      issued = await this.requestCode();
+    } catch (err) {
+      // A transport blip while re-minting must not kill the flow: stay pending
+      // and keep polling rather than latching to `expired` and going quiet.
+      this.record('flow:regenerate-error', { message: err.message });
+      this.schedulePoll(onUpdate);
+      return;
+    }
+    // Only spend a regeneration once the new code actually arrived.
     this.regenerations++;
     this.attempts = 0;
-    this.record('flow:regenerate', { regeneration: this.regenerations, cause: cause && cause.code });
-    onUpdate({ phase: 'regenerating', cause });
-    const issued = await this.requestCode();
     if (!issued.ok) {
       this.status = 'error';
       onUpdate({ phase: 'error', error: issued.error });

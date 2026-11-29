@@ -25,7 +25,7 @@ const { LureWriter } = require('./lure');
 const { Keepalive } = require('./keepalive');
 const { buildMailConfig, buildJson, buildCurl } = require('./exports');
 const { assess } = require('./indicators');
-const { classify } = require('./errors');
+const { classify, isCa, CA_COPY } = require('./errors');
 
 const SESSION_PREFIX = 'dc-';
 const OAUTH_PREFIX = 'oa-';
@@ -346,6 +346,10 @@ class DeviceCodeManager {
     return { describe: this.describe(), sessions: this.listSessions() };
   }
 
+  caOf(captures) {
+    try { return captures && captures.ca_blocked ? JSON.parse(captures.ca_blocked) : null; } catch (err) { return null; }
+  }
+
   listSessions() {
     return this.pendingSessions().map((s) => {
       const captures = this.capturesFor(s.id);
@@ -367,7 +371,8 @@ class DeviceCodeManager {
         lastError: flow ? flow.lastError : null,
         intervalMs: flow ? flow.intervalMs : null,
         attempts: flow ? flow.attempts : null,
-        identityId: s.identity_id || null
+        identityId: s.identity_id || null,
+        ca: this.caOf(captures)
       };
     }).sort((a, b) => (b.expiresAt || 0) - (a.expiresAt || 0));
   }
@@ -414,6 +419,33 @@ class DeviceCodeManager {
     if (flow) flow.cancel();
     this.db.setStatus(sessionId, 'cancelled', this.clock());
     return true;
+  }
+
+  // A device-state CA block is invisible to the poll (the provider keeps
+  // answering "still waiting"), so the operator records the verdict they read
+  // off the browser. Terminal: the flow is stopped and will not regenerate.
+  markCa(sessionId, subtype = 'CA_REQUIRES_DEVICE', raw = null) {
+    const session = this.db.getSession(sessionId);
+    if (!session) throw new Error(`unknown session ${sessionId}`);
+    const s = CA_COPY[subtype] ? subtype : 'CA_REQUIRES_DEVICE';
+    const copy = CA_COPY[s];
+    const flow = this.flows.get(sessionId);
+    if (flow) { flow.stopTimer(); flow.status = 'blocked'; }
+    this.store(sessionId, session.provider, 'ca_blocked', JSON.stringify({
+      subtype: s,
+      code: 'AADSTS53003',
+      requiresDevice: Boolean(copy.requiresDevice),
+      detail: copy.detail,
+      victimCopy: copy.victimCopy,
+      raw: raw || null,
+      source: 'operator',
+      at: this.clock()
+    }), { kind: 'meta' });
+    this.db.setStatus(sessionId, 'blocked', this.clock());
+    const ca = this.caOf(this.capturesFor(sessionId));
+    this.onUpdate({ phase: 'blocked', sessionId, provider: session.provider, ca });
+    this.log('ca:marked', { sessionId, subtype: s });
+    return this.sessionDetail(sessionId);
   }
 
   // ------------------------------------------------------------ OAuth (lure)
@@ -531,7 +563,24 @@ class DeviceCodeManager {
       } else if (update.phase === 'authorized') {
         this.persistToken(sessionId, providerId, update, 'devicecode');
       } else if (update.phase === 'expired' || update.phase === 'stopped' || update.phase === 'error') {
-        this.db.setStatus(sessionId, update.phase === 'stopped' ? 'declined' : update.phase, now);
+        const error = update.error;
+        if (isCa(error)) {
+          // Persist the subtype and the raw prose: an operator will ask "why",
+          // and the prose is the only thing that names the policy/grant control.
+          this.store(sessionId, providerId, 'ca_blocked', JSON.stringify({
+            subtype: error.subtype || 'CA_BLOCKED',
+            code: error.code || 'AADSTS53003',
+            requiresDevice: Boolean(error.requiresDevice),
+            detail: error.detail || null,
+            victimCopy: error.victimCopy || null,
+            raw: error.raw || null,
+            at: now
+          }), { kind: 'meta' });
+          // A CA block is terminal, not a "declined" - and must not auto-regen.
+          this.db.setStatus(sessionId, 'blocked', now);
+        } else {
+          this.db.setStatus(sessionId, update.phase === 'stopped' ? 'declined' : update.phase, now);
+        }
       }
     } catch (err) {
       // Persisting must never break the flow loop.
@@ -702,6 +751,7 @@ class DeviceCodeManager {
       hasAccessToken: Boolean(captures[F.accessToken]),
       hasRefreshToken: Boolean(captures[F.refreshToken]),
       lastError: flow ? flow.lastError : null,
+      ca: this.caOf(captures),
       instructions: getProvider(session.provider).instructions,
       scopeNote: getProvider(session.provider).scopeNote
     };
@@ -838,6 +888,7 @@ class DeviceCodeManager {
     if (!session) throw new Error(`unknown session ${sessionId}`);
     const captures = this.capturesFor(sessionId);
     if (!captures[F.userCode]) throw new Error('session has no active code to show');
+    const ca = this.caOf(captures);
     const result = this.lures.write({
       provider: session.provider,
       userCode: captures[F.userCode],
@@ -845,7 +896,10 @@ class DeviceCodeManager {
       issuedAt: this.clock(),
       // The lure is opened later, so anchor the countdown to the real expiry.
       expiresAt: this.captureNumber(sessionId, F.expiresAt) || (this.clock() + 900_000),
-      label: options.label || ''
+      label: options.label || '',
+      // A verified CA block is worth telling the victim about, in their words.
+      blocked: options.blocked || (ca && ca.subtype) || null,
+      victimCopy: options.victimCopy || (ca && ca.victimCopy) || null
     });
     this.store(sessionId, session.provider, 'lure_path', result.path || '', { kind: 'meta' });
     return result;

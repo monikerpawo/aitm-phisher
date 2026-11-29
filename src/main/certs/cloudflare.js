@@ -5,9 +5,20 @@
 //
 // Cloudflare is the pragmatic choice for AitM: free, wildcard DNS, and an API
 // token that makes the DNS-01 challenge automatable (HTTP-01 cannot issue a
-// wildcard, and the phish hosts are subdomains). Use DNS-only records ("grey
-// cloud"): if Cloudflare proxies, it terminates TLS and the proxy never sees the
-// per-host SNI it depends on.
+// wildcard, and the phish hosts are subdomains).
+//
+// Two record modes:
+//   grey cloud (`proxied: false`) - traffic goes straight to the origin, which
+//     terminates TLS itself and sees the real client and the per-host SNI.
+//   orange cloud (`proxied: true`) - Cloudflare terminates edge TLS and connects
+//     to the origin itself. Scanners and crawlers only ever see Cloudflare
+//     ranges, and the origin IP stops accumulating reputation. The origin still
+//     sees the real client in `CF-Connecting-IP` (see proxy/server.js) and the
+//     per-host routing in the Host header, so the AitM flow is unchanged.
+//
+// Proxy mode needs an edge certificate for EVERY hostname (Universal SSL covers
+// one label only). `cf-proxy.cjs` handles that with Total TLS; explicit records
+// are created for each phish host so the CA has something to issue against.
 
 const https = require('https');
 
@@ -49,8 +60,8 @@ function apiRequest(method, path, token, body) {
 function txtName(domain) {
   return `_acme-challenge.${domain}`;
 }
-function aRecordBody(name, ip, ttl = 300) {
-  return { type: 'A', name, content: ip, proxied: false, ttl };
+function aRecordBody(name, ip, ttl = 300, proxied = false) {
+  return { type: 'A', name, content: ip, proxied: Boolean(proxied), ttl };
 }
 function txtRecordBody(domain, value, ttl = 120) {
   return { type: 'TXT', name: txtName(domain), content: value, ttl };
@@ -74,11 +85,23 @@ class Cloudflare {
   }
 
   // All A records in the zone (for reconciling the junk Cloudflare imports
-  // when a site is first added).
+  // when a site is first added). Paged: proxy mode adds one record per phish
+  // host, so the old single 100-row fetch would miss records.
   async listARecords() {
+    return this.listRecords('A');
+  }
+
+  // Every record of a type (paged), e.g. to find the apex/wildcard pair.
+  async listRecords(type = 'A') {
     const zid = await this.zoneId();
-    const r = await apiRequest('GET', `/zones/${zid}/dns_records?type=A&per_page=100`, this.token);
-    return r.result || [];
+    const out = [];
+    for (let page = 1; page <= 20; page++) {
+      const r = await apiRequest('GET', `/zones/${zid}/dns_records?type=${encodeURIComponent(type)}&per_page=100&page=${page}`, this.token);
+      const rows = r.result || [];
+      out.push(...rows);
+      if (rows.length < 100) break;
+    }
+    return out;
   }
 
   async deleteRecord(id) {
@@ -86,14 +109,16 @@ class Cloudflare {
     await apiRequest('DELETE', `/zones/${zid}/dns_records/${id}`, this.token);
   }
 
-  // Create or update an A record (DNS-only). Idempotent.
-  async upsertA(name, ip) {
+  // Create or update an A record. `proxied` defaults to false (grey cloud) for
+  // backwards compatibility; pass true for orange cloud. Idempotent: an existing
+  // record is left alone when both address and proxy flag already match.
+  async upsertA(name, ip, proxied = false) {
     const zid = await this.zoneId();
     const r = await apiRequest('GET', `/zones/${zid}/dns_records?type=A&name=${encodeURIComponent(name)}`, this.token);
     const existing = (r.result || [])[0];
-    const body = aRecordBody(name, ip);
+    const body = aRecordBody(name, ip, 300, proxied);
     if (existing) {
-      if (existing.content === ip && existing.proxied === false) return { ...existing, unchanged: true };
+      if (existing.content === ip && existing.proxied === Boolean(proxied)) return { ...existing, unchanged: true };
       const u = await apiRequest('PUT', `/zones/${zid}/dns_records/${existing.id}`, this.token, body);
       return u.result;
     }

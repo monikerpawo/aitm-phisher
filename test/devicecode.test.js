@@ -6,12 +6,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { classify, extractCodes, CODES, ACTIONS } = require('../src/main/devicecode/errors');
+const { classify, extractCodes, caSubtype, isCa, CODES, ACTIONS } = require('../src/main/devicecode/errors');
 const { getProvider, normaliseDeviceResponse, shortLink, endpoints, PROVIDERS } = require('../src/main/devicecode/providers');
 const { assess } = require('../src/main/devicecode/indicators');
 const { render } = require('../src/main/devicecode/lure');
 const { buildMailConfig, buildJson, buildCurl } = require('../src/main/devicecode/exports');
-const { decodeJwtPayload, upnFromIdToken } = require('../src/main/devicecode/flow');
+const { decodeJwtPayload, upnFromIdToken, DeviceCodeFlow } = require('../src/main/devicecode/flow');
+const { DeviceCodeManager } = require('../src/main/devicecode');
+const { openDb } = require('../src/main/db');
 
 // --- error taxonomy --------------------------------------------------------
 
@@ -39,6 +41,44 @@ test('finds the specific AADSTS code inside error_description', () => {
   assert.strictEqual(r.code, 'AADSTS53003', 'the specific code must win over the generic one');
   assert.strictEqual(r.action, 'stop');
   assert.match(r.detail, /CA policy|Conditional Access/);
+});
+
+test('53003 is subtyped from the prose, and every subtype is terminal', () => {
+  const flow = classify(400, {
+    error: 'access_denied',
+    error_description: 'AADSTS53003: ... blocked by an authentication flow policy.'
+  });
+  assert.strictEqual(flow.subtype, 'CA_BLOCKED_FLOW');
+  assert.strictEqual(flow.requiresDevice, false);
+  assert.strictEqual(flow.action, 'stop');
+  assert.match(flow.detail, /browser flow|AitM/);
+
+  const device = classify(400, {
+    error: 'access_denied',
+    error_description: 'AADSTS53003: ... device state: Unregistered. Requires a compliant or hybrid Azure AD joined device.'
+  });
+  assert.strictEqual(device.subtype, 'CA_REQUIRES_DEVICE');
+  assert.strictEqual(device.requiresDevice, true);
+  assert.strictEqual(device.action, 'stop');
+  assert.match(device.detail, /AitM/);
+
+  const bare = classify(400, { error: 'access_denied', error_description: 'AADSTS53003: blocked.' });
+  assert.strictEqual(bare.subtype, 'CA_BLOCKED');
+  assert.strictEqual(bare.requiresDevice, false);
+
+  for (const e of [flow, device, bare]) {
+    assert.strictEqual(isCa(e), true);
+    assert.ok(e.victimCopy && !/Conditional Access/.test(e.victimCopy), 'victim copy must be plain language');
+    assert.ok(e.raw, 'the raw body must be carried on the error');
+  }
+  assert.strictEqual(isCa({ code: 'authorization_pending' }), false);
+  assert.strictEqual(caSubtype({ error_description: 'nothing' }).subtype, 'CA_BLOCKED');
+});
+
+test('the non-53003 taxonomy is untouched and still carries the raw body', () => {
+  const r = classify(400, { error: 'authorization_pending' });
+  assert.strictEqual(r.subtype, undefined);
+  assert.deepStrictEqual(r.raw, { error: 'authorization_pending' });
 });
 
 test('reads error_codes arrays too', () => {
@@ -242,6 +282,72 @@ test('lure escapes hostile values', () => {
   });
   assert.match(html, /&lt;b&gt;c&lt;\/b&gt;/);
   assert.match(html, /a=1&amp;b=2/);
+});
+
+test('a CA-blocked lure shows the victim copy in plain language', () => {
+  const html = render({
+    provider: 'microsoft',
+    userCode: 'WXYZ-1234',
+    verificationUri: 'https://login.microsoft.com/device',
+    expiresAt: Date.now() + 900_000,
+    blocked: 'CA_REQUIRES_DEVICE',
+    victimCopy: "Your organisation requires a managed device. This sign-in won't complete - use the link instead."
+  });
+  assert.match(html, /managed device/);
+  assert.match(html, /This sign-in can't complete/);
+  assert.match(html, /Blocked by policy/);
+  assert.ok(!/Still waiting/.test(html), 'the spinner copy is replaced when blocked');
+});
+
+test('a plain lure is unchanged by the blocked path', () => {
+  const html = render({
+    provider: 'microsoft', userCode: 'A', verificationUri: 'https://login.microsoft.com/device', expiresAt: Date.now() + 1000
+  });
+  assert.match(html, /Still waiting/);
+  assert.ok(!/This sign-in can't complete/.test(html));
+});
+
+test('a transport blip during code re-minting does not kill the flow', async () => {
+  const flow = new DeviceCodeFlow({ provider: 'microsoft', clientId: 'x' });
+  flow.status = 'pending';
+  flow.expiresAt = Date.now() - 1;
+  flow.retriesAfterExpiry = 1;
+  let calls = 0;
+  flow.requestCode = async () => {
+    calls++;
+    if (calls === 1) throw new Error('getaddrinfo ENOTFOUND login.microsoftonline.com');
+    return { ok: true, userCode: 'AAAA-BBBB', deviceCode: 'd', verificationUri: 'u', expiresAt: Date.now() + 900_000, intervalMs: 5000 };
+  };
+  const updates = [];
+  await flow.handleExpiry((u) => updates.push(u));
+  assert.strictEqual(flow.status, 'pending', 'a thrown re-mint must stay pending, not latch expired');
+  assert.strictEqual(calls, 1);
+  await flow.handleExpiry((u) => updates.push(u));
+  assert.ok(updates.some((u) => u.phase === 'code'), 'the retry must re-issue a code');
+  assert.strictEqual(flow.regenerations, 1, 'only a successful re-mint counts');
+  flow.stopTimer();
+});
+
+// --- CA operator mark ------------------------------------------------------
+test('markCa records a terminal operator verdict with no token', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-ca-'));
+  const db = openDb(path.join(dir, 't.sqlite'));
+  const mgr = new DeviceCodeManager({ db, dataDir: dir, log: () => {} });
+  const sid = 'dc-ca-1';
+  db.ensureSession({ sessionId: sid, phishlet: 'microsoft', host: 'microsoft', at: Date.now(), method: 'devicecode', provider: 'microsoft' });
+
+  const detail = mgr.markCa(sid, 'CA_REQUIRES_DEVICE', 'AADSTS53003: device state: Unregistered');
+  assert.strictEqual(detail.ca.subtype, 'CA_REQUIRES_DEVICE');
+  assert.strictEqual(detail.ca.requiresDevice, true);
+  assert.strictEqual(detail.ca.source, 'operator');
+  assert.match(detail.ca.victimCopy, /managed device/);
+  assert.match(detail.ca.raw, /AADSTS53003/);
+  assert.strictEqual(db.getSession(sid).status, 'blocked');
+  // The row carries it too, for the list/verdict column.
+  assert.strictEqual(mgr.listSessions().find((s) => s.id === sid).ca.subtype, 'CA_REQUIRES_DEVICE');
+
+  // An unknown subtype falls back to the safe default rather than throwing.
+  assert.strictEqual(mgr.markCa(sid, 'nonsense').ca.subtype, 'CA_REQUIRES_DEVICE');
 });
 
 // --- exports --------------------------------------------------------------
