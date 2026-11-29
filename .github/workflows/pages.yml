@@ -1,0 +1,47 @@
+name: pages
+
+# Publishes the public bootstrap (get.sh, install.sh, tarball, index) to GitHub
+# Pages — so with a PRIVATE repo customers still get a token-free one-liner.
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node scripts/make-release.cjs
+      - name: assemble site
+        run: |
+          mkdir -p site
+          cp web/index.html site/index.html
+          cp get.sh site/get.sh
+          cp install.sh site/install.sh
+          cp docs/RUNBOOK.md site/runbook.md
+          cp dist/aitm-phisher.tgz site/aitm-phisher.tgz
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

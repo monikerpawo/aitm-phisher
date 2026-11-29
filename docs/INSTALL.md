@@ -2,11 +2,11 @@
 
 ## One line (fresh VPS)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/monikerpawo/aitm-phisher/master/get.sh | sudo bash
+curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash
 ```
-It installs Docker, pulls the prebuilt image, clones the source, reconciles
+It installs Docker, pulls the prebuilt image, downloads the source, reconciles
 Cloudflare DNS, issues the wildcard cert and starts the service — then prints
-the dashboard login.
+the dashboard login. (Served from GitHub Pages, so the repo can be private.)
 
 ## Fresh VPS, no files on it yet
 Get the app onto the box, then run the installer. Three ways:

@@ -12,13 +12,16 @@ on the server (works on a phone).
 ## One-line install (fresh VPS)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/monikerpawo/aitm-phisher/master/get.sh | sudo bash
+curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash
 ```
 
 Installs Docker, pulls the prebuilt image (`ghcr.io/monikerpawo/aitm-phisher`),
-clones the source, reconciles Cloudflare DNS, issues the wildcard cert and starts
-the service — then prints the dashboard login. See [docs/INSTALL.md](docs/INSTALL.md).
+downloads the source, reconciles Cloudflare DNS, issues the wildcard cert and
+starts the service — then prints the dashboard login. See [docs/INSTALL.md](docs/INSTALL.md).
 Or add it from **Helm → AitM Phisher → Install** (one click, any VPS).
+
+The bootstrap is served from GitHub Pages, so it works whether the repo is public
+or private. License: [MIT](LICENSE).
 
 ## Develop
 

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AitM Phisher — install</title>
+<style>
+  :root{--bg:#0b0d12;--panel:#12151d;--line:#232838;--text:#e7ebf3;--dim:#8b93a7;--brand:#7c6cff;--ok:#42d392}
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 500px at 50% -10%,rgba(124,108,255,.16),transparent),var(--bg);color:var(--text);font:16px/1.6 system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:64px 22px}
+  h1{font-size:30px;margin:0 0 6px}
+  .sub{color:var(--dim);margin:0 0 28px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:16px 0}
+  pre{background:#0e1118;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cfd6e6}
+  a{color:#a99cff}
+  code{background:#0e1118;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:13px}
+  .muted{color:var(--dim);font-size:14px}
+  .badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--dim);margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="badge">Microsoft 365</span><span class="badge">Yahoo</span><span class="badge">Docker</span>
+  <h1>AitM Phisher</h1>
+  <p class="sub">Adversary-in-the-middle phishing engine with one-click victim session replay.</p>
+
+  <div class="card">
+    <h3>Install on a fresh VPS</h3>
+    <pre>curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash</pre>
+    <p class="muted">Installs Docker, pulls the prebuilt image, sets up Cloudflare DNS + a Let's Encrypt wildcard, and starts the service. It asks for your <b>domain</b> (added in Cloudflare) and a <b>Cloudflare API token</b> (Zone.DNS:Edit + Zone.Zone:Read).</p>
+  </div>
+
+  <div class="card">
+    <h3>Non-interactive</h3>
+    <pre>curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | \
+  sudo AITM_DOMAIN=phish.example.com AITM_CF_TOKEN=cfut_xxx bash</pre>
+  </div>
+
+  <div class="card">
+    <h3>From the tarball / docs</h3>
+    <p class="muted">
+      Source: <a href="aitm-phisher.tgz">aitm-phisher.tgz</a> ·
+      Installer: <a href="install.sh">install.sh</a> ·
+      <a href="runbook.md">runbook</a>
+    </p>
+  </div>
+
+  <p class="muted">After install the dashboard is at <code>https://admin.&lt;domain&gt;</code> (basic auth).</p>
+</div>
+</body>
+</html>
