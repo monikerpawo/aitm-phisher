@@ -61,6 +61,13 @@ async function main() {
       for (const x of c) console.log(`${pad(x.domain, 44)}${pad((x.daysLeft != null ? x.daysLeft + 'd' : '?'), 6)}${pad(x.source || 'local', 8)}${(x.altNames || []).length} SANs`);
       break;
     }
+    case 'suggest': {
+      const base = a || 'my';
+      const r = await api('POST', '/api/domain/suggest', { base, tlds: process.argv[4] ? process.argv[4].split(',') : undefined });
+      console.log(pad('DOMAIN', 34) + 'STATUS');
+      for (const c of r.candidates) console.log(pad(c.host, 34) + (c.sb.danger ? '\x1b[31mFLAGGED\x1b[0m' : (c.sb.unknown ? '?' : (c.registered ? 'registered' : '\x1b[32mavailable\x1b[0m'))));
+      break;
+    }
     case 'doctor': {
       const { domainHealth } = require(path.join(__dirname, '..', 'src', 'main', 'health'));
       const r = await domainHealth({ baseDomain: setup.baseDomain, httpsPort: setup.httpsPort || 443, certDir: path.join('/data', 'certs'), phishletDir: '/app/phishlets', setup, adminPort: 8787, sbEnabled: true });

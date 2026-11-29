@@ -75,4 +75,26 @@ async function rotate({ domain, cfToken, proxied = true, phishletDir, dataDir })
   return { domain, proxied, dnsRecords: list.length, note: 'restart the service to apply the new apex' };
 }
 
-module.exports = { listZones, planRemove, removeRecords, rotate, classify };
+module.exports = { listZones, planRemove, removeRecords, rotate, classify, suggestDomains };
+
+// Candidate domain names for a base word, each checked for Safe Browsing status
+// and whether it resolves (registered). Only clean + unregistered ones are good
+// picks for a fresh rotation.
+async function suggestDomains(base, { tlds = ['com', 'net', 'io', 'co', 'org'], n = 24 } = {}) {
+  const { safeBrowsing, doh } = require('./health');
+  const w = String(base || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const names = [];
+  const push = (s, t) => { if (s && s.length <= 63) names.push(`${s}.${t}`); };
+  for (const t of tlds) {
+    push(w, t); push(`${w}auth`, t); push(`get${w}`, t); push(`${w}-login`, t);
+    push(`${w}verify`, t); push(`${w}-verify`, t); push(`${w}portal`, t); push(`my${w}`, t);
+  }
+  const uniq = [...new Set(names)].slice(0, n);
+  const out = [];
+  for (const host of uniq) {
+    const [sb, ips] = await Promise.all([safeBrowsing(host), doh(host, 'A')]);
+    out.push({ host, sb, registered: ips.length > 0 });
+  }
+  out.sort((a, b) => (a.sb.danger === b.sb.danger ? (a.registered === b.registered ? a.host.localeCompare(b.host) : a.registered ? 1 : -1) : a.sb.danger ? 1 : -1));
+  return out;
+}

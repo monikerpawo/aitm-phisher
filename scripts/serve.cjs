@@ -1017,17 +1017,26 @@ body{-webkit-tap-highlight-color:transparent}
       var b = $('#rmBody'); if (b) b.innerHTML = '<p class="dim tiny">Records this app manages — untick any to keep:</p>' + (rows || '<div class="dim">nothing found</div>');
     }).catch(function (e) { var b = $('#rmBody'); if (b) b.innerHTML = '<div class="warnline">' + escx(e.message) + '</div>'; });
   }
-  function rotateModal() {
+  function rotateModal(prefill) {
     modal('<div class="mh">' + ic('globe', 16) + '<h3>Rotate domain</h3><button class="btn ghost icon" data-close>' + ic('x', 15) + '</button></div><div class="mb">' +
       '<p class="dim tiny">Point the new domain\\'s nameservers at Cloudflare first. This creates the DNS records and re-issues the wildcard; then restart the service.</p>' +
-      '<div class="field"><label>new domain</label><input id="rotDom" placeholder="newdomain.com" class="mono"></div>' +
+      '<div class="field"><label>new domain</label><input id="rotDom" placeholder="newdomain.com" class="mono" value="' + escx(prefill || '') + '"></div>' +
       '<div class="field" style="margin-top:8px"><label>Cloudflare token (optional if unchanged)</label><input id="rotTok" class="mono" placeholder="cfut_…"></div>' +
       '</div><div class="mf"><button class="btn ghost" data-close>Cancel</button><button class="btn primary" data-do-rotate>' + ic('check', 14) + 'Rotate</button></div>');
+  }
+  function suggestModal() {
+    modal('<div class="mh">' + ic('search', 16) + '<h3>Suggest a clean domain</h3><button class="btn ghost icon" data-close>' + ic('x', 15) + '</button></div><div class="mb">' +
+      '<p class="dim tiny">Checks Google Safe Browsing + whether each name is already registered. Green = clean and free.</p>' +
+      '<div class="tools"><div class="field" style="flex:1"><label>base word</label><input id="sgBase" class="mono" placeholder="acme"></div>' +
+      '<button class="btn" data-do-suggest>' + ic('search', 14) + 'Find</button></div>' +
+      '<div id="sgBody" style="margin-top:10px"><span class="dim tiny">type a base word and Find</span></div></div>');
+    $('#sgBase').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('[data-do-suggest]').click(); });
   }
   function viewDomains() {
     var cur = BOOT.baseDomain || '';
     var head = '<section class="panel"><div class="ph">' + ic('globe', 16) + '<h2>Current domain</h2><span class="grow"></span>' +
       '<button class="btn ghost sm" data-doctor>' + ic('shield', 14) + 'Health check</button>' +
+      '<button class="btn ghost sm" data-suggest>' + ic('search', 14) + 'Suggest names</button>' +
       '<button class="btn sm" data-rotate>' + ic('refresh', 14) + 'Rotate</button></div><div class="pad"><div class="kv">' +
       '<span class="k">base domain</span><span class="v mono">' + escx(cur) + '</span>' +
       '<span class="k">dashboard</span><span class="v"><a href="https://admin.' + escx(cur) + '" target="_blank" rel="noopener">admin.' + escx(cur) + '</a></span>' +
@@ -1207,6 +1216,7 @@ body{-webkit-tap-highlight-color:transparent}
     items.push({ grp: 'Domains', label: 'Domain health check', icon: 'shield', run: healthModal });
     items.push({ grp: 'Domains', label: 'Rotate domain', icon: 'refresh', run: rotateModal });
     items.push({ grp: 'Domains', label: 'Remove a domain', icon: 'trash', run: function () { location.hash = '#/domains'; } });
+    items.push({ grp: 'Domains', label: 'Suggest a clean domain', icon: 'search', run: suggestModal });
     S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 40).forEach(function (s) {
       items.push({ grp: 'Sessions', label: (s.user || s.host || s.ip || s.short), icon: 'sessions', hint: s.ready ? 'READY' : s.hasCreds ? 'creds' : '', run: function () { openSession(s.id); } });
     });
@@ -1263,6 +1273,22 @@ body{-webkit-tap-highlight-color:transparent}
         .then(function (r) { toast('Rotated to ' + r.domain, 'ok', 'restart the service to apply'); closeModal(); S.domains = null; loadDomains().then(repaint); })
         .catch(function (e) { toast('Rotate failed', 'bad', e.message); dorot.disabled = false; });
     }
+    var sg = t.closest && t.closest('[data-suggest]'); if (sg) { ev.preventDefault(); return suggestModal(); }
+    var dosg = t.closest && t.closest('[data-do-suggest]'); if (dosg) {
+      ev.preventDefault();
+      var base = (($('#sgBase') || {}).value || '').trim(); if (!base) return;
+      var b = $('#sgBody'); if (b) b.innerHTML = '<span class="dim tiny">checking Safe Browsing + DNS…</span>';
+      return api('/api/domain/suggest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ base: base }) })
+        .then(function (r) {
+          var rows = (r.candidates || []).map(function (c) {
+            var st = c.sb.danger ? '<span class="badge bad">flagged</span>' : (c.registered ? '<span class="badge">registered</span>' : '<span class="badge ok">available</span>');
+            return '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span class="mono">' + escx(c.host) + '</span><span style="flex:1"></span>' + st + '<button class="btn sm ghost" data-use-domain="' + escx(c.host) + '">Use →</button></div>';
+          }).join('');
+          var b2 = $('#sgBody'); if (b2) b2.innerHTML = rows || '<span class="dim">none</span>';
+        })
+        .catch(function (e) { var b3 = $('#sgBody'); if (b3) b3.innerHTML = '<div class="warnline">' + escx(e.message) + '</div>'; });
+    }
+    var use = t.closest && t.closest('[data-use-domain]'); if (use) { ev.preventDefault(); return rotateModal(use.dataset.useDomain); }
     var cp = t.closest && t.closest('[data-copy]'); if (cp) { ev.preventDefault(); return copy(cp.dataset.copy, 'Copied'); }
     if (t.closest && t.closest('#oacSave')) {
       return api('/api/oauth/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ google: { clientId: ($('#oacId') || {}).value || '', clientSecret: ($('#oacSecret') || {}).value || '' } }) })
@@ -1409,6 +1435,11 @@ const admin = http.createServer(async (req, res) => {
   if (u.pathname === '/api/domain/remove') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
     try { return json(await domainOps.removeRecords({ token: setup.cfToken, zone: b.zone, ids: b.ids || [], zoneDrop: !!b.zoneDrop })); }
+    catch (e) { return json({ error: e.message }, 400); }
+  }
+  if (u.pathname === '/api/domain/suggest') {
+    const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
+    try { return json({ candidates: await domainOps.suggestDomains(b.base || b.q || 'my', { tlds: b.tlds, n: b.n }) }); }
     catch (e) { return json({ error: e.message }, 400); }
   }
   if (u.pathname === '/api/domain/rotate') {

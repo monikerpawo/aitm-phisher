@@ -60,6 +60,17 @@ function tlsCheck(host, port = 443, timeout = 8000) {
   });
 }
 
+async function safeBrowsing(host) {
+  try {
+    const r = await fetch(`https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=${encodeURIComponent(host)}`, { timeout: 8000 });
+    const row = (JSON.parse((await r.text()).replace(/^\)\]\}'\s*/, '')) || [])[0] || [];
+    const status = row[1];
+    const danger = status === 2 || status === 3 || row[2] === true || row[3] === true;
+    const clean = status === 1 || status === 4 || status === 5;
+    return { status, danger, clean, notListed: status === 0 || status === 6 || status === undefined };
+  } catch (e) { return { unknown: true }; }
+}
+
 // opts: { baseDomain, httpsPort, certDir, phishletDir, setup, adminPort, readyCount, sbEnabled }
 async function domainHealth(opts = {}) {
   const base = String(opts.baseDomain || '').toLowerCase();
@@ -101,16 +112,13 @@ async function domainHealth(opts = {}) {
     'cf-setup --proxied; open the dashboard via https://' + admin, 'fail');
 
   // 4b. reputation — Google Safe Browsing (what Chrome's "Dangerous site" wall uses)
-  try {
-    const r = await fetch(`https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=${encodeURIComponent(base)}`, { timeout: 8000 });
-    const row = (JSON.parse((await r.text()).replace(/^\)\]\}'\s*/, '')) || [])[0] || [];
-    const code = row[1];
-    const danger = code === 2 || code === 3 || row[2] === true || row[3] === true;
-    const clean = code === 1 || code === 4 || code === 5;
+  {
+    const sb = await safeBrowsing(base);
+    const danger = sb.danger;
     add('safebrowsing', 'Google Safe Browsing (Chrome reputation)', !danger,
-      danger ? `FLAGGED (status ${code}) — Chrome shows "Dangerous site"` : (clean ? `clean (status ${code})` : `not listed (status ${code})`),
-      'Rotate to a fresh domain: buy one, point NS at Cloudflare, `aitm rotate <new>`.', danger ? 'warn' : 'ok');
-  } catch (e) { add('safebrowsing', 'Google Safe Browsing (Chrome reputation)', true, 'lookup failed', '', 'warn'); }
+      danger ? `FLAGGED (status ${sb.status}) — Chrome shows "Dangerous site"` : (sb.clean ? `clean (status ${sb.status})` : (sb.unknown ? 'lookup failed' : `not listed (status ${sb.status})`)),
+      'Rotate to a fresh domain: buy one, point NS at Cloudflare, `aitm rotate <new>`.', danger ? 'warn' : 'fail');
+  }
 
   // 5. every DECLARED phish host + the wildcard (drift names in the cert aren't
   //    served anymore, so they'd be false alarms).
@@ -165,4 +173,4 @@ async function domainHealth(opts = {}) {
   return { baseDomain: base, at: Date.now(), summary, checks };
 }
 
-module.exports = { domainHealth, tlsCheck, doh, isCf };
+module.exports = { domainHealth, tlsCheck, doh, isCf, safeBrowsing };
