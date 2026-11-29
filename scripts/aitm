@@ -18,6 +18,7 @@ case "$cmd" in
   doctor|sessions|ready|show|live|browser|export|lure|lures|revoke|certs|whoami|logs)
     dc "$cmd" "$@" ;;
   domain-remove) docker compose exec -T aitm node scripts/aitm-domain-remove.cjs "$@" ;;
+  domains) docker compose exec -T aitm node scripts/aitm-domain-remove.cjs domains ;;
 
   # ── host-level lifecycle ──
   status) docker compose ps; printf 'health: '; curl -fsS http://127.0.0.1:8787/healthz || echo down; echo; echo "domain ${DOMAIN:-?}  dashboard https://admin.${DOMAIN:-?}";;
@@ -71,8 +72,9 @@ ${B}Ops${R}
   aitm certs | renew | firewall on|off|status | proxy on|off|status
   aitm update | backup [file] | restore <file>
   aitm rotate <newdomain>   switch apex (NS already on Cloudflare)
-  aitm domain-remove [zone] [--only apex,wild,hosts,acme] [--keep a,b] [--pick] [--zone-drop] [--dry]
-                           delete this zone's DNS (choose zone/records)
+  aitm domains             list Cloudflare domains (choose one to remove)
+  aitm domain-remove [zone] [--only apex,wild,hosts,acme] [--keep a,b] [--zone-drop] [--dry]
+                           menu: pick domain -> pick records -> confirm
   aitm teardown [--keep-data] [--keep-domain]   firewall off + DNS + uninstall
   aitm uninstall [--purge]
 EOF
