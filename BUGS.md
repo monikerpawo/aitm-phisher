@@ -165,7 +165,37 @@ The current cover is a generic card; no logo/hero/feature art.
   carries `?__keep=`). If a *temporary* container wipes storage on close, the jar
   still dies with it - use a permanent container.
 
+## 8. [done] A jar dies on Microsoft's clock even though the cookie has hours left
+- **Symptom:** a replay works, then the mailbox 401s ("Something went wrong") hours
+  later while the planted cookies are still unexpired. Long `persistMs` does not
+  help; eventually every replay of that session lands dead.
+- **Cause:** `ESTSAUTH` is ~24 h **server-side** and only slides while the app is
+  actually used. A cookie that the browser still holds is worthless once
+  Microsoft's own session has idled, so the browser expiry was never the limit.
+- **Fix:** `engine.refreshSession(id)` re-walks the session's `live_target` through
+  our own proxy with the stored jar (up to 4 redirects, following `Set-Cookie`
+  both ways), so upstream re-issues the cookies and the relay snapshots them back.
+  `POST /api/refresh/:id`, a **Refresh cookies** button, and an opt-in timer
+  (`SABLE_KEEPALIVE_MS`, suggested 1800000) over ready sessions seen in 7 days.
+- **Two things it taught us:** Microsoft's edge answers **417** to any request
+  without `accept-encoding` (proven with a header matrix; it is now sent), and the
+  relay never re-stores inbound cookies, so the jar must be seeded from the
+  capture before the walk or the snapshot collapses to whatever that one response
+  set (a one-cookie jar).
+- **Limits:** the walk comes from the VPS IP, which is the IP Microsoft already
+  saw (the victim came through the proxy), so no geo re-auth; a deleted password
+  or a sign-out still kills it. Refreshing keeps stale jars alive, so re-copy the
+  link rather than reusing an old tab.
+
 ## Done
+- **Keepalive so a jar stops dying on Microsoft's clock** — see #8. Browser cookie
+  expiry was never the limit: `ESTSAUTH` is ~24h server-side and only slides when
+  the app is used. `engine.refreshSession()` re-walks the session's live target
+  through our own proxy with the stored jar, so upstream re-issues the cookies and
+  the existing relay snapshot stores them; manual **Refresh cookies** button plus
+  an opt-in timer (`SABLE_KEEPALIVE_MS`). Microsoft's edge 417s any request without
+  `accept-encoding`, and the relay never re-stores inbound cookies, so the jar is
+  seeded from the capture before each walk (a one-cookie jar otherwise).
 - **A replayed session logged out as soon as the tab closed** — see #7. The live
   injector planted every cookie with no `Expires`, so they were all session cookies
   and the browser dropped them on close; reopening the site (or the restored

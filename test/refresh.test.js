@@ -67,7 +67,7 @@ test('keepalive walks the app with the jar and carries upstream cookies forward'
     assert.strictEqual(r.ok, true, 'a 2xx on the chain is a success');
     assert.strictEqual(calls.length, 2, 'the redirect is followed once');
     // The proxy finds the session by this cookie; a capture does not always carry it.
-    assert.match(calls[0].cookie, /__sable_sid=s-keepalive/);
+    assert.match(calls[0].cookie, /__sable_sid_microsoft=s-keepalive/);
     assert.match(calls[0].cookie, /ESTSAUTH=old/);
     // The renewed value from the first hop is what the second hop sends.
     assert.match(calls[1].cookie, /ESTSAUTH=fresh/);
