@@ -101,7 +101,7 @@ proxy_hosts:
       strip_integrity: true
       rewrite_js: true
 
-  - phish_sub: opus.analytics
+  - phish_sub: opusanalytics
     orig_sub: opus.analytics
     domain: yahoo.com
     landing: /
@@ -109,7 +109,7 @@ proxy_hosts:
       strip_integrity: true
       rewrite_js: true
 
-  - phish_sub: ups.analytics
+  - phish_sub: upsanalytics
     orig_sub: ups.analytics
     domain: yahoo.com
     landing: /
