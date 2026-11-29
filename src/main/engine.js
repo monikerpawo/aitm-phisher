@@ -153,6 +153,10 @@ class Engine extends EventEmitter {
       // the operator has to switch to an incognito window; SABLE_LIVE_TTL_MS
       // overrides (e.g. 600000 for 10 min).
       ttlMs: Number(process.env.SABLE_LIVE_TTL_MS) || undefined,
+      // How long a planted cookie lives. Session cookies die with the browser, so
+      // closing the replay tab (or a container) and reopening the site logged the
+      // operator out; the jar now outlives the tab instead.
+      persistMs: Number(process.env.SABLE_LIVE_PERSIST_MS || process.env.AITM_LIVE_PERSIST_MS) || undefined,
       // Serve the injector from the base domain over TLS so the planted cookies
       // land on a host that actually owns them (see LiveSessionStore).
       host: this.baseDomain,

@@ -131,7 +131,31 @@ The current cover is a generic card; no logo/hero/feature art.
 - **Fix direction:** Browser-in-the-Middle (real Chrome on the VPS + noVNC, cookies
   via CDP) or an OAuth consent lure. Proxy-level JS patching does not work.
 
+## 7. [done] A replayed session is logged out once the tab/browser closes
+- **Symptom:** open a live replay, close the tab (or the container it was opened
+  in), open the site again -> signed out; the injected cookies are gone.
+- **Cause (proved):** `LiveSessionStore.handle` emitted every planted cookie
+  without `Expires`/`Max-Age`, i.e. all of them as **session cookies**. A browser
+  drops session cookies on close, so the jar only lived as long as the tab. The
+  capture itself was fine (the mailbox worked until the close).
+- **Fix:** `expiryMs()` plants a lifetime: the captured `Max-Age`/`Expires` when it
+  has one, floored at 30 min so a near-expired nonce cannot cut a replay off, and a
+  12 h default horizon when the capture carries none (`SABLE_LIVE_PERSIST_MS`
+  overrides, `SABLE_LIVE_TTL_MS` still governs the one-shot link). Cross-victim
+  hygiene is unchanged: `__keep` expiry still wipes the previous jar's leftovers.
+  Unit tests cover both the default horizon and an honoured/floored capture.
+- **Not the cause:** the container scope (a host-only cookie is planted without a
+  Domain and lands on the target host) or `__keep` (only applies to the hop that
+  carries `?__keep=`). If a *temporary* container wipes storage on close, the jar
+  still dies with it - use a permanent container.
+
 ## Done
+- **A replayed session logged out as soon as the tab closed** — see #7. The live
+  injector planted every cookie with no `Expires`, so they were all session cookies
+  and the browser dropped them on close; reopening the site (or the restored
+  container tab) landed logged out. Planted cookies now carry a lifetime: the
+  captured one when it has one (floored at 30 min so a short nonce cannot cut a
+  replay off), otherwise a 12 h horizon (`SABLE_LIVE_PERSIST_MS`).
 - **A Microsoft sign-in got filed under a stale Yahoo session** — see D52. The shared
   session cookie was reused across phishlets (so a returning visitor's new sign-in
   attached to an old row labelled with the previous phishlet/host) and `login.yahoo.com`

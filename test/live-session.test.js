@@ -66,6 +66,49 @@ test('a tls option makes the endpoint https (Secure cookies need it)', () => {
   assert.ok(store.url('t').startsWith('https://sable.test:'));
 });
 
+// A session cookie dies with the browser, so closing the replay tab and
+// reopening the site logged the operator out. Every planted cookie must carry a
+// future expiry instead.
+test('planted cookies are persistent, not session cookies', async () => {
+  const now = Date.UTC(2026, 0, 2, 3, 4, 5);
+  const store = new LiveSessionStore({ ttlMs: 60000, clock: () => now, persistMs: 12 * 3600e3 });
+  await store.start();
+  const token = store.register({
+    cookies: [{ name: 'ESTSAUTH', value: 'v', domain: 'sable.test', path: '/', secure: true }],
+    targetUrl: 'https://login.sable.test:8443/'
+  });
+  const res = await get(store.url(token));
+  const cookie = res.setCookie.find((c) => c.startsWith('ESTSAUTH='));
+  assert.ok(cookie, 'the cookie is planted');
+  const exp = /Expires=([^;]+)/.exec(cookie);
+  assert.ok(exp, 'the cookie carries an Expires');
+  assert.strictEqual(Date.parse(exp[1]), now + 12 * 3600e3, 'a capture with no lifetime gets the full horizon');
+  assert.match(cookie, /Max-Age=43200/, 'and a matching Max-Age');
+  await store.stop();
+});
+
+test('a captured lifetime is honoured, floored so a short nonce survives the replay', async () => {
+  const now = Date.UTC(2026, 0, 2, 3, 4, 5);
+  const store = new LiveSessionStore({ clock: () => now, persistMs: 12 * 3600e3, minPersistMs: 60e3 });
+  await store.start();
+
+  const longToken = store.register({
+    cookies: [{ name: 'a', value: '1', path: '/', secure: true, maxAge: 86400 }],
+    targetUrl: 'https://login.sable.test/'
+  });
+  const shortToken = store.register({
+    cookies: [{ name: 'b', value: '2', path: '/', secure: true, maxAge: 30 }],
+    targetUrl: 'https://login.sable.test/'
+  });
+  const longRes = await get(store.url(longToken));
+  const shortRes = await get(store.url(shortToken));
+  const expOf = (setCookie, name) => Date.parse(/Expires=([^;]+)/.exec(setCookie.find((c) => c.startsWith(`${name}=`)))[1]);
+
+  assert.strictEqual(expOf(longRes.setCookie, 'a'), now + 86400e3, 'a real long lifetime is kept as captured');
+  assert.strictEqual(expOf(shortRes.setCookie, 'b'), now + 60e3, 'a 30s nonce is floored to minPersistMs');
+  await store.stop();
+});
+
 // A long-lived lab accumulates a fat cookie jar and the browser sends all of it
 // to the injector too; the 16 KB default made the one-shot link itself 431.
 test('a fat cookie header does not 431 the injector', async () => {

