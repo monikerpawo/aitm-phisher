@@ -844,6 +844,7 @@ body{-webkit-tap-highlight-color:transparent}
     a += '|G' + ((S.logs[0] && S.logs[0].id) || '') + '.' + S.logs.length;
     a += '|C' + S.certs.length + '.' + ((S.certs[0] && S.certs[0].daysLeft) || '');
     a += '|P' + (S.phishlets.loaded || []).length + '|Q' + S.claims.length;
+    a += '|W' + (S.gateways || []).length + '.' + ((S.gateways[0] && S.gateways[0].host) || '') + '|T' + (S.templates || []).length;
     a += '|Z' + (S.domains ? (S.domains.zones || []).length + (S.domains.error || '') : 'x');
     a += '|B' + (S.burn ? (S.burn.active ? 'A' + Math.ceil((S.burn.secondsLeft || 0) / 4) + '.' + S.burn.revoked + '.' + S.burn.ready + '.' + S.burn.inFlight : 'off') : 'x');
     a += '|D' + JSON.stringify(S.dc || null).length;
@@ -1013,7 +1014,7 @@ body{-webkit-tap-highlight-color:transparent}
               '<button class="btn ghost sm" data-copy="' + escx(g.url) + '" title="Copy the public link">' + ic('copy', 13) + '</button>' +
               '<button class="btn sm" data-gw-edit="' + escx(g.id) + '">Edit</button></div></td></tr>';
         }).join('') + '</tbody></table>'
-        : emptyState('globe', 'No gateways', 'Create one on a domain that is not your phish apex.')),
+        : emptyState('globe', 'No gateways', 'Create one on a domain that is not your phish apex.')) +
       '</div></section>';
   }
 
