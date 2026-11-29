@@ -23,12 +23,14 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { Cloudflare, apiRequest } = require('../src/main/certs/cloudflare');
+const { phishHosts } = require('../src/main/certs/phish-hosts');
 const { Engine } = require('../src/main/engine');
 const { prettify } = require('../src/main/proxy/cloak');
 const { dataDir, certDir } = require('../src/main/paths');
 
-const DOMAIN = (process.argv[2] || process.env.AITM_DOMAIN || '').trim().toLowerCase();
-const TOKEN = (process.argv[3] || process.env.AITM_CF_TOKEN || '').trim();
+const PROCESS_ARGS = process.argv.slice(2);
+const DOMAIN = (PROCESS_ARGS[0] || process.env.AITM_DOMAIN || '').trim().toLowerCase();
+const TOKEN = (PROCESS_ARGS[1] && !PROCESS_ARGS[1].startsWith('--') ? PROCESS_ARGS[1] : process.env.AITM_CF_TOKEN || '').trim();
 
 function flag(name) {
   const i = process.argv.indexOf(`--${name}`);
@@ -69,20 +71,30 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('  ✓ zone found');
 
   // --- 2. reconcile DNS ----------------------------------------------------
-  const desired = [DOMAIN, `*.${DOMAIN}`];
+  // Proxy mode (`AITM_CF_PROXIED=1` / `--proxied`) creates one record per phish
+  // host so Total TLS can certify the deep names; grey mode keeps just the pair.
+  const proxied = PROCESS_ARGS.includes('--grey') ? false
+    : PROCESS_ARGS.includes('--proxied') ? true
+      : process.env.AITM_CF_PROXIED ? process.env.AITM_CF_PROXIED !== '0' : false;
+  const hosts = proxied ? phishHosts({
+    phishletDir: path.resolve(__dirname, '..', 'phishlets'),
+    certDir: certDir(),
+    baseDomain: DOMAIN
+  }) : [];
+  const desired = [...new Set([DOMAIN, `*.${DOMAIN}`, ...hosts])];
   const all = await cf.listARecords();
   const kept = new Map();
   for (const rec of all) {
     if (rec.name === `www.${DOMAIN}`) { await cf.deleteRecord(rec.id); console.log('  - del www (covered by *)'); continue; }
     if (!desired.includes(rec.name)) continue;
-    const good = rec.content === ip && rec.proxied === false && !kept.has(rec.name);
+    const good = rec.content === ip && rec.proxied === proxied && !kept.has(rec.name);
     if (good) { kept.set(rec.name, rec.id); continue; }
     await cf.deleteRecord(rec.id);
     console.log(`  - del stale ${rec.name} -> ${rec.content}${rec.proxied ? ' (proxied)' : ''}`);
   }
   for (const name of desired) {
-    const r = await cf.upsertA(name, ip);
-    console.log(`  ✓ A ${name} -> ${ip} (dns-only${r && r.unchanged ? ', unchanged' : ''})`);
+    const r = await cf.upsertA(name, ip, proxied);
+    console.log(`  ✓ A ${name} -> ${ip} (${proxied ? 'proxied' : 'dns-only'}${r && r.unchanged ? ', unchanged' : ''})`);
   }
 
   const ns = await cf.nameservers().catch(() => []);
@@ -130,6 +142,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     acmeEmail: setup.acmeEmail || '',
     cfToken: TOKEN,
     cfZone: DOMAIN,
+    cfProxied: proxied,
     // Dashboard credentials (used when served over the proxy at admin.<domain>).
     adminUser: ADMIN_USER_ARG || setup.adminUser || 'admin',
     adminPass: ADMIN_PASS_ARG || setup.adminPass || crypto.randomBytes(9).toString('base64url'),

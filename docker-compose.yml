@@ -1,7 +1,9 @@
 services:
   aitm:
     build: .
-    image: aitm-phisher:latest
+    # A prebuilt image (published by CI to GHCR) lets a VPS install with a pull
+    # instead of compiling on the box. Set AITM_IMAGE to use it.
+    image: ${AITM_IMAGE:-aitm-phisher:latest}
     container_name: aitm-phisher
     restart: unless-stopped
     env_file: .env

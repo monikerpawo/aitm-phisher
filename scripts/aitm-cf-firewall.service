@@ -1,0 +1,19 @@
+[Unit]
+Description=Cloudflare-only origin allowlist for the AitM phish proxy
+Documentation=file:/opt/aitm-phisher/docs/HOSTING.md
+# Must run after Docker re-creates its chains at boot. Disarmed by
+# `cf-firewall.sh off` (removes /etc/aitm/enabled).
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+ConditionPathExists=/etc/aitm/enabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/aitm-phisher/scripts/cf-firewall.sh on
+# Range list is re-fetched; a failed fetch reuses the on-disk snapshot.
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

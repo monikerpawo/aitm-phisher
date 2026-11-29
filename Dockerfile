@@ -2,6 +2,13 @@ FROM node:22-bookworm
 
 # Full (non-slim) image: ships python3/make/g++, so better-sqlite3 either grabs
 # its prebuilt binding or compiles without extra apt layers.
+#
+# Also ships the isolated session browser (BitM) stack: chromium runs under Xvfb
+# with x11vnc, and noVNC + a websockify-free ws<->rfb pipe (in serve.cjs) let the
+# operator view/control it. `fonts-liberation` avoids tofu on sign-in pages.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      chromium xvfb x11vnc novnc fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 

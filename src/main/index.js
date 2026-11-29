@@ -176,6 +176,7 @@ function registerIpc() {
   ipcMain.handle('dc:describe', () => (engine ? engine.dcDescribe() : null));
   ipcMain.handle('dc:begin', (_e, { provider, options }) => engine.dcBegin(provider, options));
   ipcMain.handle('dc:cancel', (_e, sessionId) => engine.dcCancel(sessionId));
+  ipcMain.handle('dc:markCa', (_e, { sessionId, subtype, raw }) => engine.dcMarkCa(sessionId, subtype, raw));
   ipcMain.handle('dc:detail', (_e, sessionId) => engine.dcDetail(sessionId));
   ipcMain.handle('dc:reissue', (_e, sessionId) => engine.devicecode.reissue(sessionId));
   ipcMain.handle('dc:lure', (_e, { sessionId, options }) => engine.dcWriteLure(sessionId, options));

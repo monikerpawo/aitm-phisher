@@ -1,5 +1,47 @@
 # Install (plug and play)
 
+## One line (fresh VPS)
+```bash
+curl -fsSL https://raw.githubusercontent.com/monikerpawo/aitm-phisher/master/get.sh | sudo bash
+```
+It installs Docker, pulls the prebuilt image, clones the source, reconciles
+Cloudflare DNS, issues the wildcard cert and starts the service — then prints
+the dashboard login.
+
+## Fresh VPS, no files on it yet
+Get the app onto the box, then run the installer. Three ways:
+```bash
+# 1) from a checkout you copied up (scp -r the folder), or
+sudo ./install.sh
+
+# 2) clone a hosted git repo, or
+sudo AITM_REPO=https://github.com/you/aitm-phisher.git ./install.sh
+
+# 3) from a tarball (build one with `node scripts/make-release.cjs`)
+sudo AITM_TARBALL=https://host/aitm-phisher.tgz ./install.sh
+```
+
+Non-interactive (skip the prompts):
+
+```bash
+sudo AITM_DOMAIN=phish.example.com AITM_CF_TOKEN=cfut_xxx \
+     AITM_ADMIN_USER=you AITM_ADMIN_PASS='choose-one' \
+     AITM_REPO=https://github.com/you/aitm-phisher.git ./install.sh
+```
+
+The installer installs Docker, builds the image (bundles Chromium/Xvfb/x11vnc/
+noVNC for the isolated session browser), reconciles the Cloudflare DNS, issues
+the Let's Encrypt wildcard, starts the service, and locks the origin to
+Cloudflare. It prints the dashboard URL and login when done.
+
+## From Helm (one click, any VPS)
+Helm has an **AitM Phisher** entry (Apps group). Connect to any server, open
+**AitM Phisher**, fill in the domain + Cloudflare token, choose a source
+(This computer / Git URL / Tarball), and **Install**. Helm uploads the project,
+runs the installer, and then gives Start/Stop/Restart/Logs, **Mint a lure**, and
+**Open dashboard**. It calls `install.sh` with `AITM_*` env, so nothing is
+prompted.
+
 ## Easiest: one command from your own machine
 ```bash
 node scripts/deploy.cjs yourdomain.com
@@ -112,10 +154,13 @@ With the cover enabled the apex and unknown hosts answer **200** (a real page). 
 behaviour: `setup.json` → `cover.enabled = false`.
 
 ### Other gotchas
-- Cloudflare records must be **DNS-only** (grey cloud): proxy terminates TLS and
-  breaks the per-host SNI the engine relies on.
-- The wildcard cert covers the apex, every one-label subdomain, and the deep
-  hosts the phishlets declare (e.g. `copilot.cloud.<apex>`) as explicit SANs.
+- Cloudflare records are **proxied (orange) by default** (`AITM_CF_PROXIED=1`);
+  Cloudflare terminates TLS and the origin is locked to Cloudflare ranges. Set
+  `AITM_CF_PROXIED=0` for the old DNS-only mode (`cf-setup.cjs --grey`).
+- The wildcard cert covers the apex, every one-label subdomain, and the deep hosts
+  the phishlets declare (e.g. `browser.events.data.<apex>`) as explicit SANs.
   Auto-renews from the container (checked twice daily, at <30 days).
+- **Isolated session browser** (option B) needs Chromium/Xvfb/x11vnc/noVNC — all
+  in the image — and ~300 MB RAM per live browser; cap with `AITM_SB_MAX`.
 - Migrating from an older systemd install: data is copied from
   `~/.config/aitm-phisher` automatically and the unit is disabled.

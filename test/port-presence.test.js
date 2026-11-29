@@ -126,7 +126,7 @@ test('the JS/CSS text path adds the port too (one shared replacer)', () => {
 
   assert.strictEqual(
     p.rewriteText('var h="browser.events.data.microsoft.com";'),
-    'var h="browser.events.data.bobelocks.com:8443";'
+    'var h="browsereventsdata.bobelocks.com:8443";'
   );
   assert.strictEqual(
     p.rewriteText('x="https://login.microsoftonline.com/common/login"'),

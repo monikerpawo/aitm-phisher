@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('api', {
     describe: () => ipcRenderer.invoke('dc:describe'),
     begin: (provider, options) => ipcRenderer.invoke('dc:begin', { provider, options }),
     cancel: (sessionId) => ipcRenderer.invoke('dc:cancel', sessionId),
+    markCa: (sessionId, subtype, raw) => ipcRenderer.invoke('dc:markCa', { sessionId, subtype, raw }),
     detail: (sessionId) => ipcRenderer.invoke('dc:detail', sessionId),
     reissue: (sessionId) => ipcRenderer.invoke('dc:reissue', sessionId),
     lure: (sessionId, options) => ipcRenderer.invoke('dc:lure', { sessionId, options }),
