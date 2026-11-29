@@ -1,0 +1,108 @@
+'use strict';
+
+// Keepalive: a ready session is walked through the proxy on a timer so Microsoft
+// re-issues ESTSAUTH/ESTSAUTHPERSISTENT and the jar stops dying on its own clock.
+// The transport is injected here, so these tests never touch the network.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { Engine } = require('../src/main/engine');
+
+const ROOT = path.resolve(__dirname, '..');
+
+function portPair(offset = 0) {
+  const base = 22000 + ((process.pid % 1200) * 4) + offset;
+  return { httpPort: base, httpsPort: base + 1 };
+}
+
+function workspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-keep-'));
+  for (const d of ['data', 'certs', 'phishlets']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  for (const f of fs.readdirSync(path.join(ROOT, 'phishlets')).filter((x) => /\.ya?ml$/i.test(x))) {
+    fs.copyFileSync(path.join(ROOT, 'phishlets', f), path.join(root, 'phishlets', f));
+  }
+  return root;
+}
+
+async function booted(fetchImpl) {
+  const root = workspace();
+  const { httpPort, httpsPort } = portPair();
+  fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
+    completed: true, baseDomain: 'newzone.example', httpPort, httpsPort
+  }));
+  const engine = new Engine({
+    root,
+    dataDir: path.join(root, 'data'),
+    certDir: path.join(root, 'certs'),
+    phishletDir: path.join(root, 'phishlets'),
+    openExternal: async () => {},
+    refreshFetch: fetchImpl
+  });
+  await engine.start();
+  const at = Date.now();
+  const sid = 's-keepalive';
+  engine.db.ensureSession({ sessionId: sid, phishlet: 'microsoft', host: 'login.newzone.example', at, ip: '1.2.3.4', ua: 'x', referer: '' });
+  engine.db.addSnapshot({ sessionId: sid, at, reason: 'credential', cookies: [
+    { name: 'ESTSAUTH', value: 'old', domain: 'newzone.example', path: '/', secure: true, httpOnly: true }
+  ] });
+  engine.db.markCaptured(sid, at);
+  return { engine, sid };
+}
+
+test('keepalive walks the app with the jar and carries upstream cookies forward', async () => {
+  const calls = [];
+  const { engine, sid } = await booted(async (url, { cookie }) => {
+    calls.push({ url, cookie });
+    if (calls.length === 1) {
+      return { status: 302, headers: { location: '/authorize' }, setCookie: ['ESTSAUTH=fresh; Path=/; Secure; HttpOnly'] };
+    }
+    return { status: 200, headers: {}, setCookie: [] };
+  });
+  try {
+    const r = await engine.refreshSession(sid);
+    assert.strictEqual(r.ok, true, 'a 2xx on the chain is a success');
+    assert.strictEqual(calls.length, 2, 'the redirect is followed once');
+    // The proxy finds the session by this cookie; a capture does not always carry it.
+    assert.match(calls[0].cookie, /__sable_sid=s-keepalive/);
+    assert.match(calls[0].cookie, /ESTSAUTH=old/);
+    // The renewed value from the first hop is what the second hop sends.
+    assert.match(calls[1].cookie, /ESTSAUTH=fresh/);
+    assert.doesNotMatch(calls[1].cookie, /ESTSAUTH=old/);
+    assert.match(calls[1].url, /\/authorize$/);
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('keepalive drops a cookie the upstream expires', async () => {
+  const seen = [];
+  const { engine, sid } = await booted(async (url, { cookie }) => {
+    seen.push(cookie);
+    if (seen.length === 1) {
+      return { status: 302, headers: { location: '/' }, setCookie: ['ESTSAUTH=; Max-Age=0; Path=/'] };
+    }
+    return { status: 200, headers: {}, setCookie: [] };
+  });
+  try {
+    await engine.refreshSession(sid);
+    assert.match(seen[0], /ESTSAUTH=old/);
+    assert.doesNotMatch(seen[1], /ESTSAUTH=/, 'the expired cookie is not sent again');
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('keepalive reports a rejected session', async () => {
+  const { engine, sid } = await booted(async () => ({ status: 401, headers: {}, setCookie: [] }));
+  try {
+    const r = await engine.refreshSession(sid);
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.status, 401);
+  } finally {
+    await engine.stop();
+  }
+});
