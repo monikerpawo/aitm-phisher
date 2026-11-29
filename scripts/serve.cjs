@@ -1203,6 +1203,10 @@ body{-webkit-tap-highlight-color:transparent}
     items.push({ grp: 'Actions', label: (S.autoplay ? 'Disarm' : 'Arm') + ' AUTO-LIVE', icon: 'live', run: function () { S.autoplay = !S.autoplay; localStorage.setItem('autoplay', S.autoplay ? '1' : '0'); toast(S.autoplay ? 'AUTO-LIVE armed' : 'AUTO-LIVE off'); render(); } });
     items.push({ grp: 'Actions', label: 'Toggle ' + (document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light') + ' theme', icon: 'moon', run: function () { setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'); renderChrome(); } });
     items.push({ grp: 'Actions', label: 'Refresh data', icon: 'refresh', run: bootstrapData });
+    items.push({ grp: 'Domains', label: 'Open Domains', icon: 'globe', run: function () { location.hash = '#/domains'; } });
+    items.push({ grp: 'Domains', label: 'Domain health check', icon: 'shield', run: healthModal });
+    items.push({ grp: 'Domains', label: 'Rotate domain', icon: 'refresh', run: rotateModal });
+    items.push({ grp: 'Domains', label: 'Remove a domain', icon: 'trash', run: function () { location.hash = '#/domains'; } });
     S.sessions.slice().sort(function (a, b) { return b.last_seen - a.last_seen; }).slice(0, 40).forEach(function (s) {
       items.push({ grp: 'Sessions', label: (s.user || s.host || s.ip || s.short), icon: 'sessions', hint: s.ready ? 'READY' : s.hasCreds ? 'creds' : '', run: function () { openSession(s.id); } });
     });

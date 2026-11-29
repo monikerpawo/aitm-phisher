@@ -30,6 +30,9 @@ const AUTH = 'Basic ' + Buffer.from('admin:Mathebulalungile!1').toString('base64
   console.log('title:', await ev('document.title'));
   console.log('navHasDomains:', await ev("!!document.querySelector('[data-nav=domains]')"));
   console.log('viewText:', JSON.stringify(String(await ev('(document.querySelector("#view")||{}).innerText || ""')).slice(0, 240)));
+  await ev('(function(){var b=document.querySelector("[data-doctor]");if(b)b.click();return 1;})()');
+  await sleep(4000);
+  console.log('modalText:', JSON.stringify(String(await ev('(document.querySelector("#modalBox")||{}).innerText || ""')).slice(0, 260)));
   const shot = await cmd('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(__dirname, '.tmp-dash.png'), Buffer.from(shot.data, 'base64'));
   console.log('console errors:', cons.slice(0, 8).join(' | ') || '(none)');
