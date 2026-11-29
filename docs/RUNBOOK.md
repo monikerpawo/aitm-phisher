@@ -170,6 +170,10 @@ aitm domain-remove ex.com --only apex,wild --dry   # scriptable: target + classe
 aitm teardown [--keep-data] [--keep-domain]   # firewall off + DNS + uninstall
 ```
 
+**Dashboard → Domains** does the same without a terminal: list Cloudflare
+domains, **Health check** (doctor as a checklist), **Rotate**, and **Remove**
+(tick records, optionally the whole zone). Overview has a Domain-health button too.
+
 Raw commands (equivalents):
 
 | Task | Command |

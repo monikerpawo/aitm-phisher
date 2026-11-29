@@ -25,6 +25,7 @@ case "$cmd" in
   open)   echo "https://admin.${DOMAIN:-?}" ;;
   version) echo "aitm ${VER:-?}" ;;
   update) docker compose pull && docker compose up -d --force-recreate && echo "${OK}updated${R}" ;;
+  restart) docker compose up -d --force-recreate && echo "${OK}restarted${R}" ;;
   logs-f) docker compose logs --tail="${1:-200}" -f ;;
   backup) f="${1:-aitm-backup-$(date +%F-%H%M).tgz}"; tar czf "$f" -C "$DIR" data && echo "${OK}wrote $f${R}" ;;
   restore)
