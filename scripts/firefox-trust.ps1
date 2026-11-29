@@ -1,4 +1,4 @@
-# Make Firefox trust the AitM Phisher local CA.
+# Make Firefox trust the Sable local CA.
 #
 # Firefox ships its own certificate store and ignores the Windows one, so a CA
 # that Chrome and Edge trust is invisible to it - the page loads (HTML arrives)
@@ -15,7 +15,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$ca = Join-Path $env:APPDATA 'AitM Phisher\certs\ca.pem'
+$ca = Join-Path $env:APPDATA 'Sable\certs\ca.pem'
 if (-not (Test-Path $ca)) {
   Write-Warning "no CA at $ca - start the app once, then re-run"
   exit 1

@@ -1,15 +1,15 @@
 'use strict';
 
-// `aitm domain-remove` — pick a domain (from your Cloudflare account) and the
+// `sable domain-remove` — pick a domain (from your Cloudflare account) and the
 // records to delete, then confirm. Everything is menu-driven; flags make it
 // scriptable.
 //
-//   aitm domain-remove                       # list domains -> pick -> pick records -> confirm
-//   aitm domain-remove example.com           # target a domain directly
-//   aitm domain-remove --dry                 # preview only, no prompts to answer
-//   aitm domain-remove --all-zone            # after picking: delete every record
-//   aitm domain-remove --zone-drop           # also delete the Cloudflare zone
-//   aitm domains                             # just list zones
+//   sable domain-remove                       # list domains -> pick -> pick records -> confirm
+//   sable domain-remove example.com           # target a domain directly
+//   sable domain-remove --dry                 # preview only, no prompts to answer
+//   sable domain-remove --all-zone            # after picking: delete every record
+//   sable domain-remove --zone-drop           # also delete the Cloudflare zone
+//   sable domains                             # just list zones
 //
 // Flags: --zone <n>  --only apex,wild,hosts,acme  --keep a,b  --yes
 //        --zone-drop  --dry  --all-zone
@@ -19,9 +19,9 @@ const path = require('path');
 const readline = require('readline');
 const { Cloudflare, apiRequest } = require(path.join(__dirname, '..', 'src', 'main', 'certs', 'cloudflare'));
 
-const DATA = process.env.AITM_DATA || '/data/data';
+const DATA = process.env.SABLE_DATA || '/data/data';
 const setup = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'setup.json'), 'utf8')); } catch (e) { return {}; } })();
-const TOKEN = setup.cfToken || process.env.AITM_CF_TOKEN;
+const TOKEN = setup.cfToken || process.env.SABLE_CF_TOKEN;
 
 const argv = process.argv.slice(2);
 const opt = (n) => { const i = argv.indexOf(`--${n}`); const eq = argv.find((a) => a.startsWith(`--${n}=`)); return eq ? eq.split('=').slice(1).join('=') : (i >= 0 ? argv[i + 1] : undefined); };

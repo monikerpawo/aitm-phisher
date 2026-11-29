@@ -9,14 +9,14 @@ const path = require('node:path');
 const { openDb, MemoryStore, SqliteStore } = require('../src/main/db');
 
 function tmpFile(name) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-db-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-db-'));
   return path.join(dir, name);
 }
 
 test('sqlite store creates schema and persists a session', () => {
   const file = tmpFile('t.sqlite');
   const db = openDb(file);
-  db.ensureSession({ sessionId: 's1', phishlet: 'microsoft', host: 'login.aitm.test', at: 1000 });
+  db.ensureSession({ sessionId: 's1', phishlet: 'microsoft', host: 'login.sable.test', at: 1000 });
   db.addCapture({ sessionId: 's1', at: 1000, kind: 'credential', name: 'username', value: 'a@b.c', source: 'body_form' });
   const got = db.getSession('s1');
   assert.strictEqual(got.captures.length, 1);
@@ -117,10 +117,10 @@ test('deleting a session cascades to captures and snapshots', () => {
 test('meta key/value survives a reopen (WAL durability)', () => {
   const file = tmpFile('t.sqlite');
   const db = openDb(file);
-  db.setMeta('baseDomain', { value: 'aitm.example' });
+  db.setMeta('baseDomain', { value: 'sable.example' });
   db.close();
   const reopened = openDb(file);
-  assert.deepStrictEqual(reopened.getMeta('baseDomain'), { value: 'aitm.example' });
+  assert.deepStrictEqual(reopened.getMeta('baseDomain'), { value: 'sable.example' });
   assert.strictEqual(reopened.getMeta('missing', 'fallback'), 'fallback');
   reopened.close();
 });

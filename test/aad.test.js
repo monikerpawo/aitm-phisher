@@ -28,9 +28,9 @@ test('the real AAD aliases are preserved', () => {
 });
 
 test('a portless authority is listed verbatim', () => {
-  const p = JSON.parse(discoveryPayload('login.aitm.test'));
-  assert.ok(p.metadata[0].aliases.includes('login.aitm.test'));
-  assert.match(p.tenant_discovery_endpoint, /^https:\/\/login\.aitm\.test\//);
+  const p = JSON.parse(discoveryPayload('login.sable.test'));
+  assert.ok(p.metadata[0].aliases.includes('login.sable.test'));
+  assert.match(p.tenant_discovery_endpoint, /^https:\/\/login\.sable\.test\//);
 });
 
 test('REAL_METADATA always names login.microsoftonline.com', () => {

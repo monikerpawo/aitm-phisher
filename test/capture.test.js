@@ -19,7 +19,7 @@ const { CookieJar } = require('../src/main/proxy/cookies');
 const JAR = (() => {
   const jar = new CookieJar({ clock: () => 1000 });
   const meta = {
-    baseDomain: 'aitm.test', phishHost: 'login.aitm.test',
+    baseDomain: 'sable.test', phishHost: 'login.sable.test',
     origHost: 'login.microsoftonline.com', origDomains: ['microsoftonline.com']
   };
   jar.store('ESTSAUTH=abc; Path=/; Secure; Domain=login.microsoftonline.com', meta);

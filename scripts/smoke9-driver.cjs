@@ -65,7 +65,7 @@ app.whenReady().then(async () => {
     dataDir,
     certDir,
     phishletDir,
-    baseDomain: 'aitm.test',
+    baseDomain: 'sable.test',
     httpsPort: 19343,
     httpPort: 19380,
     openExternal: async () => {}
@@ -86,9 +86,9 @@ app.whenReady().then(async () => {
 
   // Exercise a real capture end-to-end from the packaged code path.
   const at = Date.now();
-  engine.db.ensureSession({ sessionId: 'pack9', phishlet: 'yahoo', host: 'login.aitm.test', at, ua: 'UA', referer: 'r' });
+  engine.db.ensureSession({ sessionId: 'pack9', phishlet: 'yahoo', host: 'login.sable.test', at, ua: 'UA', referer: 'r' });
   engine.db.addCapture({ sessionId: 'pack9', at, kind: 'credential', name: 'username', value: 'u@example.com', source: 'body_form', phishlet: 'yahoo' });
-  engine.db.addSnapshot({ sessionId: 'pack9', at, reason: 'credential', cookies: [{ name: 'A1', value: 'v', domain: 'aitm.test', path: '/', secure: true }] });
+  engine.db.addSnapshot({ sessionId: 'pack9', at, reason: 'credential', cookies: [{ name: 'A1', value: 'v', domain: 'sable.test', path: '/', secure: true }] });
   engine.db.markCaptured('pack9', at);
   const exported = engine.exportSession('pack9', 'json');
   const parsed = JSON.parse(exported.content);
@@ -147,13 +147,13 @@ app.whenReady().then(async () => {
 
   let sessions = [];
   for (let i = 0; i < 60; i++) {
-    sessions = await js('window.__aitmRenderer.state.sessions.map(s => s.id)');
+    sessions = await js('window.__sableRenderer.state.sessions.map(s => s.id)');
     if (sessions.includes('pack9')) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   if (!sessions.includes('pack9')) return done({ ok: false, stage: 'renderer-sessions', sessions });
 
-  await js('window.__aitmRenderer.selectSession("pack9")');
+  await js('window.__sableRenderer.selectSession("pack9")');
   await new Promise((r) => setTimeout(r, 200));
   const detail = await js('document.querySelector("#session-detail").innerText');
   if (!/u@example\.com/.test(detail)) return done({ ok: false, stage: 'renderer-detail' });

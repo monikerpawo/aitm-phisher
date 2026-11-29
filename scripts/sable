@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# sable — Sable control CLI (installed to /usr/local/bin/sable by install.sh).
+#
+# Host-level commands call docker compose; API commands run inside the container
+# via scripts/sable-cli.cjs. The engine, capture and replay are untouched.
+set -euo pipefail
+
+DIR="${SABLE_DIR:-/opt/sable}"
+cd "$DIR" 2>/dev/null || { echo "no project at $DIR (set SABLE_DIR)"; exit 1; }
+B=$'\033[1m'; OK=$'\033[32m'; DIM=$'\033[2m'; R=$'\033[0m'
+dc() { docker compose exec -T sable node scripts/sable-cli.cjs "$@"; }
+DOMAIN=$(sed -n 's/.*"baseDomain"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' data/data/setup.json 2>/dev/null | head -1)
+VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json 2>/dev/null | head -1)
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  # ── API / read commands (delegate to the container) ──
+  doctor|sessions|ready|show|live|browser|export|lure|lures|revoke|certs|whoami|logs|suggest)
+    dc "$cmd" "$@" ;;
+  domain-remove) docker compose exec -T sable node scripts/sable-domain-remove.cjs "$@" ;;
+  domains) docker compose exec -T sable node scripts/sable-domain-remove.cjs domains ;;
+
+  # ── host-level lifecycle ──
+  status) docker compose ps; printf 'health: '; curl -fsS http://127.0.0.1:8787/healthz || echo down; echo; echo "domain ${DOMAIN:-?}  dashboard https://admin.${DOMAIN:-?}";;
+  open)   echo "https://admin.${DOMAIN:-?}" ;;
+  version) echo "sable ${VER:-?}" ;;
+  update) docker compose pull && docker compose up -d --force-recreate && echo "${OK}updated${R}" ;;
+  restart) docker compose up -d --force-recreate && echo "${OK}restarted${R}" ;;
+  logs-f) docker compose logs --tail="${1:-200}" -f ;;
+  backup) f="${1:-sable-backup-$(date +%F-%H%M).tgz}"; tar czf "$f" -C "$DIR" data && echo "${OK}wrote $f${R}" ;;
+  restore)
+    [ -n "${1:-}" ] || { echo "usage: sable restore <file.tgz>"; exit 1; }
+    docker compose down; tar xzf "$1" -C "$DIR"; docker compose up -d; echo "${OK}restored${R}" ;;
+  renew)  docker compose exec -T sable node scripts/issue-cert.cjs && echo "${OK}cert renewed${R}" ;;
+  firewall) sh ./scripts/cf-firewall.sh "${1:-status}" ;;
+  proxy)  docker compose exec -T sable node scripts/cf-proxy.cjs "${1:-status}" ;;
+  rotate)
+    nd="${1:-}"; [ -n "$nd" ] || { echo "usage: sable rotate <newdomain>   (point its NS at Cloudflare first)"; exit 1; }
+    tok=$(grep -E '^SABLE_CF_TOKEN=' .env | cut -d= -f2-)
+    cp -a .env ".env.bak-$(date +%s)"; sed -i "s/^SABLE_DOMAIN=.*/SABLE_DOMAIN=$nd/" .env
+    docker compose up -d --force-recreate
+    docker compose run --rm -e "SABLE_DOMAIN=$nd" -e "SABLE_CF_TOKEN=$tok" -e SABLE_CF_PROXIED=1 sable node scripts/onboard.cjs
+    sh ./scripts/cf-firewall.sh on || true
+    echo "${OK}rotated to $nd — dashboard https://admin.$nd${R}" ;;
+  uninstall)
+    purge=0; [ "${1:-}" = "--purge" ] && purge=1
+    docker compose down; [ "$purge" = 1 ] && rm -rf "$DIR"; echo "${OK}${purge:+(purged) }stopped${R}" ;;
+  teardown)
+    keep_data=0; keep_domain=0
+    for a in "$@"; do [ "$a" = "--keep-data" ] && keep_data=1; [ "$a" = "--keep-domain" ] && keep_domain=1; done
+    echo "1/3 firewall off"; sh ./scripts/cf-firewall.sh off 2>/dev/null || true
+    if [ "$keep_domain" = 0 ]; then echo "2/3 remove DNS for this zone"; docker compose exec -T sable node scripts/sable-domain-remove.cjs || true; fi
+    echo "3/3 stop + remove app"; docker compose down
+    [ "$keep_data" = 1 ] || rm -rf "$DIR"
+    echo "${OK}teardown complete${R}" ;;
+
+  help|*)
+    cat <<EOF
+${B}sable${R} — Sable control
+
+${B}Inspect${R}
+  sable status | doctor | whoami
+  sable sessions | ready | show <id>
+  sable logs [n]            (API request log; use 'sable logs-f' to follow container logs)
+${B}Sessions${R}
+  sable live <id>           print a one-shot live (cookie) link
+  sable browser <id>        start an isolated browser, print the noVNC viewer URL
+  sable export <id> [fmt]   fmt = cookies.txt | curl | json
+${B}Lures${R}
+  sable lure [phishlet] [label]   mint a victim link
+  sable lures | revoke <token>
+${B}Ops${R}
+  sable certs | renew | firewall on|off|status | proxy on|off|status
+  sable update | backup [file] | restore <file>
+  sable rotate <newdomain>   switch apex (NS already on Cloudflare)
+  sable domains             list Cloudflare domains (choose one to remove)
+  sable suggest <base> [tlds]   clean + available domain name ideas
+  sable domain-remove [zone] [--only apex,wild,hosts,acme] [--keep a,b] [--zone-drop] [--dry]
+                           menu: pick domain -> pick records -> confirm
+  sable teardown [--keep-data] [--keep-domain]   firewall off + DNS + uninstall
+  sable uninstall [--purge]
+EOF
+    ;;
+esac

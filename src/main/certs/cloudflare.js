@@ -3,7 +3,7 @@
 // Cloudflare DNS: the ACME DNS-01 hook (write/remove the _acme-challenge TXT),
 // plus a tiny client the setup script uses to create the apex/wildcard A records.
 //
-// Cloudflare is the pragmatic choice for AitM: free, wildcard DNS, and an API
+// Cloudflare is the pragmatic choice for Sable: free, wildcard DNS, and an API
 // token that makes the DNS-01 challenge automatable (HTTP-01 cannot issue a
 // wildcard, and the phish hosts are subdomains).
 //
@@ -14,7 +14,7 @@
 //     to the origin itself. Scanners and crawlers only ever see Cloudflare
 //     ranges, and the origin IP stops accumulating reputation. The origin still
 //     sees the real client in `CF-Connecting-IP` (see proxy/server.js) and the
-//     per-host routing in the Host header, so the AitM flow is unchanged.
+//     per-host routing in the Host header, so the Sable flow is unchanged.
 //
 // Proxy mode needs an edge certificate for EVERY hostname (Universal SSL covers
 // one label only). `cf-proxy.cjs` handles that with Total TLS; explicit records

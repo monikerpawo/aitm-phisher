@@ -10,7 +10,7 @@ const SIDS = String(process.env.SIDS || process.env.SID || '').split(',').filter
     const r = await fetch('https://admin.cloudcrn.live/live/' + encodeURIComponent(sid), { headers: { authorization: BASIC }, redirect: 'manual' });
     const live = r.headers.get('location');
     const port = 9500 + Math.floor(Math.random() * 400);
-    const profile = path.join(os.tmpdir(), 'aitm-one-' + Math.random().toString(36).slice(2, 7));
+    const profile = path.join(os.tmpdir(), 'sable-one-' + Math.random().toString(36).slice(2, 7));
     const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
     const cleanup = () => { try { chrome.kill(); } catch (e) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
     let t = null; for (let i = 0; i < 80 && !t; i++) { await sleep(250); try { const l = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); t = l.find((x) => x.type === 'page'); } catch (e) {} }
@@ -23,7 +23,7 @@ const SIDS = String(process.env.SIDS || process.env.SID || '').split(',').filter
     const title = await ev('document.title');
     const cls = /^Mail - /.test(String(title)) ? 'OK' : (/AI Email|Login Verify/.test(String(title)) ? 'MARKETING' : 'OTHER');
     let dbg = '';
-    if (cls !== 'OK') dbg = ' | fluent=' + (await ev('typeof window.__aitmFluent')) + ' name=' + String(await ev('(window.name||"").slice(0,60)'));
+    if (cls !== 'OK') dbg = ' | fluent=' + (await ev('typeof window.__sableFluent')) + ' name=' + String(await ev('(window.name||"").slice(0,60)'));
     console.log(cls.padEnd(9), sid, '::', title, dbg);
     ws.close(); cleanup();
   }

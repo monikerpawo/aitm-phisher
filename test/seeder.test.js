@@ -9,7 +9,7 @@ const path = require('node:path');
 const { seedPhishlets, MANIFEST } = require('../src/main/phishlets/seeder');
 
 function tmp(label) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `aitm-seed-${label}-`));
+  return fs.mkdtempSync(path.join(os.tmpdir(), `sable-seed-${label}-`));
 }
 
 function setup() {

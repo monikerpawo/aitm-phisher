@@ -51,4 +51,4 @@ jobs:
       - run: node scripts/make-release.cjs
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/aitm-phisher.tgz
+          files: dist/sable.tgz

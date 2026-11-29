@@ -96,7 +96,7 @@ different depending on which gate fired is itself a fingerprint.
 
 ## D12 - Session identity is our own cookie, not the IdP's
 
-`__aitm_sid` is minted by the proxy and scoped to the base domain. Deriving a
+`__sable_sid` is minted by the proxy and scoped to the base domain. Deriving a
 session from `ESTSAUTH`/`SAPISID` would collapse all pre-login traffic, because
 credentials arrive *before* those cookies exist. The session cookie must be
 *appended* to any upstream `Set-Cookie`, never replaced - replacing it makes the
@@ -142,7 +142,7 @@ shape.
 change field naming between builds. So `inject_js` reads the DOM: it discovers
 the inputs by shape (`type=password`, `autocomplete=username`, visibility),
 observes late mounts, mirrors into hidden inputs for the form-post path and
-beacons JSON to `/.aitm/beacon` for the XHR path. Both routes always run; the
+beacons JSON to `/.sable/beacon` for the XHR path. Both routes always run; the
 proxy dedupes in a short window. Nothing reads the bundle, so a Microsoft
 rebuild does not break the hook. Alternative: regex the inline script for field
 names - brittle and exactly what the task warned against.
@@ -167,7 +167,7 @@ session survives a Conditional Access check.
 
 ## D20 - Beacon capture ensures the session row before persisting
 
-The `/.aitm/beacon` and `/.aitm/botguard` endpoints answer before
+The `/.sable/beacon` and `/.sable/botguard` endpoints answer before
 `continueSecure`, so they never created the session row and the first capture
 tripped the `captures.session_id` foreign key. `persistHits` now guarantees the
 row for every path. Alternative: a separate session-create call in each
@@ -319,7 +319,7 @@ labelled `live` is minted per phishlet.
 
 "Open live session" kept landing on the decoy 404 even once host/port/token were
 right. The live browser is the operator's real browser: it already carries
-`__aitm_chal`/`__aitm_fp` cookies from earlier browsing, and if the session id
+`__sable_chal`/`__sable_fp` cookies from earlier browsing, and if the session id
 the proxy derives differs at all (returning visitor, rotated sid, planted jar)
 the challenge gate saw a cookie bound to another session and hard-decoyed -
 `uses=0` on the lure confirmed the referrer gate never even ran. A lure click is
@@ -328,7 +328,7 @@ a human, so `evaluate` now peeks (not consumes) the lure token and passes
 JS-challenge attempt cap now re-issue a challenge instead of decoying. The decoy
 reason is also written to `request_log.note`, because a silent decoy is
 indistinguishable from the site's own 404. Verified with corrupted
-`__aitm_fp` + `__aitm_chal`: the live link renders.
+`__sable_fp` + `__sable_chal`: the live link renders.
 ## D34 - The M365 portal redirect chain
 
 With D33 the live link no longer decoyed, but it left the proxy mid-flow and then
@@ -437,10 +437,10 @@ it render: in `relay`, when the upstream response has no `content-type`, set
 `text/html` and no download prompt.
 ## D40 - Dashboard credentials are editable in the dashboard (`data/admin.json`)
 
-Changing the dashboard login meant editing `/opt/aitm-phisher/.env` and recreating the
+Changing the dashboard login meant editing `/opt/sable/.env` and recreating the
 container. Now **System → Dashboard credentials** writes `data/admin.json` and updates
 the in-memory `ADMIN_USER`/`ADMIN_PASS` live — no `.env` edit, no restart. Precedence is
-`data/admin.json` > `AITM_ADMIN_USER`/`AITM_ADMIN_PASS` env > `setup.json`, so the UI
+`data/admin.json` > `SABLE_ADMIN_USER`/`SABLE_ADMIN_PASS` env > `setup.json`, so the UI
 value wins and survives restarts (delete the file to fall back). The SPA stores the
 chosen creds in `localStorage` and sends them as an explicit `Authorization` header on
 its fetches, so saving a new password doesn't leave the tab stuck on the old one. Only
@@ -522,7 +522,7 @@ The relay's HTML path buffers the document and calls `fixRscFlightHtml(text, ...
 **old** `rewrite.js`, so the call threw, the `try/catch` set `out = text`, and every
 page was served **completely unrewritten** - real Microsoft hosts, no injected shim,
 so the replay silently fell to the marketing page for all sessions. Diagnosis was
-quickest by marker: `typeof window.__aitmFluent` was `undefined` and the network saw
+quickest by marker: `typeof window.__sableFluent` was `undefined` and the network saw
 only `login.microsoftonline.com`, never `login.<apex>`. Fix: deploy `rewrite.js` in
 lockstep with `server.js`; verified the mailbox returns and our login host is used.
 
@@ -548,7 +548,7 @@ Opening `https://user:pass@admin.<apex>/` makes the document URL carry credentia
 and `fetch('/api/...')` then throws *"Request cannot be constructed from a URL that
 includes credentials"* - every data load failed and the dashboard was empty. `api()`
 now resolves against `location.origin`, and boot stashes any URL credentials in
-`localStorage.aitm_auth` so an explicit `Authorization` header is sent. Verified both
+`localStorage.sable_auth` so an explicit `Authorization` header is sent. Verified both
 paths (URL creds and a plain header): 46 of 500 ready sessions render, zero errors.
 
 ## D49 - A lured session is challenge-lenient too
@@ -579,21 +579,21 @@ sign-in page 400'd ("Error 400 (Bad Request)"). `rewriteRequestQuery` now decode
 used for Origin/Referer), so Google sees its own host while the browser stays on ours.
 Verified: the Gmail lure renders "Sign in - Google Accounts". Microsoft unaffected.
 
-## D52 - Session cookie is per-phishlet; upstream may not delete our `__aitm_` cookies
+## D52 - Session cookie is per-phishlet; upstream may not delete our `__sable_` cookies
 
-A returning visitor kept the shared `__aitm_sid` cookie from an earlier visit, so a
+A returning visitor kept the shared `__sable_sid` cookie from an earlier visit, so a
 later sign-in into a DIFFERENT phishlet attached to the old session row - whose
 `phishlet`/`host` are fixed at creation. A Microsoft sign-in then showed up as a
 "yahoo" session (host `geo.<apex>`), was not READY (READY is per-phishlet) and its
 Open live targeted Yahoo Mail. The session cookie name is now `<base>_<phishlet>`
-(`__aitm_sid_microsoft`), and the client-collapse key includes the name, so switching
+(`__sable_sid_microsoft`), and the client-collapse key includes the name, so switching
 phishlet starts a fresh, correctly-labelled session while every host of ONE phishlet
 still shares a jar.
 
 Second, loading `login.yahoo.com` returned `Set-Cookie: <name>=DELETE; Max-Age=0` for
 *every* cookie it did not recognise - including ours. After the domain rewrite that
-delete landed on our base domain and wiped `__aitm_sid_*`/`__aitm_chal`/`__aitm_fp`.
-The relay now drops upstream set-cookies in the `__aitm_` namespace (`isOwnCookie`).
+delete landed on our base domain and wiped `__sable_sid_*`/`__sable_chal`/`__sable_fp`.
+The relay now drops upstream set-cookies in the `__sable_` namespace (`isOwnCookie`).
 Verified: two phishlet cookies coexist; sessions labelled correctly; microsoft/yahoo
 lures and microsoft replay unaffected.
 
@@ -653,10 +653,10 @@ carries the rejection.
 Ruled out, each by test:
 - IP/ASN (direct from the VPS also succeeds),
 - the `continue` parameter (plain `/ServiceLogin` and a Google-host continue both fail),
-- h1 vs h2 upstream (`AITM_UPSTREAM_H2=1` changes nothing),
+- h1 vs h2 upstream (`SABLE_UPSTREAM_H2=1` changes nothing),
 - missing Chrome client-hint headers (synthesising `x-client-data`,
   `x-chrome-id-consistency-request`, `x-browser-*` changes nothing),
-- our `__aitm_*` cookies (stripped upstream, unchanged),
+- our `__sable_*` cookies (stripped upstream, unchanged),
 - our inject_js (an empty inject still fails),
 - loading the BotGuard frame from real `accounts.google.com/_/bscframe` (it becomes
   cross-origin and BotGuard throws `SecurityError: ... reading 'href' from
@@ -708,7 +708,7 @@ and reputation services all hit the box directly and the IP accumulates its own
 reputation - good or bad. The request was the opposite: terminate at the edge so
 only Cloudflare ranges ever reach the origin, and the origin IP stays clean.
 
-Chosen: an explicit `cfProxied` mode (`setup.json`, `AITM_CF_PROXIED=1`,
+Chosen: an explicit `cfProxied` mode (`setup.json`, `SABLE_CF_PROXIED=1`,
 `cf-setup.cjs --proxied`), **off by default** so existing lab installs do not
 change behaviour. In proxy mode:
 
@@ -729,7 +729,7 @@ Rejected: `Flexible` SSL (origin 301s http->https, Flexible loops); proxying
 without ACM (deep hosts are ERR_SSL_VERSION_OR_CIPHER_MISMATCH); proxying only
 the apex (the deep hosts then leak the origin IP, which defeats the point).
 Also shipped so the lock is not a one-off: a boot unit re-arms the allowlist
-after Docker (`ConditionPathExists=/etc/aitm/enabled`), key-only root SSH +
+after Docker (`ConditionPathExists=/etc/sable/enabled`), key-only root SSH +
 fail2ban on the host, and proxy mode as the default in `deploy.cjs`/`install.sh`
 (so a domain rotation cannot silently re-expose the origin).
 Cost/trade-off: $10/mo ACM per zone, one extra hop, and a drift host that
@@ -835,7 +835,7 @@ browser) replayed "B's" session and landed in **A's** mailbox. The session list
 showed one row whose `user` flipped to B but whose cookie jar was a merge - it
 still carried A's `ESTSAUTH`, so the app silent-authed as A.
 
-Cause: `__aitm_sid_<phishlet>` is a browser-lifetime domain cookie, and
+Cause: `__sable_sid_<phishlet>` is a browser-lifetime domain cookie, and
 `sessionFrom` reused it forever. Every login in that browser appended to the same
 jar, so the first account's SSO cookie survived alongside the new one.
 
@@ -846,7 +846,7 @@ snapshot has `ESTSAUTH*`/`MSPAuth`/`MSPProf`, or the row is `ready`). Only on a
 completed login, so the fluent page's own root reloads mid-flow don't split one
 session; and only on a root hit, so asset traffic never rotates.
 
-## D63 - Clean-slate replay: `/.aitm/reset` + drop MSA leftovers
+## D63 - Clean-slate replay: `/.sable/reset` + drop MSA leftovers
 
 Replaying session B into a browser that had replayed A opened A's mailbox even
 though the planted jar was B's. Two client-side caches survived: MSAL's token
@@ -859,7 +859,7 @@ Fix, all verified:
 - `live_target` is now the app's FINAL origin (`outlook.cloud.microsoft/mail/`,
   not the `outlook.office.com` entry that 301s there), so the wipe and the
   `?__keep=` cookie expiry run on the SAME origin the app boots on.
-- The live injector routes through a new `/.aitm/reset` page served on that
+- The live injector routes through a new `/.sable/reset` page served on that
   origin, which clears `localStorage`/`sessionStorage`, unregisters service
   workers and deletes IndexedDB before the app boots.
 - `openLiveSession` drops MSA cookies when the jar is a work (AAD) session
@@ -873,12 +873,12 @@ MOTORCYCLES (was landing on the apex marketing page).
 
 Symptom: replay worked on a phone or a clean profile, but on a previously-used
 PC profile OWA booted to its own error page ("Something went wrong" /
-`err: 401, esrc: StartupData`). `/.aitm/reset` cleared `localStorage`, but the
+`err: 401, esrc: StartupData`). `/.sable/reset` cleared `localStorage`, but the
 profile still had OWA's **service worker + HTTP cache**, which served stale
 assets and out-raced MSAL's token mint.
 
 Fix (both cheap, both bounded):
-- `/.aitm/reset` now also deletes SW `caches` (before `indexedDB`).
+- `/.sable/reset` now also deletes SW `caches` (before `indexedDB`).
 - `inject_js` polls for OWA's "Something went wrong" error page every 1.5s for
   60s and clicks "Refresh the application" (up to 5x, then a `location.reload`) -
   the error can appear many seconds in, so two fixed timeouts missed it; the next
@@ -899,7 +899,7 @@ reset+`__keep` path as the link. The dashboard serves noVNC statics from
 `/usr/share/novnc` and a `/sb/<id>` viewer whose WebSocket (`/sb/<id>/ws`) is
 framed/unframed in `serve.cjs` (websockify folded in: RFB bytes <-> WS frames).
 The proxy's `httpsServer`/`httpServer` forward the admin host's upgrade to
-loopback. Idle browsers are evicted (`AITM_SB_IDLE_MS`); at most `AITM_SB_MAX`
+loopback. Idle browsers are evicted (`SABLE_SB_IDLE_MS`); at most `SABLE_SB_MAX`
 run (`/api/session-browser/<id>`, `/api/session-browsers.json`, `/sb/<id>`).
 
 Why it is strictly better for correctness: each session is its own browser, so
@@ -908,7 +908,7 @@ phone/tablet (just a viewer); and a real browser can capture Gmail/device-bound
 sessions the proxy can't.
 
 Cost: ~250-400 MB RAM + CPU per live browser (a 1 GB box holds ~2; set
-`AITM_SB_MAX`). Chromium is added to the image (`chromium xvfb x11vnc novnc`).
+`SABLE_SB_MAX`). Chromium is added to the image (`chromium xvfb x11vnc novnc`).
 
 Gotcha found and fixed: CDP `Network.setCookie` with a bare `domain` sets a
 **host-only** cookie (not subdomains), so `ESTSAUTH` was not sent to

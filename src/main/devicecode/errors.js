@@ -199,7 +199,7 @@ const CA_COPY = {
     action: 'stop',
     requiresDevice: false,
     title: 'Conditional Access blocks the device-code flow',
-    detail: 'A CA policy blocks the device-code authentication type itself. No header, scope or claim changes it. Any browser flow (AitM, or a PKCE redirect) is unaffected - switch method for this tenant.',
+    detail: 'A CA policy blocks the device-code authentication type itself. No header, scope or claim changes it. Any browser flow (Sable, or a PKCE redirect) is unaffected - switch method for this tenant.',
     victimCopy: "Your organisation blocks this sign-in type. Use the link to sign in instead."
   },
   CA_REQUIRES_DEVICE: {
@@ -207,7 +207,7 @@ const CA_COPY = {
     action: 'stop',
     requiresDevice: true,
     title: 'Conditional Access requires a managed device',
-    detail: 'A device-state CA grant (compliant or hybrid Azure AD joined) refused the sign-in. Device code can never satisfy it - the polling client presents no device identity, and the browser only carries the user. Replay via AitM from the victim\'s own machine.',
+    detail: 'A device-state CA grant (compliant or hybrid Azure AD joined) refused the sign-in. Device code can never satisfy it - the polling client presents no device identity, and the browser only carries the user. Replay via Sable from the victim\'s own machine.',
     victimCopy: "Your organisation requires a managed device. This sign-in won't complete - use the link instead."
   },
   CA_BLOCKED: {

@@ -12,7 +12,7 @@ Order matters: **domain -> DNS -> firewall -> certs -> phishlets -> lure -> chec
 The whole attack depends on the browser's address bar reading as the real
 service. Two things drive that:
 
-1. **The registrable domain must be plausible.** `aitm.example` is fine for a
+1. **The registrable domain must be plausible.** `sable.example` is fine for a
    lab; for a campaign use something an employee would not blink at
    (`microsoft-login.example`, `contoso-sso.example`). Avoid anything with
    `phish`, `test`, `xyz` and avoid free TLDs -- users and mail gateways have
@@ -132,7 +132,7 @@ with no extra exposure.
   either publish those publicly *and* put 80/443 in front of them with a
   redirect, or re-point the ports in the first-run wizard. **ACME HTTP-01 only
   works on port 80** -- a CA always connects to 80, never to 8080.
-- Windows: `netsh advfirewall firewall add rule name="AitM 443" dir=in action=allow protocol=TCP localport=443` (repeat for 80).
+- Windows: `netsh advfirewall firewall add rule name="Sable 443" dir=in action=allow protocol=TCP localport=443` (repeat for 80).
 
 Behind the Cloudflare proxy, restrict inbound 80/443/8443 to Cloudflare ranges
 (`scripts/cf-firewall.sh on`). Note that Docker publishes ports through FORWARD,
@@ -180,31 +180,31 @@ before the campaign window opens.
 ### systemd (Linux)
 
 ```ini
-# /etc/systemd/system/aitm-phisher.service
+# /etc/systemd/system/sable.service
 [Unit]
-Description=AitM Phisher
+Description=Sable
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=aitm
-WorkingDirectory=/opt/aitm
+User=sable
+WorkingDirectory=/opt/sable
 # Headless mode: run the engine without opening a window.
-ExecStart=/opt/aitm/AitMPhisher --headless
+ExecStart=/opt/sable/SablePhisher --headless
 Restart=always
 RestartSec=3
 Environment=PROXY_HTTP_PORT=80
 Environment=PROXY_HTTPS_PORT=443
 # Native module + cert cache need a writable home.
-Environment=HOME=/var/lib/aitm
-StateDirectory=aitm
+Environment=HOME=/var/lib/sable
+StateDirectory=sable
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-`sudo systemctl daemon-reload && sudo systemctl enable --now aitm-phisher`
+`sudo systemctl daemon-reload && sudo systemctl enable --now sable`
 
 Bind 80/443 either by running as root (not recommended) or with
 `AmbientCapabilities=CAP_NET_BIND_SERVICE`.
@@ -212,15 +212,15 @@ Bind 80/443 either by running as root (not recommended) or with
 ### NSSM (Windows)
 
 ```powershell
-nssm install AitMPhisher "C:\Program Files\AitM Phisher\AitM Phisher.exe" --headless
-nssm set AitMPhisher AppDirectory "C:\Program Files\AitM Phisher"
-nssm set AitMPhisher AppEnvironmentExtra "PROXY_HTTP_PORT=80" "PROXY_HTTPS_PORT=443"
-nssm set AitMPhisher Start SERVICE_AUTO_START
-nssm set AitMPhisher AppStdout "C:\ProgramData\aitm\logs\stdout.log"
-nssm set AitMPhisher AppStderr "C:\ProgramData\aitm\logs\stderr.log"
-nssm set AitMPhisher AppRotateFiles 1
-nssm set AitMPhisher AppRotateBytes 10485760
-nssm start AitMPhisher
+nssm install SablePhisher "C:\Program Files\Sable\Sable.exe" --headless
+nssm set SablePhisher AppDirectory "C:\Program Files\Sable"
+nssm set SablePhisher AppEnvironmentExtra "PROXY_HTTP_PORT=80" "PROXY_HTTPS_PORT=443"
+nssm set SablePhisher Start SERVICE_AUTO_START
+nssm set SablePhisher AppStdout "C:\ProgramData\sable\logs\stdout.log"
+nssm set SablePhisher AppStderr "C:\ProgramData\sable\logs\stderr.log"
+nssm set SablePhisher AppRotateFiles 1
+nssm set SablePhisher AppRotateBytes 10485760
+nssm start SablePhisher
 ```
 
 Port 80/443 on Windows needs the service account to have permission, or use the
@@ -238,7 +238,7 @@ Two streams, different lifetimes:
 
 | Stream            | Where                                            | Rotation |
 |-------------------|--------------------------------------------------|----------|
-| Request log (DB)  | `data/aitm.sqlite` -> `request_log` table        | self-capped at 20 000 rows |
+| Request log (DB)  | `data/sable.sqlite` -> `request_log` table        | self-capped at 20 000 rows |
 | Process log       | stdout/stderr, captured by systemd/NSSM          | external |
 
 **systemd** (`/etc/systemd/journald.conf`):
@@ -254,7 +254,7 @@ MaxRetentionSec=14day
 
 ```powershell
 # Rotate daily, keep 14 files.
-$dir = 'C:\ProgramData\aitm\logs'
+$dir = 'C:\ProgramData\sable\logs'
 Get-ChildItem $dir\*.log | ForEach-Object {
   $stamp = (Get-Date).ToString('yyyyMMdd')
   Move-Item $_.FullName "$($_.FullName).$stamp" -Force
@@ -264,15 +264,15 @@ Get-ChildItem $dir\*.log | ForEach-Object {
 Schedule that with Task Scheduler, 00:05 daily. Then trim:
 
 ```powershell
-Get-ChildItem 'C:\ProgramData\aitm\logs\*.log.*' |
+Get-ChildItem 'C:\ProgramData\sable\logs\*.log.*' |
   Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-14) } |
   Remove-Item -Force
 ```
 
 **Containing sensitive data:** the DB holds plaintext passwords and session
-cookies by design. Treat `data/aitm.sqlite`, `data/*.jsonl` and the
+cookies by design. Treat `data/sable.sqlite`, `data/*.jsonl` and the
 `cookies.txt`/`curl`/JSON exports as **secret**. Restrict ACLs
-(`icacls ... /inheritance:r /grant:r "aitm:(R,W)"`) and never ship them off-box
+(`icacls ... /inheritance:r /grant:r "sable:(R,W)"`) and never ship them off-box
 unencrypted.
 
 ---
@@ -283,36 +283,36 @@ SQLite is in WAL mode, so a plain file copy while running can miss the WAL.
 Use the backup API:
 
 ```bash
-sqlite3 /var/lib/aitm/data/aitm.sqlite ".backup '/var/backups/aitm-$(date +%F).sqlite'"
+sqlite3 /var/lib/sable/data/sable.sqlite ".backup '/var/backups/sable-$(date +%F).sqlite'"
 ```
 
 Windows (sqlite3.exe on PATH):
 
 ```powershell
-$dst = "C:\ProgramData\aitm\backup\aitm-$(Get-Date -Format yyyyMMdd).sqlite"
-sqlite3.exe "C:\ProgramData\aitm\data\aitm.sqlite" ".backup '$dst'"
+$dst = "C:\ProgramData\sable\backup\sable-$(Get-Date -Format yyyyMMdd).sqlite"
+sqlite3.exe "C:\ProgramData\sable\data\sable.sqlite" ".backup '$dst'"
 ```
 
-Or stop the service and copy `aitm.sqlite`, `aitm.sqlite-wal`, `aitm.sqlite-shm`
+Or stop the service and copy `sable.sqlite`, `sable.sqlite-wal`, `sable.sqlite-shm`
 **together**:
 
 ```powershell
-Stop-Service AitMPhisher
-Copy-Item C:\ProgramData\aitm\data\aitm.sqlite* C:\ProgramData\aitm\backup\ -Force
-Start-Service AitMPhisher
+Stop-Service SablePhisher
+Copy-Item C:\ProgramData\sable\data\sable.sqlite* C:\ProgramData\sable\backup\ -Force
+Start-Service SablePhisher
 ```
 
 Retain 30 days, encrypt at rest, and test a restore before the campaign:
 
 ```bash
-sqlite3 /tmp/restore.sqlite ".restore '/var/backups/aitm-2026-11-24.sqlite'"
+sqlite3 /tmp/restore.sqlite ".restore '/var/backups/sable-2026-11-24.sqlite'"
 sqlite3 /tmp/restore.sqlite "select count(*) from sessions;"
 ```
 
 ### When sync breaks (AEAD/header errors)
 
 If `openDb` falls back to the in-memory store, the status bar shows
-`live (memory store)`. The JSONL journal at `data/aitm.sqlite.jsonl` holds the
+`live (memory store)`. The JSONL journal at `data/sable.sqlite.jsonl` holds the
 same events; import it once the native binding is fixed. The fallback exists so
 a campaign never stops mid-flow because of a native-module problem.
 
@@ -480,7 +480,7 @@ there is no stable markup to match. The phishlet's `inject_js` therefore reads
 the DOM: it finds the credential inputs by shape (`type=password`,
 `autocomplete=username`, visibility), watches for late mounts with a
 MutationObserver, mirrors the values into hidden inputs if a real form posts,
-*and* beacons them to `/.aitm/beacon` as JSON for the XHR-only path. Both
+*and* beacons them to `/.sable/beacon` as JSON for the XHR-only path. Both
 routes are always installed; the proxy collapses the duplicates in a short
 window. Nothing keys off a bundle's internals, so a Microsoft rebuild does not
 break it.
@@ -493,7 +493,7 @@ proxy: the victim submits before the frame resolves, and a `targetOrigin`
 literal survives the rewriter so the handshake never lands.
 
 The phishlet's `inject_js` handles both: it detects the challenge frame,
-beacons `seen`/`resolved` to `/.aitm/botguard`, and relays `postMessage`
+beacons `seen`/`resolved` to `/.sable/botguard`, and relays `postMessage`
 between our own frames. The proxy holds an auth request on a session whose frame
 is outstanding, up to 2 s, then gives up rather than deadlocking. Every hold is
 logged as `botguard:released` or `botguard:timeout` with the wait time.

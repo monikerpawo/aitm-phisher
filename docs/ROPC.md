@@ -2,7 +2,7 @@
 
 `node scripts/capture.cjs --user <upn> --pass <password>`
 
-A third capture path, alongside the AitM proxy and the device-code flow. It
+A third capture path, alongside the Sable proxy and the device-code flow. It
 trades a password for tokens with **no browser, no device code and no DNS** — so
 a device-state Conditional Access policy (`53003`, "require compliant device")
 is never evaluated: ROPC presents no device, so there is nothing to refuse.
@@ -56,7 +56,7 @@ Pin a tenant with `--tenant` / `ROPC_TENANT`.
    the ISP rotates it (observed: `…56.44` worked, `…56.116` next day → `50076`).
    A **residential proxy with a fixed IP**, warmed once, is the durable answer for
    a datacenter host: `--proxy http://user:pass@host:port`.
-3. **Don't rely on ROPC at all — use the victim-side flow** (AitM or device
+3. **Don't rely on ROPC at all — use the victim-side flow** (Sable or device
    code). The human answers MFA there, so no warm-up and no IP sensitivity.
 4. **Tenant-owned only:** add the source IP to the tenant's **trusted locations**.
 

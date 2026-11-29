@@ -2,7 +2,7 @@
 const path = require('path');
 const Database = require('better-sqlite3');
 const dir = process.env.DATA || path.join(process.cwd(), 'data');
-const db = new Database(path.join(dir, 'aitm.sqlite'), { readonly: true, fileMustExist: true });
+const db = new Database(path.join(dir, 'sable.sqlite'), { readonly: true, fileMustExist: true });
 const sid = process.env.SID;
 const f = (ms) => new Date(ms).toISOString();
 const row = db.prepare('select id, phishlet, host, first_seen, last_seen, creds_count, cookie_count, status from sessions where id = ?').get(sid);

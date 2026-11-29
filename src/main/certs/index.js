@@ -4,7 +4,7 @@
 //
 // One local root CA per install, generated once and persisted under
 // <certs>/ca.pem (+ ca-key.pem). Leaf certificates are issued per base domain
-// with a wildcard SAN (`aitm.test` + `*.aitm.test`), so a new phish subdomain
+// with a wildcard SAN (`sable.test` + `*.sable.test`), so a new phish subdomain
 // needs no re-issuance and SNI lookups stay O(1).
 //
 // Pure-JS (node-forge) because a distributable Windows .exe cannot assume
@@ -54,7 +54,7 @@ function keyToPem(key) {
 class CertAuthority {
   constructor(options = {}) {
     this.dir = options.dir || path.join(process.cwd(), 'certs');
-    this.commonName = options.commonName || 'AitM Phisher Local CA';
+    this.commonName = options.commonName || 'Sable Local CA';
     this.clock = options.clock || (() => new Date());
     this.caCert = null;
     this.caKey = null;
@@ -86,7 +86,7 @@ class CertAuthority {
 
     const attrs = [
       { name: 'commonName', value: this.commonName },
-      { name: 'organizationName', value: 'AitM Phisher' },
+      { name: 'organizationName', value: 'Sable' },
       { name: 'countryName', value: 'US' }
     ];
     cert.setSubject(attrs);

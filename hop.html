@@ -28,8 +28,8 @@
       var x = c.getContext('2d');
       x.textBaseline = 'top'; x.font = '14px Arial';
       x.fillStyle = '#f60'; x.fillRect(0, 0, 100, 30);
-      x.fillStyle = '#069'; x.fillText('aitm-fp-\u2713', 2, 8);
-      x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('aitm-fp-\u2713', 4, 12);
+      x.fillStyle = '#069'; x.fillText('sable-fp-\u2713', 2, 8);
+      x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('sable-fp-\u2713', 4, 12);
       return c.toDataURL().slice(-96);
     } catch (e) { return ''; }
   }
@@ -69,7 +69,7 @@
   }
   try {
     var xhr = new XMLHttpRequest();
-    xhr.open('POST', "/.aitm/fp", true);
+    xhr.open('POST', "/.sable/fp", true);
     xhr.setRequestHeader('Content-Type', 'application/json');
     xhr.onload = function () { if (xhr.status >= 200 && xhr.status < 400) go(); };
     xhr.onerror = go;

@@ -1231,7 +1231,7 @@
     try {
       const info = await window.api.info();
       document.documentElement.dataset.ready = 'true';
-      document.title = `AitM Phisher ${info.version}`;
+      document.title = `Sable ${info.version}`;
       await refreshAll();
       // First-run convenience: if the engine is still starting, poll once.
       if (!state.status.started) {
@@ -1256,7 +1256,7 @@
   })();
 
   // Exposed for the smoke run, which drives the renderer through this object.
-  window.__aitmRenderer = {
+  window.__sableRenderer = {
     state,
     dc: {
       refresh: dcRefresh,

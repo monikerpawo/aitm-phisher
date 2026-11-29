@@ -19,7 +19,7 @@
 set -e
 
 CHAIN=DOCKER-USER
-TAG=aitm-cf
+TAG=sable-cf
 PORTS=80,443,8443
 
 log() { echo "  $*"; }
@@ -65,7 +65,7 @@ fetch_ranges() {
   fi
 }
 
-LOCKDIR=/etc/aitm
+LOCKDIR=/etc/sable
 RANGES=$LOCKDIR/cf-ranges.txt
 
 case "${1:-status}" in

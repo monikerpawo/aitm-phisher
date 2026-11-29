@@ -9,15 +9,15 @@ const path = require('path');
 const { Engine } = require('../src/main/engine.js');
 
 const APPDATA = process.env.APPDATA;
-const setup = JSON.parse(fs.readFileSync(path.join(APPDATA, 'AitM Phisher', 'data', 'setup.json'), 'utf8'));
-const CA = fs.readFileSync(path.join(APPDATA, 'AitM Phisher', 'certs', 'ca.pem'));
+const setup = JSON.parse(fs.readFileSync(path.join(APPDATA, 'Sable', 'data', 'setup.json'), 'utf8'));
+const CA = fs.readFileSync(path.join(APPDATA, 'Sable', 'certs', 'ca.pem'));
 
 (async () => {
   const dataDir = path.join(__dirname, '..', '.tmp', 'verify-aad-data');
   fs.rmSync(dataDir, { recursive: true, force: true });
   const engine = new Engine({
     root: path.resolve(__dirname, '..'), dataDir,
-    certDir: path.join(APPDATA, 'AitM Phisher', 'certs'),
+    certDir: path.join(APPDATA, 'Sable', 'certs'),
     phishletDir: path.resolve(__dirname, '..', 'phishlets'),
     baseDomain: setup.baseDomain, httpsPort: setup.httpsPort, httpPort: setup.httpPort,
     openExternal: async () => {}

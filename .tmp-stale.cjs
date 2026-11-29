@@ -11,7 +11,7 @@ async function jarNames(sid) {
 }
 (async () => {
   const ja = await jarNames(A), jb = await jarNames(B);
-  const profile = path.join(os.tmpdir(), 'aitm-st-' + Math.random().toString(36).slice(2, 7));
+  const profile = path.join(os.tmpdir(), 'sable-st-' + Math.random().toString(36).slice(2, 7));
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP}`, 'about:blank'], { stdio: 'ignore' });
   const cleanup = () => { try { chrome.kill(); } catch (e) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
   let t = null; for (let i = 0; i < 60 && !t; i++) { await sleep(300); try { const l = await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json(); t = l.find((x) => x.type === 'page'); } catch (e) {} }

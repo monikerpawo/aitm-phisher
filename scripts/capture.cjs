@@ -100,7 +100,7 @@ async function token(client) {
   if (last.code === '50076') {
     console.log('MFA_REQUIRED AADSTS50076 - the egress is a new location, or the account needs MFA.');
     console.log('  -> run behind a home/residential IP:  --proxy http://user:pass@host:port');
-    console.log('  -> or use the victim-side flow (AitM / device code) where their browser answers the MFA.');
+    console.log('  -> or use the victim-side flow (Sable / device code) where their browser answers the MFA.');
     process.exit(3);
   }
   console.log('NO_METHOD', last.code ? `last error AADSTS${last.code}` : 'no client worked');

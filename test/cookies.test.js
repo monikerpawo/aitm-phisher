@@ -14,8 +14,8 @@ const {
 } = require('../src/main/proxy/cookies');
 
 const OPTS = {
-  baseDomain: 'aitm.test',
-  phishHost: 'login.aitm.test',
+  baseDomain: 'sable.test',
+  phishHost: 'login.sable.test',
   origHost: 'login.microsoftonline.com',
   origDomains: ['microsoftonline.com', 'live.com', 'microsoft.com']
 };
@@ -59,7 +59,7 @@ test('__Host-: Domain is REMOVED (browser rejects __Host- with Domain)', () => {
 
 test('__Host-: a Domain from the phish apex is also removed', () => {
   const out = rewriteSetCookie(
-    '__Host-GAPS=x; Domain=aitm.test; Path=/; Secure',
+    '__Host-GAPS=x; Domain=sable.test; Path=/; Secure',
     { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
   );
   assert.doesNotMatch(out, /domain=/i);
@@ -100,7 +100,7 @@ test('__Secure-: Domain is REWRITTEN to the base domain, not dropped', () => {
     { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
   );
   const a = attrsOf(out);
-  assert.strictEqual(a.domain, 'aitm.test', out);
+  assert.strictEqual(a.domain, 'sable.test', out);
   assert.strictEqual(a.path, '/');
 });
 
@@ -110,7 +110,7 @@ test('__Secure-: Domain is re-added when origin omitted it', () => {
     { ...OPTS, origHost: 'accounts.google.com', origDomains: ['google.com'] }
   );
   const a = attrsOf(out);
-  assert.strictEqual(a.domain, 'aitm.test', out);
+  assert.strictEqual(a.domain, 'sable.test', out);
 });
 
 test('__Host- and __Secure- side by side in one response', () => {
@@ -133,9 +133,9 @@ test('__Host- and __Secure- side by side in one response', () => {
     assert.match(h, /secure\b/i);
   }
   for (const h of secure) {
-    assert.match(h, /domain=aitm\.test/i);
+    assert.match(h, /domain=sable\.test/i);
   }
-  assert.match(out[3], /domain=aitm\.test/i);
+  assert.match(out[3], /domain=sable\.test/i);
 });
 
 // --- ordinary cookies ------------------------------------------------------
@@ -145,7 +145,7 @@ test('ordinary cookie domain is re-pointed at the base domain', () => {
     'ESTSAUTH=v; Domain=login.microsoftonline.com; Path=/; Secure; HttpOnly',
     OPTS
   );
-  assert.match(out, /domain=aitm\.test/);
+  assert.match(out, /domain=sable\.test/);
   assert.match(out, /httponly/i);
 });
 
@@ -176,7 +176,7 @@ test('Max-Age=0 (deletion) survives with attributes intact', () => {
   const a = attrsOf(out);
   assert.strictEqual(a['max-age'], '0');
   assert.strictEqual(a.expires, 'Thu, 01 Jan 1970 00:00:00 GMT');
-  assert.strictEqual(a.domain, 'aitm.test');
+  assert.strictEqual(a.domain, 'sable.test');
 });
 
 test('garbage Set-Cookie returns null rather than throwing', () => {

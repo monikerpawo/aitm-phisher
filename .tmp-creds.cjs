@@ -1,6 +1,6 @@
 'use strict';
 const Database = require('better-sqlite3');
-const db = new Database('/data/data/aitm.sqlite', { readonly: true, fileMustExist: true });
+const db = new Database('/data/data/sable.sqlite', { readonly: true, fileMustExist: true });
 const f = (ms) => new Date(ms).toISOString().slice(11, 19);
 console.log('=== most recent credential captures ===');
 for (const r of db.prepare("select at, session_id, name, substr(value,1,45) v from captures where kind='credential' order by at desc limit 12").all()) console.log(' ', f(r.at), r.session_id.slice(0, 8), r.name, r.v);

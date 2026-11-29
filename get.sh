@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash
+# curl -fsSL https://monikerpawo.github.io/sable/get.sh | sudo bash
 set -euo pipefail
 
-BASE="${AITM_BASE:-https://monikerpawo.github.io/aitm-phisher}"
-export AITM_TARBALL="${AITM_TARBALL:-$BASE/aitm-phisher.tgz}"
-export AITM_IMAGE="${AITM_IMAGE:-ghcr.io/monikerpawo/aitm-phisher:latest}"
+BASE="${SABLE_BASE:-https://monikerpawo.github.io/sable}"
+export SABLE_TARBALL="${SABLE_TARBALL:-$BASE/sable.tgz}"
+export SABLE_IMAGE="${SABLE_IMAGE:-ghcr.io/monikerpawo/sable:latest}"
 
 BOLD=$'\033[1m'; RST=$'\033[0m'
-printf '%sAitM Phisher bootstrap%s  source=%s  image=%s\n' "$BOLD" "$RST" "$BASE" "$AITM_IMAGE"
+printf '%sSable bootstrap%s  source=%s  image=%s\n' "$BOLD" "$RST" "$BASE" "$SABLE_IMAGE"
 
 tmp="$(mktemp)"
 curl -fsSL "$BASE/install.sh" -o "$tmp"

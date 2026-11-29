@@ -22,8 +22,8 @@ const ID_TOKEN = [
 ].join('.');
 
 function manager() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-oa-'));
-  const db = openDb(path.join(dir, 'aitm.sqlite'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-oa-'));
+  const db = openDb(path.join(dir, 'sable.sqlite'));
   db.migrate();
   let now = 1_700_000_000_000;
   const calls = [];
@@ -45,7 +45,7 @@ function manager() {
   const m = new DeviceCodeManager({
     db,
     dataDir: dir,
-    baseDomain: 'aitm.test',
+    baseDomain: 'sable.test',
     fetch: fetchImpl,
     clock: () => now,
     log: () => {}
@@ -56,14 +56,14 @@ function manager() {
 
 test('buildAuthUrl requests offline access with a forced consent', () => {
   const url = new URL(buildAuthUrl({
-    clientId: 'cid', redirectUri: 'https://oauth.aitm.test/oauth/cb', state: 'st8'
+    clientId: 'cid', redirectUri: 'https://oauth.sable.test/oauth/cb', state: 'st8'
   }));
   assert.strictEqual(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
   assert.strictEqual(url.searchParams.get('response_type'), 'code');
   assert.strictEqual(url.searchParams.get('access_type'), 'offline');
   assert.strictEqual(url.searchParams.get('prompt'), 'consent');
   assert.strictEqual(url.searchParams.get('state'), 'st8');
-  assert.strictEqual(url.searchParams.get('redirect_uri'), 'https://oauth.aitm.test/oauth/cb');
+  assert.strictEqual(url.searchParams.get('redirect_uri'), 'https://oauth.sable.test/oauth/cb');
   assert.ok(url.searchParams.get('scope').includes('https://mail.google.com/'));
   assert.ok(DEFAULT_SCOPES.includes('https://www.googleapis.com/auth/gmail.readonly'));
 });

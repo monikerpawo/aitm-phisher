@@ -1,13 +1,13 @@
 'use strict';
 
-// `aitm doctor` — print a domain/deployment health checklist. Runs inside the
-// container (so it has node + the app code) via the `aitm` CLI.
+// `sable doctor` — print a domain/deployment health checklist. Runs inside the
+// container (so it has node + the app code) via the `sable` CLI.
 
 const path = require('path');
 const fs = require('fs');
 const { domainHealth } = require('../src/main/health');
 
-const DATA = process.env.AITM_DATA || '/data/data';
+const DATA = process.env.SABLE_DATA || '/data/data';
 const setup = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'setup.json'), 'utf8')); } catch (e) { return {}; } })();
 
 (async () => {
@@ -21,7 +21,7 @@ const setup = (() => { try { return JSON.parse(fs.readFileSync(path.join(DATA, '
     sbEnabled: true
   });
   const mark = (l) => (l === 'ok' ? '\x1b[32m✓\x1b[0m' : l === 'warn' ? '\x1b[33m!\x1b[0m' : '\x1b[31m✗\x1b[0m');
-  console.log(`\nAitM domain health — ${r.baseDomain || '(no domain)'}\n`);
+  console.log(`\nSable domain health — ${r.baseDomain || '(no domain)'}\n`);
   for (const c of r.checks) {
     console.log(`${mark(c.level)} ${c.title}${c.detail ? '  — ' + c.detail : ''}`);
     if (!c.ok && c.fix) console.log(`     fix: ${c.fix}`);

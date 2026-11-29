@@ -2,11 +2,11 @@
 
 Lab version, on this machine, no domain purchase required. Takes about 10
 minutes. At the end you can type real credentials into a page that lives on
-`login.aitm.test:8443` and watch them land in the Sessions tab.
+`login.sable.test:8443` and watch them land in the Sessions tab.
 
 Three things make the lab work, and none of them are optional:
 
-1. **hosts entries** - `aitm.test` is a reserved TLD with no DNS, so the browser
+1. **hosts entries** - `sable.test` is a reserved TLD with no DNS, so the browser
    needs to be told where to find it.
 2. **a trusted CA** - the proxy presents its own certificate; without trust the
    browser warns *and* Microsoft's cookies misbehave.
@@ -40,7 +40,7 @@ The certificate already exists. Load it straight into your user's Root store
 (no admin needed):
 
 ```powershell
-$ca = "$env:APPDATA\AitM Phisher\certs\ca.pem"
+$ca = "$env:APPDATA\Sable\certs\ca.pem"
 $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($ca)
 $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser')
 $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
@@ -50,10 +50,10 @@ $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
 Verify:
 
 ```powershell
-Get-ChildItem Cert:\CurrentUser\Root | Where-Object { $_.Subject -like '*AitM Phisher*' }
+Get-ChildItem Cert:\CurrentUser\Root | Where-Object { $_.Subject -like '*Sable*' }
 ```
 
-You should see `CN=AitM Phisher Local CA`, valid ~10 years.
+You should see `CN=Sable Local CA`, valid ~10 years.
 
 **Chrome and Edge use this store** and will stop warning. **Firefox has its own
 store and ignores it** - and it fails *quietly*: the page's HTML loads (so the
@@ -88,14 +88,14 @@ $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 Copy-Item $hosts "$hosts.bak" -Force
 
 $names = @(
-  'aitm.test',
-  'login.aitm.test','live.aitm.test','mslogin.aitm.test',
-  'aadcdn.aitm.test','logincdn.aitm.test',
-  'outlook.aitm.test','office.aitm.test','outlooklive.aitm.test',
-  'outlook365.aitm.test','sharepoint.aitm.test','cloud.aitm.test',
-  'accounts.aitm.test','myaccount.aitm.test','ssl.aitm.test','www.aitm.test',
-  'yt.aitm.test','ylogin.aitm.test','api.aitm.test','guce.aitm.test',
-  'img.aitm.test','mail.aitm.test'
+  'sable.test',
+  'login.sable.test','live.sable.test','mslogin.sable.test',
+  'aadcdn.sable.test','logincdn.sable.test',
+  'outlook.sable.test','office.sable.test','outlooklive.sable.test',
+  'outlook365.sable.test','sharepoint.sable.test','cloud.sable.test',
+  'accounts.sable.test','myaccount.sable.test','ssl.sable.test','www.sable.test',
+  'yt.sable.test','ylogin.sable.test','api.sable.test','guce.sable.test',
+  'img.sable.test','mail.sable.test'
 )
 
 $have = Get-Content $hosts | Where-Object { $_ -match '^\s*127\.0\.0\.1\s' } |
@@ -105,7 +105,7 @@ $add = $names | Where-Object { $have -notcontains $_ }
 if ($add.Count -eq 0) {
   "nothing to add"
 } else {
-  Add-Content $hosts ("`r`n# AitM Phisher lab`r`n" + (($add | ForEach-Object { "127.0.0.1`t$_" }) -join "`r`n"))
+  Add-Content $hosts ("`r`n# Sable lab`r`n" + (($add | ForEach-Object { "127.0.0.1`t$_" }) -join "`r`n"))
   ipconfig /flushdns | Out-Null
   "added $($add.Count) entries"
 }
@@ -120,11 +120,11 @@ Safe to re-run - it adds nothing the second time (verified: 22, then 0).
 Verify - both must print `127.0.0.1`:
 
 ```powershell
-Resolve-DnsName login.aitm.test -Type A | Select-Object Name,IPAddress
-Resolve-DnsName aitm.test -Type A | Select-Object Name,IPAddress
+Resolve-DnsName login.sable.test -Type A | Select-Object Name,IPAddress
+Resolve-DnsName sable.test -Type A | Select-Object Name,IPAddress
 ```
 
-> Undo later: delete from `# AitM Phisher lab` down, or restore `hosts.bak`.
+> Undo later: delete from `# Sable lab` down, or restore `hosts.bak`.
 
 ## Step 3 - check the port is reachable
 
@@ -132,7 +132,7 @@ Expect **302** (the JS challenge). `-k` is fine here; after step 1 a browser wil
 not need it.
 
 ```powershell
-curl.exe -k --ssl-no-revoke -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" -D - -o NUL https://login.aitm.test:8443/
+curl.exe -k --ssl-no-revoke -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36" -D - -o NUL https://login.sable.test:8443/
 ```
 
 Any of 302 / 404 means the listener and TLS are fine. A timeout means the hosts
@@ -146,7 +146,7 @@ In the app: **Lures** tab -> Phishlet `microsoft` -> Path `/` -> Label `lab` ->
 It copies a URL to the clipboard that looks like:
 
 ```
-https://login.aitm.test/?l=AbC123xyz
+https://login.sable.test/?l=AbC123xyz
 ```
 
 **Two gotchas, both real:**
@@ -196,15 +196,15 @@ no password. That is the payoff.
 The request log should show the hops:
 
 ```
-login.aitm.test     /                       302   (challenge)
-login.aitm.test     /                       200   (fingerprint page)
-login.aitm.test     /.aitm/fp               204   (fingerprint accepted)
-login.aitm.test     /common/login           200   (Microsoft page)
-login.aitm.test     ...oauth2/authorize     302   -> www.office.aitm.test
-www.office.aitm.test /login                 302   -> login.aitm.test
+login.sable.test     /                       302   (challenge)
+login.sable.test     /                       200   (fingerprint page)
+login.sable.test     /.sable/fp               204   (fingerprint accepted)
+login.sable.test     /common/login           200   (Microsoft page)
+login.sable.test     ...oauth2/authorize     302   -> www.office.sable.test
+www.office.sable.test /login                 302   -> login.sable.test
 ```
 
-If you see `www.office.aitm.test` or `login.aitm.test` returning 404 mid-chain,
+If you see `www.office.sable.test` or `login.sable.test` returning 404 mid-chain,
 the session was not qualified - re-enter through the lure URL.
 
 ---
@@ -244,7 +244,7 @@ with a clickable URL.
 | Page loads but images/CSS are missing | A subresource host is not in `hosts`, or drift mapped a host with a doubled prefix (fixed; see `test/drift.test.js`) | Re-run Step 2; hard-refresh with Ctrl+F5 |
 | Stuck on "Redirecting" forever | An asset host unresolved, or URLs missing the proxy port | New build fixes the port; verify with `node scripts\check-live-page.cjs microsoft` |
 | Login loops back to sign-in | CA untrusted, so `__Host-` cookies are dropped | Step 1, hard-refresh |
-| Stuck on "Checking your browser…" | JS disabled, or the `/.aitm/fp` POST blocked | Check the console; ensure no extension is stripping it |
+| Stuck on "Checking your browser…" | JS disabled, or the `/.sable/fp` POST blocked | Check the console; ensure no extension is stripping it |
 
 Test the whole stack without a browser at any point:
 
@@ -272,7 +272,7 @@ cloak:
 ```
 
 Save in the app's **Phishlets** tab (**Save & reload**) - hot reload applies it
-without a restart, and `https://login.aitm.test:8443/` then works directly.
+without a restart, and `https://login.sable.test:8443/` then works directly.
 
 ## Using a real domain instead
 

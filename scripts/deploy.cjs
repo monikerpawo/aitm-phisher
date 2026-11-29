@@ -8,7 +8,7 @@
 // registrar's nameservers at it (NameSilo API), wait for delegation, then SSH
 // to the VPS and run the onboarding wizard + restart the service.
 //
-// Credentials are asked once and cached in ~/.aitm/creds.json, so later runs
+// Credentials are asked once and cached in ~/.sable/creds.json, so later runs
 // are just `node scripts/deploy.cjs <newdomain>`.
 //
 // Flags (all optional): --cf-token --namesilo-key --vps --ssh-key --email --yes
@@ -22,7 +22,7 @@ const { spawnSync } = require('child_process');
 const readline = require('readline');
 
 const CF = 'api.cloudflare.com';
-const CREDS_FILE = path.join(os.homedir(), '.aitm', 'creds.json');
+const CREDS_FILE = path.join(os.homedir(), '.sable', 'creds.json');
 
 function loadCreds() { try { return JSON.parse(fs.readFileSync(CREDS_FILE, 'utf8')); } catch (e) { return {}; } }
 function saveCreds(c) {
@@ -40,21 +40,21 @@ const DOMAIN = (process.argv[2] || '').trim().toLowerCase().replace(/^https?:\/\
 if (!DOMAIN) { console.error('usage: node scripts/deploy.cjs <domain> [--cf-token ...]'); process.exit(1); }
 
 const creds = loadCreds();
-const CF_TOKEN = flag('cf-token') || process.env.AITM_CF_TOKEN || creds.cfToken;
+const CF_TOKEN = flag('cf-token') || process.env.SABLE_CF_TOKEN || creds.cfToken;
 const NS_KEY = flag('namesilo-key') || process.env.NAMESILO_KEY || creds.nameSiloKey;
-const VPS = flag('vps') || process.env.AITM_VPS || creds.vps || 'root@143.244.167.147';
-const SSH_KEY = flag('ssh-key') || process.env.AITM_SSH_KEY || creds.sshKey || path.join(os.homedir(), '.ssh', 'aitm_vps');
+const VPS = flag('vps') || process.env.SABLE_VPS || creds.vps || 'root@143.244.167.147';
+const SSH_KEY = flag('ssh-key') || process.env.SABLE_SSH_KEY || creds.sshKey || path.join(os.homedir(), '.ssh', 'sable_vps');
 // Optional chosen dashboard credentials, forwarded to the VPS onboarder and to
 // .env-style env. Blank keeps the existing setup.json value.
-const ADMIN_USER = flag('admin-user') || process.env.AITM_ADMIN_USER || '';
-const ADMIN_PASS = flag('admin-pass') || process.env.AITM_ADMIN_PASS || '';
+const ADMIN_USER = flag('admin-user') || process.env.SABLE_ADMIN_USER || '';
+const ADMIN_PASS = flag('admin-pass') || process.env.SABLE_ADMIN_PASS || '';
 const EMAIL = flag('email') || creds.email || '';
 // Orange-cloud the new zone by default: the origin IP should never be the thing
-// that carries a burned domain's reputation. AITM_CF_PROXIED=0 or --grey keeps
+// that carries a burned domain's reputation. SABLE_CF_PROXIED=0 or --grey keeps
 // the old DNS-only behaviour.
 const PROXIED = process.argv.includes('--grey') ? false
   : process.argv.includes('--proxied') ? true
-    : process.env.AITM_CF_PROXIED !== '0';
+    : process.env.SABLE_CF_PROXIED !== '0';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const B = '\x1b[1m'; const D = '\x1b[2m'; const G = '\x1b[32m'; const R = '\x1b[31m'; const X = '\x1b[0m';
@@ -124,7 +124,7 @@ function ssh(cmd, { inherit = true } = {}) {
 }
 
 (async () => {
-  console.log(`${B}AitM Phisher deploy${X}  domain=${DOMAIN}  vps=${VPS}`);
+  console.log(`${B}Sable deploy${X}  domain=${DOMAIN}  vps=${VPS}`);
 
   // --- credentials ---------------------------------------------------------
   step('1/5 credentials');
@@ -138,7 +138,7 @@ function ssh(cmd, { inherit = true } = {}) {
   saveCreds(next);
   const cfToken = next.cfToken;
   const nsKey = next.nameSiloKey;
-  ok('credentials cached in ~/.aitm/creds.json');
+  ok('credentials cached in ~/.sable/creds.json');
   if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(DOMAIN)) { console.error(`${R}✖ "${DOMAIN}" is not a domain${X}`); process.exit(1); }
 
   // --- zone ----------------------------------------------------------------
@@ -184,24 +184,24 @@ function ssh(cmd, { inherit = true } = {}) {
   // Run INSIDE the container: that guarantees the config/cert land in the same
   // data dir the service uses (/data), and the container's netns has 80/443/8443
   // free so nothing clashes with the running service.
-  const runOnboard = `cd /opt/aitm-phisher && docker compose run --rm ` +
-    `-e AITM_DOMAIN=${DOMAIN} -e AITM_CF_TOKEN='${cfToken}' -e AITM_EMAIL='${EMAIL}' ` +
-    `-e AITM_CF_PROXIED=${PROXIED ? '1' : '0'} ` +
-    (ADMIN_USER ? `-e AITM_ADMIN_USER='${ADMIN_USER}' ` : '') +
-    (ADMIN_PASS ? `-e AITM_ADMIN_PASS='${ADMIN_PASS}' ` : '') +
-    `aitm node scripts/onboard.cjs`;
+  const runOnboard = `cd /opt/sable && docker compose run --rm ` +
+    `-e SABLE_DOMAIN=${DOMAIN} -e SABLE_CF_TOKEN='${cfToken}' -e SABLE_EMAIL='${EMAIL}' ` +
+    `-e SABLE_CF_PROXIED=${PROXIED ? '1' : '0'} ` +
+    (ADMIN_USER ? `-e SABLE_ADMIN_USER='${ADMIN_USER}' ` : '') +
+    (ADMIN_PASS ? `-e SABLE_ADMIN_PASS='${ADMIN_PASS}' ` : '') +
+    `sable node scripts/onboard.cjs`;
   ssh(runOnboard, { inherit: false });
-  ssh('cd /opt/aitm-phisher && docker compose up -d --force-recreate', { inherit: false });
+  ssh('cd /opt/sable && docker compose up -d --force-recreate', { inherit: false });
 
   // --- origin lockdown ------------------------------------------------------
   // The allowlist lives in DOCKER-USER and is re-armed by a boot unit, so a new
   // campaign never depends on remembering these two commands.
   if (PROXIED) {
     step('locking the origin to Cloudflare + zone settings');
-    ssh('sh /opt/aitm-phisher/scripts/cf-firewall.sh on', { inherit: false });
-    ssh('cp /opt/aitm-phisher/scripts/aitm-cf-firewall.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable aitm-cf-firewall.service', { inherit: false });
+    ssh('sh /opt/sable/scripts/cf-firewall.sh on', { inherit: false });
+    ssh('cp /opt/sable/scripts/sable-cf-firewall.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable sable-cf-firewall.service', { inherit: false });
     // Settings need extra token scopes; do not fail the deploy if they are absent.
-    ssh(`cd /opt/aitm-phisher && docker compose exec -T aitm node scripts/cf-proxy.cjs on || echo '  (cf-proxy needs Zone Settings/SSL edit scopes)'`, { inherit: false });
+    ssh(`cd /opt/sable && docker compose exec -T sable node scripts/cf-proxy.cjs on || echo '  (cf-proxy needs Zone Settings/SSL edit scopes)'`, { inherit: false });
   }
 
   // --- record the registrar expiry (the classic silent domain killer) -------
@@ -210,7 +210,7 @@ function ssh(cmd, { inherit = true } = {}) {
       const info = await nameSilo('getDomainInfo', { domain: DOMAIN });
       const exp = info && info.expires;
       if (exp) {
-        ssh(`cd /opt/aitm-phisher && node -e "const fs=require('fs'),p='data/data/setup.json';const s=JSON.parse(fs.readFileSync(p));s.domainExpiry='${exp}';fs.writeFileSync(p,JSON.stringify(s,null,2))"`, { inherit: false });
+        ssh(`cd /opt/sable && node -e "const fs=require('fs'),p='data/data/setup.json';const s=JSON.parse(fs.readFileSync(p));s.domainExpiry='${exp}';fs.writeFileSync(p,JSON.stringify(s,null,2))"`, { inherit: false });
         const days = Math.round((new Date(exp) - Date.now()) / 86400000);
         ok(`registrar expiry recorded: ${exp} (${days} days — auto-renew it!)`);
       }
@@ -218,8 +218,8 @@ function ssh(cmd, { inherit = true } = {}) {
   }
 
   // --- report --------------------------------------------------------------
-  const rawSetup = ssh('cat /opt/aitm-phisher/data/data/setup.json', { inherit: false })
-    || ssh('find /opt/aitm-phisher/data -name setup.json -exec cat {} \\;', { inherit: false });
+  const rawSetup = ssh('cat /opt/sable/data/data/setup.json', { inherit: false })
+    || ssh('find /opt/sable/data -name setup.json -exec cat {} \\;', { inherit: false });
   let pass = ''; let user = 'admin';
   try { const s = JSON.parse(rawSetup); pass = s.adminPass || ''; user = s.adminUser || 'admin'; } catch (e) { /* */ }
   console.log(`dashboard:  https://admin.${DOMAIN}/   ${D}(user ${ADMIN_USER || user} / pass ${ADMIN_PASS || pass || '?'})${X}`);

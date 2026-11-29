@@ -28,7 +28,7 @@ const MINUTES = Number(process.env.DC_MINUTES || 6);
 
   const engine = new Engine({
     root: path.resolve(__dirname, '..'), dataDir,
-    certDir: path.join(APPDATA, 'AitM Phisher', 'certs'),
+    certDir: path.join(APPDATA, 'Sable', 'certs'),
     phishletDir: path.resolve(__dirname, '..', 'phishlets'),
     baseDomain: 'bobelocks.com', httpsPort: 9443, httpPort: 9080, openExternal: async () => {}
   });
@@ -65,7 +65,7 @@ const MINUTES = Number(process.env.DC_MINUTES || 6);
 
   const printCa = (ca) => {
     const route = ca.requiresDevice
-      ? 'AitM, or a PKCE redirect from the victim\'s compliant machine'
+      ? 'Sable, or a PKCE redirect from the victim\'s compliant machine'
       : ca.subtype === 'CA_BLOCKED_FLOW'
         ? 'PKCE redirect, or rotate client_id (Teams / Outlook Mobile / Azure PowerShell)'
         : 'read the sign-in log Conditional Access tab before retrying';

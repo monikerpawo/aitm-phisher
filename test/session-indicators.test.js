@@ -10,7 +10,7 @@ function session(phishlet, captures = []) {
 }
 
 function cookie(name, value = 'v') {
-  return { name, value, domain: 'aitm.test', path: '/' };
+  return { name, value, domain: 'sable.test', path: '/' };
 }
 
 test('a Microsoft session with nothing captured warns about all three', () => {

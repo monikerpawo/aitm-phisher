@@ -10,7 +10,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const AUTH = 'Basic ' + Buffer.from('admin:Mathebulalungile!1').toString('base64');
 
 (async () => {
-  const profile = path.join(os.tmpdir(), 'aitm-dash-' + Math.random().toString(36).slice(2, 8));
+  const profile = path.join(os.tmpdir(), 'sable-dash-' + Math.random().toString(36).slice(2, 8));
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP}`, '--window-size=1500,950', 'about:blank'], { stdio: 'ignore' });
   const cleanup = () => { try { chrome.kill(); } catch (e) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
   let t = null;

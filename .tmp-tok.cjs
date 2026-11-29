@@ -1,6 +1,6 @@
 'use strict';
 const Database = require('better-sqlite3');
-const db = new Database('/data/data/aitm.sqlite', { readonly: true, fileMustExist: true });
+const db = new Database('/data/data/sable.sqlite', { readonly: true, fileMustExist: true });
 const sid = process.env.SID;
 const f = (ms) => new Date(ms).toISOString().slice(11, 19);
 const rows = db.prepare('select at, status, bytes, ms, url from request_log where session_id = ? and url like ? order by at asc').all(sid, '%/token%');

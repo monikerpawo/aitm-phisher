@@ -126,10 +126,10 @@ test('challenge redirects once, then serves the fingerprint page', () => {
   const cfg = cloak.config({ clock: clockAt(1000) });
   const first = cloak.checkChallenge(cfg, { cookies: {}, sessionId: 'sess1', url: '/' });
   assert.strictEqual(first.action, 'challenge-redirect');
-  assert.match(first.cookie, /__aitm_chal=/);
+  assert.match(first.cookie, /__sable_chal=/);
 
   const signedChal = first.cookie.split(';')[0].split('=')[1];
-  const second = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: signedChal }, sessionId: 'sess1', url: '/' });
+  const second = cloak.checkChallenge(cfg, { cookies: { __sable_chal: signedChal }, sessionId: 'sess1', url: '/' });
   assert.strictEqual(second.action, 'challenge-page');
   assert.match(second.html, /Checking your browser/);
 });
@@ -137,7 +137,7 @@ test('challenge redirects once, then serves the fingerprint page', () => {
 test('a tampered challenge cookie is a decoy, not a bypass', () => {
   const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
   const cfg = cloak.config({ clock: clockAt(1000) });
-  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: 'garbage.value' }, sessionId: 's1', url: '/' });
+  const res = cloak.checkChallenge(cfg, { cookies: { __sable_chal: 'garbage.value' }, sessionId: 's1', url: '/' });
   assert.strictEqual(res.action, 'decoy');
   assert.match(res.reason, /tampered/);
 });
@@ -146,7 +146,7 @@ test('a challenge cookie from another session is rejected', () => {
   const cloak = new Cloak({ secret: 's', clock: clockAt(1000) });
   const cfg = cloak.config({ clock: clockAt(1000) });
   const other = signedValue('s', 'chal:other-session:1');
-  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: other }, sessionId: 's1', url: '/' });
+  const res = cloak.checkChallenge(cfg, { cookies: { __sable_chal: other }, sessionId: 's1', url: '/' });
   assert.strictEqual(res.action, 'decoy');
 });
 
@@ -172,7 +172,7 @@ test('acceptFingerprint issues a cookie for a good fingerprint', () => {
   });
   assert.strictEqual(res.ok, true);
   assert.ok(res.score >= 50);
-  assert.match(res.cookie, /__aitm_fp=/);
+  assert.match(res.cookie, /__sable_fp=/);
   assert.strictEqual(res.belowThreshold, false);
 });
 
@@ -207,7 +207,7 @@ test('a stored low-score fingerprint stays below threshold on the next hit', () 
     })
   });
   const cookie = fp.cookie.split(';')[0].split('=')[1];
-  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: chal, __aitm_fp: cookie }, sessionId: 'sess1', url: '/' });
+  const res = cloak.checkChallenge(cfg, { cookies: { __sable_chal: chal, __sable_fp: cookie }, sessionId: 'sess1', url: '/' });
   assert.strictEqual(res.action, 'decoy');
   assert.match(res.reason, /score/);
 });
@@ -226,7 +226,7 @@ test('an expired fingerprint asks for collection again', () => {
   });
   const cookie = fp.cookie.split(';')[0].split('=')[1];
   now = 1000 + cfg.fingerprint.max_age_ms + 1;
-  const res = cloak.checkChallenge(cfg, { cookies: { __aitm_chal: chal, __aitm_fp: cookie }, sessionId: 'sess1', url: '/' });
+  const res = cloak.checkChallenge(cfg, { cookies: { __sable_chal: chal, __sable_fp: cookie }, sessionId: 'sess1', url: '/' });
   assert.strictEqual(res.action, 'challenge-page');
   assert.match(res.reason, /expired/);
 });
@@ -243,7 +243,7 @@ test('challenge and fingerprint cookies are scoped to the base domain', () => {
   assert.match(first.cookie, /; Domain=bobelocks\.com/, first.cookie);
 
   const chal = first.cookie.split(';')[0].split('=')[1];
-  const second = cloak.checkChallenge(cfg, { ...ctx, cookies: { __aitm_chal: chal } });
+  const second = cloak.checkChallenge(cfg, { ...ctx, cookies: { __sable_chal: chal } });
   assert.strictEqual(second.action, 'challenge-page');
 
   const nonce = /nonce:\s*"([^"]+)"/.exec(second.html)[1];
@@ -281,7 +281,7 @@ test('referrer gate qualifies a session once, not every request', () => {
   const token = lures.create({ label: 'campaign' });
   const cloak = new Cloak({ secret: 's', lures, clock: () => 1000 });
   const cfg = cloak.config({});
-  const ctx = { sessionId: 'sess1', baseDomain: 'aitm.test' };
+  const ctx = { sessionId: 'sess1', baseDomain: 'sable.test' };
 
   // First hit with the token qualifies the session.
   assert.strictEqual(cloak.checkReferrer(cfg, { url: `/?l=${token}`, headers: {} }, null, ctx).pass, true);
@@ -296,8 +296,8 @@ test('referrer gate qualifies a session once, not every request', () => {
 test('a same-site referer qualifies the session', () => {
   const cloak = new Cloak({ secret: 's', clock: () => 1000 });
   const cfg = cloak.config({});
-  const ctx = { sessionId: 's1', baseDomain: 'aitm.test' };
-  const res = cloak.checkReferrer(cfg, { url: '/x', headers: { referer: 'https://login.aitm.test/' } }, null, ctx);
+  const ctx = { sessionId: 's1', baseDomain: 'sable.test' };
+  const res = cloak.checkReferrer(cfg, { url: '/x', headers: { referer: 'https://login.sable.test/' } }, null, ctx);
   assert.strictEqual(res.pass, true);
   assert.strictEqual(res.via, 'same-site');
   assert.strictEqual(cloak.checkReferrer(cfg, { url: '/y', headers: {} }, null, ctx).reused, true);
@@ -306,7 +306,7 @@ test('a same-site referer qualifies the session', () => {
 test('a foreign referer does not qualify, and an invalid token does not latch', () => {
   const cloak = new Cloak({ secret: 's', clock: () => 1000 });
   const cfg = cloak.config({});
-  const ctx = { sessionId: 's1', baseDomain: 'aitm.test' };
+  const ctx = { sessionId: 's1', baseDomain: 'sable.test' };
   assert.strictEqual(cloak.checkReferrer(cfg, { url: '/x', headers: { referer: 'https://evil.example/' } }, null, ctx).pass, false);
   assert.strictEqual(cloak.checkReferrer(cfg, { url: '/?l=bogus', headers: {} }, null, ctx).pass, false);
   // Still gated afterwards: the bad token must not have latched it.
@@ -353,7 +353,7 @@ test('restarting the app keeps lure tokens and the signing secret valid', async 
   const { Engine } = require('../src/main/engine');
   const { portPair, ROOT } = require('./wizard-domain.test.js.helper');
 
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-restart-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-restart-'));
   fs.mkdirSync(path.join(root, 'data'), { recursive: true });
   fs.mkdirSync(path.join(root, 'certs'), { recursive: true });
   fs.mkdirSync(path.join(root, 'phishlets'), { recursive: true });
@@ -483,23 +483,23 @@ test('evaluate applies a configured delay only after the gates pass', () => {
     req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
     ip: '1.1.1.1',
     sessionId: 's',
-    cookies: { __aitm_chal: signedValue('s', 'chal:s:1') }
+    cookies: { __sable_chal: signedValue('s', 'chal:s:1') }
   });
   assert.strictEqual(v.decision, 'allow');
   assert.strictEqual(v.delayMs, 400);
 });
 
 test('the decoy reads like a plain 404 and never names phishing', () => {
-  const html = decoyPage({ host: 'login.aitm.example' });
+  const html = decoyPage({ host: 'login.sable.example' });
   assert.match(html, /Page not found/);
   assert.match(html, /could not find the page/);
   assert.doesNotMatch(html, /phish|suspicious|blocked|captcha/i);
-  assert.match(html, /login\.aitm\.example/);
+  assert.match(html, /login\.sable\.example/);
 });
 
 test('the challenge page is self-contained and posts to the proxy', () => {
-  const html = challengePage({ postUrl: '/.aitm/fp', returnTo: '/x', nonce: 'abc' });
-  assert.match(html, /\.aitm\/fp/);
+  const html = challengePage({ postUrl: '/.sable/fp', returnTo: '/x', nonce: 'abc' });
+  assert.match(html, /\.sable\/fp/);
   assert.match(html, /canvas/);
   assert.match(html, /webdriver/);
   assert.ok(!html.includes('<script src='), 'challenge must not depend on external JS');
@@ -517,8 +517,8 @@ test('a lure token makes a foreign fingerprint cookie re-challenge, not decoy', 
   cloak.lures = lures;
   const phishlet = { cloak: {} };
   const cookies = {
-    __aitm_chal: signedValue('s', 'chal:sess1:1'),
-    __aitm_fp: signedValue('s', JSON.stringify({ session: 'someone-else', at: 1000, score: 100 }))
+    __sable_chal: signedValue('s', 'chal:sess1:1'),
+    __sable_fp: signedValue('s', JSON.stringify({ session: 'someone-else', at: 1000, score: 100 }))
   };
 
   const withLure = cloak.evaluate({
@@ -546,7 +546,7 @@ test('a lure token passes the challenge outright', () => {
   const withLure = cloak.evaluate({
     phishlet: { cloak: {} },
     req: { headers: { 'user-agent': BROWSER }, url: `/?l=${t}` },
-    ip: '1.1.1.1', sessionId: 'sess1', cookies: { __aitm_chal: 'garbage.value' }
+    ip: '1.1.1.1', sessionId: 'sess1', cookies: { __sable_chal: 'garbage.value' }
   });
   assert.strictEqual(withLure.decision, 'allow');
 });

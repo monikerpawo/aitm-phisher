@@ -76,7 +76,7 @@ function createWindow() {
     minWidth: 1180,
     minHeight: 720,
     backgroundColor: '#0f1115',
-    title: 'AitM Phisher',
+    title: 'Sable',
     show: false,
     webPreferences: {
       contextIsolation: true,

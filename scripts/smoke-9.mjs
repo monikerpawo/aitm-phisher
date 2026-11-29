@@ -38,7 +38,7 @@ if (!fs.existsSync(buildRecord) && !fs.existsSync(buildDebug)) {
   fail('electron-builder recorded no build config');
 }
 
-const appExe = path.join(UNPACKED, 'AitM Phisher.exe');
+const appExe = path.join(UNPACKED, 'Sable.exe');
 if (!fs.existsSync(appExe)) fail('packaged executable missing');
 const exeMagic = Buffer.alloc(2);
 const fd = fs.openSync(appExe, 'r');
@@ -48,7 +48,7 @@ if (exeMagic.toString('ascii') !== 'MZ') fail('packaged executable is not a PE b
 
 // Icon must be embedded in the exe as a resource (electron-builder rcedit step).
 const exeBuf = fs.readFileSync(appExe);
-if (!exeBuf.includes(Buffer.from('AitM Phisher', 'utf16le'))) fail('product name/version info not embedded');
+if (!exeBuf.includes(Buffer.from('Sable', 'utf16le'))) fail('product name/version info not embedded');
 const iconSrc = path.join(ROOT, 'build', 'icon.ico');
 if (!fs.existsSync(iconSrc)) fail('build/icon.ico missing');
 const icoBuf = fs.readFileSync(iconSrc);
@@ -165,7 +165,7 @@ if (!validateDomain('contoso-sso.example').ok) fail('a valid campaign domain was
 if (validateDomain('localhost').ok) fail('a single-label host was accepted');
 if (validateDomain('*.example.com').ok) fail('a wildcard was accepted as the apex');
 if (validateDomain('').ok) fail('an empty domain was accepted');
-if (!validateDomain('aitm.test').warning) fail('a reserved TLD was accepted without a warning');
+if (!validateDomain('sable.test').warning) fail('a reserved TLD was accepted without a warning');
 if (!validateDomain('a.b.co.uk').ok) fail('a multi-label domain was rejected');
 
 if (!validatePorts(80, 443).ok) fail('80/443 rejected');
@@ -176,7 +176,7 @@ if (!validatePorts(8080, 8443).warning) fail('non-80 HTTP accepted without a war
 const setupDir = fs.mkdtempSync(path.join(ROOT, '.tmp', 'setup-'));
 const setupFile = path.join(setupDir, 'setup.json');
 const setup = new Setup({ file: setupFile });
-if (setup.get().baseDomain !== 'aitm.test') fail('setup defaults are wrong');
+if (setup.get().baseDomain !== 'sable.test') fail('setup defaults are wrong');
 const freshStatus = await setup.status();
 if (!freshStatus.needsSetup) fail('a fresh setup should need setup');
 
@@ -225,7 +225,7 @@ if (completed.status.httpPort !== 19481) fail('listeners did not move to the new
 // The listener really is answering on the new port.
 const http = require('http');
 const probe = await new Promise((resolve) => {
-  const req = http.request({ host: '127.0.0.1', port: 19481, path: '/', headers: { host: 'login.aitm.test' } }, (res) => {
+  const req = http.request({ host: '127.0.0.1', port: 19481, path: '/', headers: { host: 'login.sable.test' } }, (res) => {
     res.resume();
     resolve(res.statusCode);
   });

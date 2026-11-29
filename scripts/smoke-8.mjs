@@ -32,14 +32,14 @@ const { CertAuthority } = require('../src/main/certs/index.js');
 const { Engine } = require('../src/main/engine.js');
 
 // --- 1. HTTP-01 tokens + redirect ------------------------------------------
-const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-acme-certs-'));
+const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-acme-certs-'));
 const server = new ProxyServer({
   httpsPort: 18446,
   httpPort: 18083,
   certDir,
   phishlets: [compilePhishlet({
     name: 'microsoft',
-    base_domain: 'aitm.test',
+    base_domain: 'sable.test',
     proxy_hosts: [{ orig_sub: 'login', domain: 'microsoftonline.com', phish_sub: 'login', landing: '/common/login' }],
     cloak: { enabled: false }
   })]
@@ -52,36 +52,36 @@ const KEYAUTH = `${TOKEN}.thumbprint-signature`;
 server.acmeTokens.set(TOKEN, KEYAUTH);
 
 const tokenHit = await curl(['-sS', '--max-time', '15', '-o', '-',
-  '--resolve', 'login.aitm.test:18083:127.0.0.1',
-  `http://login.aitm.test:18083/.well-known/acme-challenge/${TOKEN}`]);
+  '--resolve', 'login.sable.test:18083:127.0.0.1',
+  `http://login.sable.test:18083/.well-known/acme-challenge/${TOKEN}`]);
 if (tokenHit.code !== 0) fail(`challenge curl failed: ${tokenHit.err}`);
 if (tokenHit.out !== KEYAUTH) fail(`challenge body was "${tokenHit.out}", expected the key authorization`);
 
 const tokenHeaders = await curl(['-sS', '--max-time', '15', '-o', 'NUL', '-D', '-',
-  '--resolve', 'login.aitm.test:18083:127.0.0.1',
-  `http://login.aitm.test:18083/.well-known/acme-challenge/${TOKEN}`]);
+  '--resolve', 'login.sable.test:18083:127.0.0.1',
+  `http://login.sable.test:18083/.well-known/acme-challenge/${TOKEN}`]);
 if (!/content-type: text\/plain/i.test(tokenHeaders.out)) fail('challenge content-type is not text/plain');
 if (/location:/i.test(tokenHeaders.out)) fail('challenge was redirected instead of answered');
 
 // Unknown token -> 404, not a redirect to HTTPS.
 const missing = await curl(['-sS', '--max-time', '15', '-o', 'NUL', '-w', '%{http_code}',
-  '--resolve', 'login.aitm.test:18083:127.0.0.1',
-  'http://login.aitm.test:18083/.well-known/acme-challenge/absent']);
+  '--resolve', 'login.sable.test:18083:127.0.0.1',
+  'http://login.sable.test:18083/.well-known/acme-challenge/absent']);
 if (missing.out.trim() !== '404') fail(`unknown challenge token returned ${missing.out.trim()}`);
 
 // Normal HTTP path still redirects.
 const redirect = await curl(['-sS', '--max-time', '15', '-o', 'NUL', '-D', '-',
-  '--resolve', 'login.aitm.test:18083:127.0.0.1', 'http://login.aitm.test:18083/common/login']);
+  '--resolve', 'login.sable.test:18083:127.0.0.1', 'http://login.sable.test:18083/common/login']);
 if (!/^HTTP\/[\d.]+ 301/m.test(redirect.out)) fail('normal HTTP request did not 301');
-if (!/location: https:\/\/login\.aitm\.test:18446\/common\/login/i.test(redirect.out)) {
+if (!/location: https:\/\/login\.sable\.test:18446\/common\/login/i.test(redirect.out)) {
   fail('redirect target wrong');
 }
 
 // Removing the token (the ACME cleanup step) makes it 404 again.
 server.acmeTokens.delete(TOKEN);
 const afterCleanup = await curl(['-sS', '--max-time', '15', '-o', 'NUL', '-w', '%{http_code}',
-  '--resolve', 'login.aitm.test:18083:127.0.0.1',
-  `http://login.aitm.test:18083/.well-known/acme-challenge/${TOKEN}`]);
+  '--resolve', 'login.sable.test:18083:127.0.0.1',
+  `http://login.sable.test:18083/.well-known/acme-challenge/${TOKEN}`]);
 if (afterCleanup.out.trim() !== '404') fail('cleaned-up token still served');
 
 await server.stop();
@@ -104,13 +104,13 @@ if (typeof require('acme-client').crypto.createPrivateKey !== 'function') fail('
 
 // --- 3. install() puts an ACME-shaped cert in the SNI cache ----------------
 const ca = new CertAuthority({ dir: certDir }).load();
-const selfLeaf = ca.leafFor('aitm.test');
-const installed = ca.install('aitm.test', selfLeaf.certPem, selfLeaf.keyPem);
+const selfLeaf = ca.leafFor('sable.test');
+const installed = ca.install('sable.test', selfLeaf.certPem, selfLeaf.keyPem);
 if (installed.source !== 'acme') fail('install() did not record the source');
-const listed = ca.list().find((c) => c.domain === 'aitm.test');
+const listed = ca.list().find((c) => c.domain === 'sable.test');
 if (!listed || listed.source !== 'acme') fail('installed cert not visible in list()');
 const tls = require('tls');
-const ctx = ca.secureContextFor('login.aitm.test', tls);
+const ctx = ca.secureContextFor('login.sable.test', tls);
 if (!ctx) fail('SNI did not resolve a context after install()');
 
 const report = acme.inspect(ca);
@@ -119,13 +119,13 @@ if (typeof report[0].daysLeft !== 'number') fail('cert report has no daysLeft');
 if (report[0].daysLeft < 0) fail('cert report shows a negative lifetime');
 
 // --- 4. Engine exposes certs + docs exist ---------------------------------
-const engineDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-acme-engine-'));
+const engineDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-acme-engine-'));
 const engine = new Engine({
   root: ROOT,
   dataDir: path.join(engineDir, 'data'),
   certDir: path.join(engineDir, 'certs'),
   phishletDir: path.join(ROOT, 'phishlets'),
-  baseDomain: 'aitm.test',
+  baseDomain: 'sable.test',
   httpsPort: 18447,
   httpPort: 18084,
   openExternal: async () => {}
@@ -136,8 +136,8 @@ if (!Array.isArray(status.certReport)) fail('engine status has no certReport');
 if (status.certReport.length === 0) fail('engine cert report is empty');
 engine.proxy.acmeTokens.set('engine-token', 'engine-keyauth');
 const engineToken = await curl(['-sS', '--max-time', '15', '-o', '-',
-  '--resolve', 'accounts.aitm.test:18084:127.0.0.1',
-  'http://accounts.aitm.test:18084/.well-known/acme-challenge/engine-token']);
+  '--resolve', 'accounts.sable.test:18084:127.0.0.1',
+  'http://accounts.sable.test:18084/.well-known/acme-challenge/engine-token']);
 if (engineToken.out !== 'engine-keyauth') fail('engine did not serve the ACME token');
 await engine.stop();
 

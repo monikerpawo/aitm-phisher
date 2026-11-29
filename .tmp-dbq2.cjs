@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const Database = require('better-sqlite3');
-const db = new Database(path.join(process.env.DATA || 'data', 'aitm.sqlite'), { readonly: true, fileMustExist: true });
+const db = new Database(path.join(process.env.DATA || 'data', 'sable.sqlite'), { readonly: true, fileMustExist: true });
 const sid = process.env.SID;
 const f = (ms) => new Date(ms).toISOString().slice(11, 19);
 const rows = db.prepare('select at, method, status, host, url, upstream, note from request_log where session_id = ? order by at asc').all(sid);

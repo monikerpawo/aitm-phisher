@@ -48,10 +48,10 @@ class SessionBrowserManager {
   constructor(options = {}) {
     this.engine = options.engine;
     this.root = options.dataDir; // profiles live here
-    this.chrome = options.chrome || process.env.AITM_CHROME || 'chromium';
+    this.chrome = options.chrome || process.env.SABLE_CHROME || 'chromium';
     this.baseDomain = options.baseDomain || '';
-    this.idleMs = options.idleMs || (Number(process.env.AITM_SB_IDLE_MS) || 20 * 60 * 1000);
-    this.max = options.max || (Number(process.env.AITM_SB_MAX) || 6);
+    this.idleMs = options.idleMs || (Number(process.env.SABLE_SB_IDLE_MS) || 20 * 60 * 1000);
+    this.max = options.max || (Number(process.env.SABLE_SB_MAX) || 6);
     this.sessions = new Map(); // id -> { display, cdpPort, vncPort, procs, profile, targetUrl, lastWs, wss }
     this.timer = null;
     this.onLog = options.onLog || (() => {});
@@ -130,7 +130,7 @@ class SessionBrowserManager {
       if (keep.length) target += `${target.includes('?') ? '&' : '?'}__keep=${encodeURIComponent(keep.join(','))}`;
       let origin = '';
       try { origin = new URL(target).origin; } catch (e) { /* */ }
-      const nav = origin ? `${origin}/.aitm/reset?to=${encodeURIComponent(target)}` : target;
+      const nav = origin ? `${origin}/.sable/reset?to=${encodeURIComponent(target)}` : target;
       rec.targetUrl = target;
       await this.navigate(cdpPort, nav);
       rec.lastActivity = Date.now();

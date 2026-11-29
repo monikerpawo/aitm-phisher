@@ -74,7 +74,7 @@ class Setup {
     this.file = options.file || null;
     this.data = Object.assign({
       completed: false,
-      baseDomain: 'aitm.test',
+      baseDomain: 'sable.test',
       httpPort: 8080,
       httpsPort: 8443,
       certMode: 'self-signed',

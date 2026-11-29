@@ -42,8 +42,8 @@ const HEADLESS_MARKERS = [
 const DEFAULT_CONFIG = {
   enabled: true,
   ua: { enabled: true, deny: DEFAULT_UA_DENY, allow: [] },
-  js_challenge: { enabled: true, max_attempts: 3, cookie: '__aitm_chal' },
-  fingerprint: { enabled: true, threshold: 50, cookie: '__aitm_fp', max_age_ms: 12 * 3600 * 1000 },
+  js_challenge: { enabled: true, max_attempts: 3, cookie: '__sable_chal' },
+  fingerprint: { enabled: true, threshold: 50, cookie: '__sable_fp', max_age_ms: 12 * 3600 * 1000 },
   referrer: { enabled: true, require_lure: true, allow_referers: [] },
   // Generous by default: a real Microsoft/Google page pulls 30-60 subresources,
   // so a 40/min ceiling decoyed the tail of the page. Worth keeping as a gate
@@ -154,7 +154,7 @@ function coverPage(options = {}) {
   const tagline = options.tagline || 'Sign in to your account';
   const next = options.next || '';
   const turnstile = options.turnstile && options.turnstile.siteKey ? options.turnstile : null;
-  const action = next ? `/.aitm/cover?next=${encodeURIComponent(next)}` : '/';
+  const action = next ? `/.sable/cover?next=${encodeURIComponent(next)}` : '/';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -430,8 +430,8 @@ function challengePage({ postUrl, returnTo, nonce, title = 'One moment' }) {
       var x = c.getContext('2d');
       x.textBaseline = 'top'; x.font = '14px Arial';
       x.fillStyle = '#f60'; x.fillRect(0, 0, 100, 30);
-      x.fillStyle = '#069'; x.fillText('aitm-fp-\\u2713', 2, 8);
-      x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('aitm-fp-\\u2713', 4, 12);
+      x.fillStyle = '#069'; x.fillText('sable-fp-\\u2713', 2, 8);
+      x.fillStyle = 'rgba(102,204,0,0.7)'; x.fillText('sable-fp-\\u2713', 4, 12);
       return c.toDataURL().slice(-96);
     } catch (e) { return ''; }
   }
@@ -697,7 +697,7 @@ class Cloak {
       action: 'challenge-page',
       reason,
       html: challengePage({
-        postUrl: '/.aitm/fp',
+        postUrl: '/.sable/fp',
         returnTo: url,
         nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`)
       })
@@ -736,7 +736,7 @@ class Cloak {
           action: 'challenge-page',
           reason: 'fingerprint not collected yet',
           html: challengePage({
-            postUrl: '/.aitm/fp',
+            postUrl: '/.sable/fp',
             returnTo: url,
             nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`)
           })
@@ -759,7 +759,7 @@ class Cloak {
         return { pass: false, action: 'decoy', reason: 'fingerprint bound to another session' };
       }
       if (this.clock() - parsed.at > config.fingerprint.max_age_ms) {
-        return { pass: false, action: 'challenge-page', reason: 'fingerprint expired', html: challengePage({ postUrl: '/.aitm/fp', returnTo: url, nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`) }) };
+        return { pass: false, action: 'challenge-page', reason: 'fingerprint expired', html: challengePage({ postUrl: '/.sable/fp', returnTo: url, nonce: signedValue(this.secret, `fp:${sessionId}:${this.clock()}`) }) };
       }
       if (parsed.score < config.fingerprint.threshold) {
         return { pass: false, action: 'decoy', reason: `fingerprint score ${parsed.score} < ${config.fingerprint.threshold}` };

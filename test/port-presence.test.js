@@ -147,7 +147,7 @@ test('the engine exposes the port through the compiled phishlets', async () => {
   const os = require('node:os');
   const path = require('node:path');
   const { Engine } = require('../src/main/engine');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-port-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-port-'));
   fs.mkdirSync(path.join(root, 'data'), { recursive: true });
   fs.mkdirSync(path.join(root, 'certs'), { recursive: true });
   fs.mkdirSync(path.join(root, 'phishlets'), { recursive: true });

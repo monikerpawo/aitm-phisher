@@ -8,7 +8,7 @@ const CDP = Number(process.env.CDP_PORT || 9730); const sleep = (ms) => new Prom
 (async () => {
   const l = await (await fetch('https://admin.cloudcrn.live/api/lure/new', { method: 'POST', headers: { authorization: BASIC, 'content-type': 'application/json' }, body: JSON.stringify({ phishlet: 'microsoft', label: 'e2e' }) })).json();
   console.log('lure:', l.url);
-  const profile = path.join(os.tmpdir(), 'aitm-e2e-' + Math.random().toString(36).slice(2, 7));
+  const profile = path.join(os.tmpdir(), 'sable-e2e-' + Math.random().toString(36).slice(2, 7));
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP}`, 'about:blank'], { stdio: 'ignore' });
   const cleanup = () => { try { chrome.kill(); } catch (e) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };
   let t = null; for (let i = 0; i < 60 && !t; i++) { await sleep(300); try { const ll = await (await fetch(`http://127.0.0.1:${CDP}/json/list`)).json(); t = ll.find((x) => x.type === 'page'); } catch (e) {} }
@@ -27,7 +27,7 @@ const CDP = Number(process.env.CDP_PORT || 9730); const sleep = (ms) => new Prom
   console.log('title:', JSON.stringify(await ev('document.title')));
   console.log('on our host:', /cloudcrn\.live/.test(String(href)));
   console.log('username field present:', await ev("!!document.querySelector('input[type=email],input[name=loginfmt],input[type=text]')"));
-  console.log('inject marker __aitmFluent:', await ev('typeof window.__aitmFluent'));
+  console.log('inject marker __sableFluent:', await ev('typeof window.__sableFluent'));
   console.log('console errors:', errs.length); errs.slice(0, 5).forEach((e) => console.log('   ', e));
   const rf = fails.filter((f) => f && !/favicon|ERR_ABORTED/.test(f));
   console.log('net failures:', rf.length); rf.slice(0, 6).forEach((f) => console.log('   ', f));

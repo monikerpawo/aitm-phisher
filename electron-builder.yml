@@ -1,6 +1,6 @@
-appId: com.aitmphisher.app
-productName: AitM Phisher
-copyright: AitM Phisher
+appId: com.sable.app
+productName: Sable
+copyright: Sable
 directories:
   output: dist
   buildResources: build
@@ -31,6 +31,6 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: AitM Phisher
-  uninstallDisplayName: AitM Phisher
+  shortcutName: Sable
+  uninstallDisplayName: Sable
   deleteAppDataOnUninstall: false

@@ -16,7 +16,7 @@ function buildMailConfig({ provider: providerName, upn, refreshToken, clientId, 
   const provider = getProvider(providerName);
   const ep = endpoints(provider);
   return {
-    format: 'aitm-phisher/mailconfig@1',
+    format: 'sable/mailconfig@1',
     generatedAt: new Date().toISOString(),
     provider: provider.id,
     label: provider.label,
@@ -54,7 +54,7 @@ function buildMailConfig({ provider: providerName, upn, refreshToken, clientId, 
 function buildJson({ session, provider: providerName, upn, tokens, assessment, identity, captures, clientSecret }) {
   const provider = getProvider(providerName);
   return {
-    format: 'aitm-phisher/devicecode@1',
+    format: 'sable/devicecode@1',
     exportedAt: new Date().toISOString(),
     method: 'devicecode',
     provider: provider.id,

@@ -23,9 +23,9 @@ function lureFromDb() {
   try {
     const Database = require('better-sqlite3');
     const appData = process.env.APPDATA;
-    const db = new Database(path.join(appData, 'AitM Phisher', 'data', 'aitm.sqlite'), { readonly: true });
+    const db = new Database(path.join(appData, 'Sable', 'data', 'sable.sqlite'), { readonly: true });
     const row = db.prepare('SELECT value FROM meta WHERE key=?').get('lures');
-    const setup = JSON.parse(fs.readFileSync(path.join(appData, 'AitM Phisher', 'data', 'setup.json'), 'utf8'));
+    const setup = JSON.parse(fs.readFileSync(path.join(appData, 'Sable', 'data', 'setup.json'), 'utf8'));
     db.close();
     const list = row ? JSON.parse(row.value) : [];
     const lure = list.find((x) => x.phishlet === 'microsoft') || list[0];
@@ -48,7 +48,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
   if (!fs.existsSync(CHROME)) { console.error('chrome not found at ' + CHROME); process.exit(1); }
 
-  const profile = path.join(os.tmpdir(), 'aitm-verify-' + Math.random().toString(36).slice(2, 10));
+  const profile = path.join(os.tmpdir(), 'sable-verify-' + Math.random().toString(36).slice(2, 10));
   const chrome = spawn(CHROME, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     `--user-agent=${UA}`, `--user-data-dir=${profile}`,

@@ -26,10 +26,10 @@ test('live session plants every cookie and warms the target', async () => {
   await store.start();
   const token = store.register({
     cookies: [
-      { name: 'ESTSAUTH', value: 'v', domain: 'aitm.test', path: '/', secure: true },
-      { name: 'fpc', value: 'w', path: '/', secure: true, phishHost: 'login.aitm.test' }
+      { name: 'ESTSAUTH', value: 'v', domain: 'sable.test', path: '/', secure: true },
+      { name: 'fpc', value: 'w', path: '/', secure: true, phishHost: 'login.sable.test' }
     ],
-    targetUrl: 'https://login.aitm.test:8443/'
+    targetUrl: 'https://login.sable.test:8443/'
   });
 
   const url = store.url(token);
@@ -38,11 +38,11 @@ test('live session plants every cookie and warms the target', async () => {
   const res = await get(url);
   assert.strictEqual(res.status, 200, 'an HTML warm-up page, not a bare 302');
   assert.match(res.body, /location\.replace\(/, 'the page navigates to the target itself');
-  assert.match(res.body, /https:\/\/login\.aitm\.test:8443\//, 'the target keeps the phish port');
+  assert.match(res.body, /https:\/\/login\.sable\.test:8443\//, 'the target keeps the phish port');
   // The target also carries the planted jar's name list so the proxy can expire
   // stale cookies from a previous replay on the target host.
   assert.match(res.body, /__keep=ESTSAUTH%2Cfpc/, 'target carries the __keep list');
-  assert.ok(res.setCookie.some((c) => c.startsWith('ESTSAUTH=v') && /Domain=aitm\.test/i.test(c)), 'domain cookie is scoped to the base');
+  assert.ok(res.setCookie.some((c) => c.startsWith('ESTSAUTH=v') && /Domain=sable\.test/i.test(c)), 'domain cookie is scoped to the base');
   assert.ok(res.setCookie.some((c) => c.startsWith('fpc=w') && !/Domain=/i.test(c)), 'host-only cookie carries no Domain');
 
   const again = await get(url);
@@ -54,7 +54,7 @@ test('an expired token answers 410', async () => {
   let now = 1000;
   const store = new LiveSessionStore({ ttlMs: 100, clock: () => now });
   await store.start();
-  const token = store.register({ cookies: [], targetUrl: 'https://login.aitm.test/' });
+  const token = store.register({ cookies: [], targetUrl: 'https://login.sable.test/' });
   now += 5000;
   const res = await get(store.url(token));
   assert.strictEqual(res.status, 410);
@@ -62,8 +62,8 @@ test('an expired token answers 410', async () => {
 });
 
 test('a tls option makes the endpoint https (Secure cookies need it)', () => {
-  const store = new LiveSessionStore({ tls: { key: 'k', cert: 'c' }, host: 'aitm.test' });
-  assert.ok(store.url('t').startsWith('https://aitm.test:'));
+  const store = new LiveSessionStore({ tls: { key: 'k', cert: 'c' }, host: 'sable.test' });
+  assert.ok(store.url('t').startsWith('https://sable.test:'));
 });
 
 // A long-lived lab accumulates a fat cookie jar and the browser sends all of it
@@ -71,7 +71,7 @@ test('a tls option makes the endpoint https (Secure cookies need it)', () => {
 test('a fat cookie header does not 431 the injector', async () => {
   const store = new LiveSessionStore();
   await store.start();
-  const token = store.register({ cookies: [{ name: 'x', value: 'y', path: '/', secure: true }], targetUrl: 'https://login.aitm.test/' });
+  const token = store.register({ cookies: [{ name: 'x', value: 'y', path: '/', secure: true }], targetUrl: 'https://login.sable.test/' });
   const fat = Array.from({ length: 400 }, (_, i) => `esctx-${i}=${'a'.repeat(80)}`).join('; ');
   assert.ok(fat.length > 16384, 'test header must exceed the old cap');
   const u = new URL(store.url(token));

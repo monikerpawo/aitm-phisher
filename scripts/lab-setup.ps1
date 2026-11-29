@@ -1,4 +1,4 @@
-# AitM Phisher - one-time lab setup for testing against real Microsoft.
+# Sable - one-time lab setup for testing against real Microsoft.
 #
 # Adds hosts entries for the phish base domain (read from the app's saved
 # first-run setup) and every phish host, then verifies resolution and that the
@@ -7,16 +7,16 @@
 # Run elevated (hosts editing requires admin).
 
 $ErrorActionPreference = 'Stop'
-Start-Transcript -Path (Join-Path $env:TEMP 'aitm-lab-setup.log') -Force | Out-Null
+Start-Transcript -Path (Join-Path $env:TEMP 'sable-lab-setup.log') -Force | Out-Null
 
 try {
 
 # --- config ---------------------------------------------------------------
 # Base domain and port come from the wizard (data/setup.json) so this script
 # never drifts from what the app is actually serving.
-$SetupFile = Join-Path $env:APPDATA 'AitM Phisher\data\setup.json'
+$SetupFile = Join-Path $env:APPDATA 'Sable\data\setup.json'
 $Setup = if (Test-Path $SetupFile) { Get-Content $SetupFile -Raw | ConvertFrom-Json } else { $null }
-$BaseDomain = if ($Setup -and $Setup.baseDomain) { $Setup.baseDomain } else { 'aitm.test' }
+$BaseDomain = if ($Setup -and $Setup.baseDomain) { $Setup.baseDomain } else { 'sable.test' }
 $HttpsPort  = if ($Setup -and $Setup.httpsPort)  { [int]$Setup.httpsPort }  else { 8443 }
 Write-Output "base domain (from wizard setup): $BaseDomain"
 Write-Output "https port                      : $HttpsPort"
@@ -60,7 +60,7 @@ $AllNames += $AadNames
 $AllNames = @($AllNames | Select-Object -Unique)
 Write-Output ("names to ensure  : {0}" -f $AllNames.Count)
 
-$Marker   = '# AitM Phisher lab'
+$Marker   = '# Sable lab'
 
 # --- sanity ---------------------------------------------------------------
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
@@ -126,7 +126,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # --- CA trust ------------------------------------------------------------
 Write-Output "`n--- CA trust ---"
-$CaPath = Join-Path $env:APPDATA 'AitM Phisher\certs\ca.pem'
+$CaPath = Join-Path $env:APPDATA 'Sable\certs\ca.pem'
 if (Test-Path $CaPath) {
   # Windows store: this is what Chrome and Edge read.
   $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($CaPath)

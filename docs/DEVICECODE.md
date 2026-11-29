@@ -7,7 +7,7 @@ What comes back is a genuine OAuth grant — refresh token included.
 Use it when:
 
 - DNS is not available (the phish domain is not registered or delegated yet).
-- The target already has a session and a normal AitM login would be a re-auth.
+- The target already has a session and a normal Sable login would be a re-auth.
 - You want **durable** access: the refresh token outlives the engagement and can
   be handed to a mail client that keeps refreshing on its own.
 - The tenant is Conditional-Access heavy and you want to see exactly which

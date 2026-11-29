@@ -9,7 +9,7 @@ const path = require('node:path');
 const { Setup, validateDomain, validatePorts } = require('../src/main/setup');
 
 function tmpFile() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-setup-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-setup-'));
   return path.join(dir, 'setup.json');
 }
 
@@ -47,10 +47,10 @@ test('rejects a domain with no TLD', () => {
 });
 
 test('warns about reserved TLDs but does not reject them', () => {
-  const local = validateDomain('aitm.test');
+  const local = validateDomain('sable.test');
   assert.strictEqual(local.ok, true);
   assert.match(local.warning, /reserved/);
-  const invalid = validateDomain('aitm.invalid');
+  const invalid = validateDomain('sable.invalid');
   assert.strictEqual(invalid.ok, true);
   assert.ok(invalid.warning);
 });
@@ -100,7 +100,7 @@ test('rejects out-of-range and non-integer ports', () => {
 test('defaults are sane and need setup', async () => {
   const setup = new Setup({ file: tmpFile() });
   const status = await setup.status();
-  assert.strictEqual(status.baseDomain, 'aitm.test');
+  assert.strictEqual(status.baseDomain, 'sable.test');
   assert.strictEqual(status.httpPort, 8080);
   assert.strictEqual(status.httpsPort, 8443);
   assert.strictEqual(status.certMode, 'self-signed');
@@ -133,7 +133,7 @@ test('a corrupt setup file falls back to defaults instead of throwing', () => {
   const file = tmpFile();
   fs.writeFileSync(file, '{ this is not json');
   const setup = new Setup({ file });
-  assert.strictEqual(setup.get().baseDomain, 'aitm.test');
+  assert.strictEqual(setup.get().baseDomain, 'sable.test');
   assert.strictEqual(setup.get().completed, false);
 });
 

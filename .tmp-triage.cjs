@@ -14,7 +14,7 @@ async function liveUrl(sid) {
 }
 
 async function withChrome(fn) {
-  const profile = path.join(os.tmpdir(), 'aitm-tri-' + Math.random().toString(36).slice(2, 7));
+  const profile = path.join(os.tmpdir(), 'sable-tri-' + Math.random().toString(36).slice(2, 7));
   const port = 9600 + Math.floor(Math.random() * 300);
   const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
   const cleanup = () => { try { chrome.kill(); } catch (e) {} try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {} };

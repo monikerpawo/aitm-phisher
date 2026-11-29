@@ -1,4 +1,4 @@
-# Disable the AitM lab hosts entries (prefix with #) so this PC resolves the
+# Disable the Sable lab hosts entries (prefix with #) so this PC resolves the
 # domain through real DNS -> the production VPS, like every other client.
 # Run elevated.
 
@@ -14,7 +14,7 @@ foreach ($line in $lines) {
     $out += $line
   }
 }
-Copy-Item $hosts "$hosts.bak-aitm" -Force
+Copy-Item $hosts "$hosts.bak-sable" -Force
 Set-Content -Path $hosts -Value $out -Encoding ASCII
 ipconfig /flushdns | Out-Null
-Write-Output "disabled $changed entries; backup at $hosts.bak-aitm; dns flushed"
+Write-Output "disabled $changed entries; backup at $hosts.bak-sable; dns flushed"

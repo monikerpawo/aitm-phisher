@@ -36,17 +36,17 @@ const { rewriteHtml, streamHtml, buildHostMap, mapHost } = require('../src/main/
 const { rewriteSetCookie, isDomainOf } = require('../src/main/proxy/cookies.js');
 
 const map = buildHostMap([
-  { orig: 'login.microsoftonline.com', phish: 'login.aitm.test' },
-  { orig: 'aadcdn.msftauth.net', phish: 'aadcdn.aitm.test' }
-], 'aitm.test');
+  { orig: 'login.microsoftonline.com', phish: 'login.sable.test' },
+  { orig: 'aadcdn.msftauth.net', phish: 'aadcdn.sable.test' }
+], 'sable.test');
 
 const html = fs.readFileSync(path.join(ROOT, 'testdata', 'microsoft.html'), 'utf8');
 const out = rewriteHtml(html, { hostMap: map, injectJs: '/* probe */' });
 
 if (/integrity=/.test(out)) fail('integrity attribute survived the rewrite');
-if (!/https:\/\/login\.aitm\.test\/common\/login/.test(out)) fail('form action not rewritten');
-if (!/https:\/\/aadcdn\.aitm\.test\/logo\.svg/.test(out)) fail('img src not rewritten');
-if (!/data-aitm="1"/.test(out)) fail('inject_js missing');
+if (!/https:\/\/login\.sable\.test\/common\/login/.test(out)) fail('form action not rewritten');
+if (!/https:\/\/aadcdn\.sable\.test\/logo\.svg/.test(out)) fail('img src not rewritten');
+if (!/data-sable="1"/.test(out)) fail('inject_js missing');
 if (!/<\/script><\/body>|\/\* probe \*\/<\/script>/.test(out)) fail('inject_js not inside body');
 
 // Streaming must produce byte-identical output to the sync path.
@@ -64,8 +64,8 @@ if (streamOut !== out) fail('streaming output differs from synchronous output');
 
 // Cookie contract.
 const googleOpts = {
-  baseDomain: 'aitm.test',
-  phishHost: 'accounts.aitm.test',
+  baseDomain: 'sable.test',
+  phishHost: 'accounts.sable.test',
   origHost: 'accounts.google.com',
   origDomains: ['google.com']
 };
@@ -75,7 +75,7 @@ if (!/path=\//i.test(hostCookie)) fail('__Host- cookie lost Path=/');
 if (!/secure\b/i.test(hostCookie)) fail('__Host- cookie lost Secure');
 
 const secureCookie = rewriteSetCookie('__Secure-1PSID=v; Domain=.google.com; Path=/; Secure', googleOpts);
-if (!/domain=aitm\.test/i.test(secureCookie)) fail('__Secure- cookie lost its Domain');
+if (!/domain=sable\.test/i.test(secureCookie)) fail('__Secure- cookie lost its Domain');
 if (!/secure\b/i.test(secureCookie)) fail('__Secure- cookie lost Secure');
 
 const gaps = rewriteSetCookie('__Host-GAPS=v; Path=/; Secure; HttpOnly', googleOpts);
@@ -85,10 +85,10 @@ if (/domain=/i.test(gaps)) fail('__Host-GAPS gained a Domain');
 if (mapHost('accounts.google.com', map) !== null && mapHost('accounts.google.com', map) !== undefined) {
   // not in this map; only assert the mapped apexes resolve
 }
-if (mapHost('cdn.login.microsoftonline.com', map) !== 'cdn.login.aitm.test') {
+if (mapHost('cdn.login.microsoftonline.com', map) !== 'cdn.login.sable.test') {
   fail('subdomain drift not absorbed');
 }
-if (!isDomainOf('a.aitm.test', 'aitm.test')) fail('isDomainOf broken');
+if (!isDomainOf('a.sable.test', 'sable.test')) fail('isDomainOf broken');
 
 process.stdout.write(
   `SMOKE-2-PASS unitTests=${passLine} htmlBytes=${out.length} streamBytes=${streamOut.length} ` +

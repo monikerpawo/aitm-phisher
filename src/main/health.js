@@ -77,7 +77,7 @@ async function domainHealth(opts = {}) {
   const checks = [];
   const add = (id, title, ok, detail, fix, level) => checks.push({ id, title, ok: !!ok, detail: detail || '', fix: ok ? '' : (fix || ''), level: ok ? 'ok' : (level || 'fail') });
 
-  if (!base) return { summary: { ok: 0, fail: 1, warn: 0 }, checks: [{ id: 'config', title: 'Base domain', ok: false, detail: 'setup.json has no baseDomain', fix: 'Run the installer / onboard with AITM_DOMAIN.', level: 'fail' }] };
+  if (!base) return { summary: { ok: 0, fail: 1, warn: 0 }, checks: [{ id: 'config', title: 'Base domain', ok: false, detail: 'setup.json has no baseDomain', fix: 'Run the installer / onboard with SABLE_DOMAIN.', level: 'fail' }] };
 
   // 1. service
   let svcOk = false, svcDetail = '';
@@ -117,7 +117,7 @@ async function domainHealth(opts = {}) {
     const danger = sb.danger;
     add('safebrowsing', 'Google Safe Browsing (Chrome reputation)', !danger,
       danger ? `FLAGGED (status ${sb.status}) — Chrome shows "Dangerous site"` : (sb.clean ? `clean (status ${sb.status})` : (sb.unknown ? 'lookup failed' : `not listed (status ${sb.status})`)),
-      'Rotate to a fresh domain: buy one, point NS at Cloudflare, `aitm rotate <new>`.', danger ? 'warn' : 'fail');
+      'Rotate to a fresh domain: buy one, point NS at Cloudflare, `sable rotate <new>`.', danger ? 'warn' : 'fail');
   }
 
   // 5. every DECLARED phish host + the wildcard (drift names in the cert aren't

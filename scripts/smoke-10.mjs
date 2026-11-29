@@ -75,7 +75,7 @@ const engine = new Engine({
   certDir: path.join(root, 'certs'),
   phishletDir,
   lureDir: path.join(root, 'lures'),
-  baseDomain: 'aitm.test',
+  baseDomain: 'sable.test',
   httpsPort: 19843,
   httpPort: 19880,
   openExternal: async () => {}
@@ -235,7 +235,7 @@ if (!ident) fail('identity was not created from the UPN (case-insensitively)');
 // A *proxy* session for the same human: it must merge at the identity layer
 // and never be merged into the device-code session.
 engine.db.ensureSession({
-  sessionId: 'proxy-1', phishlet: 'microsoft', host: 'login.aitm.test',
+  sessionId: 'proxy-1', phishlet: 'microsoft', host: 'login.sable.test',
   at: Date.now(), method: 'proxy', provider: 'microsoft'
 });
 const sameIdentity = engine.db.upsertIdentity({ upn: 'SMOKE.USER@contoso.com', provider: 'microsoft' });

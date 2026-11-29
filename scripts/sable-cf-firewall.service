@@ -1,17 +1,17 @@
 [Unit]
-Description=Cloudflare-only origin allowlist for the AitM phish proxy
-Documentation=file:/opt/aitm-phisher/docs/HOSTING.md
+Description=Cloudflare-only origin allowlist for the Sable phish proxy
+Documentation=file:/opt/sable/docs/HOSTING.md
 # Must run after Docker re-creates its chains at boot. Disarmed by
-# `cf-firewall.sh off` (removes /etc/aitm/enabled).
+# `cf-firewall.sh off` (removes /etc/sable/enabled).
 After=docker.service network-online.target
 Wants=network-online.target
 Requires=docker.service
-ConditionPathExists=/etc/aitm/enabled
+ConditionPathExists=/etc/sable/enabled
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh /opt/aitm-phisher/scripts/cf-firewall.sh on
+ExecStart=/bin/sh /opt/sable/scripts/cf-firewall.sh on
 # Range list is re-fetched; a failed fetch reuses the on-disk snapshot.
 TimeoutStartSec=120
 

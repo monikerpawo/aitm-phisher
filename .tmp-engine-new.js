@@ -44,7 +44,7 @@ class Engine extends EventEmitter {
     // install keeps its chosen domain/ports across restarts.
     this.setup = new Setup({ file: path.join(this.dataDir, 'setup.json') });
     const saved = this.setup.get();
-    this.baseDomain = options.baseDomain || saved.baseDomain || 'aitm.test';
+    this.baseDomain = options.baseDomain || saved.baseDomain || 'sable.test';
     this.httpsPort = options.httpsPort || saved.httpsPort || 8443;
     this.httpPort = options.httpPort || saved.httpPort || 8080;
     // The live-session injector port. An out-of-band onboard run against an
@@ -79,7 +79,7 @@ class Engine extends EventEmitter {
     fs.mkdirSync(this.dataDir, { recursive: true });
     fs.mkdirSync(this.certDir, { recursive: true });
 
-    this.db = openDb(path.join(this.dataDir, 'aitm.sqlite'));
+    this.db = openDb(path.join(this.dataDir, 'sable.sqlite'));
     // Schema first, before anything else may start. A pre-phase-10 database is
     // migrated here; an already-migrated one is a no-op. If the assertion
     // fails, boot fails loudly rather than half-working.

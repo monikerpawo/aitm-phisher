@@ -1,6 +1,6 @@
 'use strict';
 
-// One-shot Cloudflare setup for the AitM lab.
+// One-shot Cloudflare setup for the Sable lab.
 //
 //   1. add A records for the apex and *.apex (plus, in proxy mode, one record
 //      per phish host) -> this box's public IP, and
@@ -9,7 +9,7 @@
 //
 // Usage:
 //   node scripts/cf-setup.cjs <api-token> [apex] [public-ip] [--proxied|--grey]
-// or set CF_API_TOKEN (and optionally CF_ZONE / CF_IP / AITM_CF_PROXIED=1).
+// or set CF_API_TOKEN (and optionally CF_ZONE / CF_IP / SABLE_CF_PROXIED=1).
 //
 // Proxy modes:
 //   --grey     (default) traffic goes straight to the origin. Origin IP is
@@ -61,7 +61,7 @@ const httpGetText = (url) => new Promise((resolve, reject) => {
 
   const proxied = flag('grey') ? false
     : flag('proxied') ? true
-      : process.env.AITM_CF_PROXIED ? process.env.AITM_CF_PROXIED !== '0'
+      : process.env.SABLE_CF_PROXIED ? process.env.SABLE_CF_PROXIED !== '0'
         : setup.cfProxied === true;
 
   let ip = positional[2] || process.env.CF_IP;

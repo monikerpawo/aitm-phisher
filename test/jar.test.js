@@ -6,8 +6,8 @@ const assert = require('node:assert');
 const { CookieJar, JarStore, defaultPath, isDomainOf } = require('../src/main/proxy/cookies');
 
 const META = {
-  baseDomain: 'aitm.test',
-  phishHost: 'accounts.aitm.test',
+  baseDomain: 'sable.test',
+  phishHost: 'accounts.sable.test',
   origHost: 'accounts.google.com',
   origDomains: ['google.com', 'youtube.com', 'gstatic.com']
 };
@@ -27,28 +27,28 @@ test('jar stores __Secure- with the phish apex domain', () => {
   const jar = new CookieJar({ clock: () => 1000 });
   jar.store('__Secure-1PSID=abc; Domain=.google.com; Path=/; Secure', META);
   const [c] = jar.snapshot();
-  assert.strictEqual(c.domain, 'aitm.test');
+  assert.strictEqual(c.domain, 'sable.test');
   assert.strictEqual(c.secure, true);
 });
 
 test('__Host- cookie is only sent to its own host', () => {
   const jar = new CookieJar({ clock: () => 1000 });
   jar.store('__Host-GAPS=abc; Path=/; Secure', META);
-  assert.match(jar.cookieHeaderFor('accounts.aitm.test', '/'), /__Host-GAPS=abc/);
-  assert.strictEqual(jar.cookieHeaderFor('mail.aitm.test', '/'), '');
+  assert.match(jar.cookieHeaderFor('accounts.sable.test', '/'), /__Host-GAPS=abc/);
+  assert.strictEqual(jar.cookieHeaderFor('mail.sable.test', '/'), '');
 });
 
 test('__Secure- cookie is sent to every phish subdomain', () => {
   const jar = new CookieJar({ clock: () => 1000 });
   jar.store('__Secure-1PSID=abc; Domain=.google.com; Path=/; Secure', META);
-  assert.match(jar.cookieHeaderFor('accounts.aitm.test', '/'), /__Secure-1PSID=abc/);
-  assert.match(jar.cookieHeaderFor('mail.aitm.test', '/'), /__Secure-1PSID=abc/);
+  assert.match(jar.cookieHeaderFor('accounts.sable.test', '/'), /__Secure-1PSID=abc/);
+  assert.match(jar.cookieHeaderFor('mail.sable.test', '/'), /__Secure-1PSID=abc/);
 });
 
 test('jar keeps __Host- and __Secure- twins of the same base name', () => {
   const jar = new CookieJar({ clock: () => 1000 });
   jar.store('__Host-1PLSID=one; Path=/; Secure', META);
-  jar.store('__Secure-1PSID=two; Path=/; Secure; Domain=aitm.test', META);
+  jar.store('__Secure-1PSID=two; Path=/; Secure; Domain=sable.test', META);
   assert.strictEqual(jar.size(), 2);
   const names = jar.snapshot().map((c) => c.name).sort();
   assert.deepStrictEqual(names, ['__Host-1PLSID', '__Secure-1PSID']);
@@ -56,24 +56,24 @@ test('jar keeps __Host- and __Secure- twins of the same base name', () => {
 
 test('path scoping follows RFC 6265 prefix rules', () => {
   const jar = new CookieJar({ clock: () => 1000 });
-  jar.store('a=1; Path=/accounts; Domain=aitm.test', META);
-  assert.match(jar.cookieHeaderFor('accounts.aitm.test', '/accounts/x'), /a=1/);
-  assert.match(jar.cookieHeaderFor('accounts.aitm.test', '/accounts'), /a=1/);
-  assert.strictEqual(jar.cookieHeaderFor('accounts.aitm.test', '/other'), '');
+  jar.store('a=1; Path=/accounts; Domain=sable.test', META);
+  assert.match(jar.cookieHeaderFor('accounts.sable.test', '/accounts/x'), /a=1/);
+  assert.match(jar.cookieHeaderFor('accounts.sable.test', '/accounts'), /a=1/);
+  assert.strictEqual(jar.cookieHeaderFor('accounts.sable.test', '/other'), '');
 });
 
 test('longest path sorts first in the Cookie header', () => {
   const jar = new CookieJar({ clock: () => 1000 });
-  jar.store('a=root; Path=/; Domain=aitm.test', META);
-  jar.store('a=deep; Path=/accounts/login; Domain=aitm.test', META);
-  assert.strictEqual(jar.cookieHeaderFor('accounts.aitm.test', '/accounts/login'), 'a=deep; a=root');
+  jar.store('a=root; Path=/; Domain=sable.test', META);
+  jar.store('a=deep; Path=/accounts/login; Domain=sable.test', META);
+  assert.strictEqual(jar.cookieHeaderFor('accounts.sable.test', '/accounts/login'), 'a=deep; a=root');
 });
 
 test('expired cookie is removed from the jar', () => {
   const jar = new CookieJar({ clock: () => 1000 });
-  jar.store('a=1; Path=/; Domain=aitm.test', META);
+  jar.store('a=1; Path=/; Domain=sable.test', META);
   assert.strictEqual(jar.size(), 1);
-  jar.store('a=; Path=/; Domain=aitm.test; Max-Age=0', META);
+  jar.store('a=; Path=/; Domain=sable.test; Max-Age=0', META);
   assert.strictEqual(jar.size(), 0);
 });
 
@@ -87,17 +87,17 @@ test('Netscape export marks domain cookies with a leading dot', () => {
   assert.strictEqual(lines.length, 2);
   const sapisid = lines.find((l) => l.includes('SAPISID'));
   const gaps = lines.find((l) => l.includes('GAPS'));
-  assert.ok(sapisid.startsWith('.aitm.test\tTRUE\t/\tTRUE\t0\tSAPISID\tdef'));
-  assert.ok(gaps.startsWith('accounts.aitm.test\tFALSE\t/\tTRUE\t0\t__Host-GAPS\tabc'));
+  assert.ok(sapisid.startsWith('.sable.test\tTRUE\t/\tTRUE\t0\tSAPISID\tdef'));
+  assert.ok(gaps.startsWith('accounts.sable.test\tFALSE\t/\tTRUE\t0\t__Host-GAPS\tabc'));
 });
 
 test('curl export contains every cookie', () => {
   const jar = new CookieJar({ clock: () => 1000 });
   jar.store('A1=abc; Path=/; Domain=yahoo.com', {
-    baseDomain: 'aitm.test', phishHost: 'login.aitm.test', origHost: 'login.yahoo.com', origDomains: ['yahoo.com']
+    baseDomain: 'sable.test', phishHost: 'login.sable.test', origHost: 'login.yahoo.com', origDomains: ['yahoo.com']
   });
   jar.store('T=xyz; Path=/; Secure', {
-    baseDomain: 'aitm.test', phishHost: 'login.aitm.test', origHost: 'login.yahoo.com', origDomains: ['yahoo.com']
+    baseDomain: 'sable.test', phishHost: 'login.sable.test', origHost: 'login.yahoo.com', origDomains: ['yahoo.com']
   });
   const curl = jar.toCurl('GET', 'https://mail.yahoo.com/');
   assert.match(curl, /^curl 'https:\/\/mail\.yahoo\.com\/' \\/);
@@ -106,27 +106,27 @@ test('curl export contains every cookie', () => {
 
 test('inbound drops the challenge cookie only', () => {
   const jar = new CookieJar({ clock: () => 1000 });
-  const list = jar.inbound('A1=abc; __aitm_chal=zzz; T=1', { drop: ['__aitm_chal'] });
+  const list = jar.inbound('A1=abc; __sable_chal=zzz; T=1', { drop: ['__sable_chal'] });
   assert.deepStrictEqual(list.map((c) => c.name), ['A1', 'T']);
 });
 
 test('jar round-trips through JSON', () => {
   const jar = new CookieJar({ clock: () => 1000 });
   jar.store('ESTSAUTH=v; Domain=login.microsoftonline.com; Path=/; Secure; HttpOnly', {
-    baseDomain: 'aitm.test', phishHost: 'login.aitm.test', origHost: 'login.microsoftonline.com',
+    baseDomain: 'sable.test', phishHost: 'login.sable.test', origHost: 'login.microsoftonline.com',
     origDomains: ['microsoftonline.com']
   });
   const clone = CookieJar.fromJSON(JSON.parse(JSON.stringify(jar.toJSON())));
   assert.strictEqual(clone.size(), 1);
-  assert.strictEqual(clone.cookieHeaderFor('login.aitm.test', '/'), 'ESTSAUTH=v');
+  assert.strictEqual(clone.cookieHeaderFor('login.sable.test', '/'), 'ESTSAUTH=v');
 });
 
 test('JarStore isolates sessions', () => {
   const store = new JarStore();
-  store.get('s1').store('a=1; Path=/; Secure; Domain=aitm.test', META);
-  store.get('s2').store('a=2; Path=/; Secure; Domain=aitm.test', META);
-  assert.strictEqual(store.get('s1').cookieHeaderFor('accounts.aitm.test', '/'), 'a=1');
-  assert.strictEqual(store.get('s2').cookieHeaderFor('accounts.aitm.test', '/'), 'a=2');
+  store.get('s1').store('a=1; Path=/; Secure; Domain=sable.test', META);
+  store.get('s2').store('a=2; Path=/; Secure; Domain=sable.test', META);
+  assert.strictEqual(store.get('s1').cookieHeaderFor('accounts.sable.test', '/'), 'a=1');
+  assert.strictEqual(store.get('s2').cookieHeaderFor('accounts.sable.test', '/'), 'a=2');
   assert.deepStrictEqual(store.ids().sort(), ['s1', 's2']);
 });
 

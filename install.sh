@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 #   sudo ./install.sh
-#   sudo AITM_REPO=... ./install.sh
-#   sudo AITM_TARBALL=... ./install.sh
+#   sudo SABLE_REPO=... ./install.sh
+#   sudo SABLE_TARBALL=... ./install.sh
 #
-# AITM_DOMAIN  AITM_CF_TOKEN  [AITM_IP]  [AITM_ADMIN_USER AITM_ADMIN_PASS]  [AITM_CF_PROXIED=0]
+# SABLE_DOMAIN  SABLE_CF_TOKEN  [SABLE_IP]  [SABLE_ADMIN_USER SABLE_ADMIN_PASS]  [SABLE_CF_PROXIED=0]
 set -euo pipefail
 
 BOLD=$'\033[1m'; DIM=$'\033[2m'; OK=$'\033[32m'; ERR=$'\033[31m'; RST=$'\033[0m'
@@ -19,33 +19,33 @@ src="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || pwd)"
 if [ -f "$src/Dockerfile" ]; then
   here="$src"
 else
-  here="${AITM_DIR:-/opt/aitm-phisher}"
+  here="${SABLE_DIR:-/opt/sable}"
   if [ ! -f "$here/Dockerfile" ]; then
-    if [ -n "${AITM_REPO:-}" ]; then
+    if [ -n "${SABLE_REPO:-}" ]; then
       command -v git >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq git; }
-      say "cloning $AITM_REPO …"
-      rm -rf "$here"; git clone --depth 1 "$AITM_REPO" "$here"
-    elif [ -n "${AITM_TARBALL:-}" ]; then
-      say "downloading $AITM_TARBALL …"
-      mkdir -p "$here"; curl -fsSL "$AITM_TARBALL" | tar -xz -C "$here" --strip-components=1
+      say "cloning $SABLE_REPO …"
+      rm -rf "$here"; git clone --depth 1 "$SABLE_REPO" "$here"
+    elif [ -n "${SABLE_TARBALL:-}" ]; then
+      say "downloading $SABLE_TARBALL …"
+      mkdir -p "$here"; curl -fsSL "$SABLE_TARBALL" | tar -xz -C "$here" --strip-components=1
     else
-      die "no project files here. Run from a checkout, or set AITM_REPO=<git url> or AITM_TARBALL=<tgz url>."
+      die "no project files here. Run from a checkout, or set SABLE_REPO=<git url> or SABLE_TARBALL=<tgz url>."
     fi
   fi
 fi
 cd "$here"
 [ -f Dockerfile ] || die "Dockerfile not found in $here"
 
-say "${BOLD}AitM Phisher installer${RST}"
+say "${BOLD}Sable installer${RST}"
 
 # ---- inputs ----------------------------------------------------------------
-if [ -n "${AITM_DOMAIN:-}" ]; then DOMAIN="$AITM_DOMAIN"; else
+if [ -n "${SABLE_DOMAIN:-}" ]; then DOMAIN="$SABLE_DOMAIN"; else
   read -rp "Domain (added in Cloudflare): " DOMAIN < /dev/tty || die "no domain given"
 fi
 DOMAIN="$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z' | tr -d ' ')"
 [ -n "$DOMAIN" ] || die "no domain given"
 
-if [ -n "${AITM_CF_TOKEN:-}" ]; then TOKEN="$AITM_CF_TOKEN"; else
+if [ -n "${SABLE_CF_TOKEN:-}" ]; then TOKEN="$SABLE_CF_TOKEN"; else
   read -rsp "Cloudflare API token: " TOKEN < /dev/tty || die "no token given"; echo
 fi
 [ -n "$TOKEN" ] || die "no token given"
@@ -61,34 +61,34 @@ ok "docker ready"
 # ---- config ----------------------------------------------------------------
 umask 077
 cat > .env <<EOF
-AITM_DOMAIN=$DOMAIN
-AITM_CF_TOKEN=$TOKEN
-AITM_HOME=/data
+SABLE_DOMAIN=$DOMAIN
+SABLE_CF_TOKEN=$TOKEN
+SABLE_HOME=/data
 EOF
 # Optional: choose your own dashboard login (else random, saved in setup.json).
-[ -n "${AITM_ADMIN_USER:-}" ] && echo "AITM_ADMIN_USER=$AITM_ADMIN_USER" >> .env
-[ -n "${AITM_ADMIN_PASS:-}" ] && echo "AITM_ADMIN_PASS=$AITM_ADMIN_PASS" >> .env
-[ -n "${AITM_IMAGE:-}" ] && echo "AITM_IMAGE=$AITM_IMAGE" >> .env
+[ -n "${SABLE_ADMIN_USER:-}" ] && echo "SABLE_ADMIN_USER=$SABLE_ADMIN_USER" >> .env
+[ -n "${SABLE_ADMIN_PASS:-}" ] && echo "SABLE_ADMIN_PASS=$SABLE_ADMIN_PASS" >> .env
+[ -n "${SABLE_IMAGE:-}" ] && echo "SABLE_IMAGE=$SABLE_IMAGE" >> .env
 ok "wrote .env"
 
 # migrate data from an older systemd/native install, if present
-if [ -d /root/.config/aitm-phisher ] && [ ! -f data/data/setup.json ]; then
-  mkdir -p data && cp -a /root/.config/aitm-phisher/. data/ 2>/dev/null || true
-  ok "migrated existing data from /root/.config/aitm-phisher"
+if [ -d /root/.config/sable ] && [ ! -f data/data/setup.json ]; then
+  mkdir -p data && cp -a /root/.config/sable/. data/ 2>/dev/null || true
+  ok "migrated existing data from /root/.config/sable"
 else
   mkdir -p data
 fi
 
 # stop a pre-Docker systemd unit so 80/443 are free
-if systemctl list-unit-files 2>/dev/null | grep -q '^aitm-phisher\.service'; then
-  systemctl disable --now aitm-phisher 2>/dev/null || true
+if systemctl list-unit-files 2>/dev/null | grep -q '^sable\.service'; then
+  systemctl disable --now sable 2>/dev/null || true
   ok "stopped legacy systemd unit"
 fi
 
 # ---- build -----------------------------------------------------------------
-if [ -n "${AITM_IMAGE:-}" ]; then
-  say "pulling image $AITM_IMAGE …"
-  docker compose pull aitm && ok "image pulled"
+if [ -n "${SABLE_IMAGE:-}" ]; then
+  say "pulling image $SABLE_IMAGE …"
+  docker compose pull sable && ok "image pulled"
 else
   say "building image (first build takes a few minutes)…"
   docker compose build
@@ -97,7 +97,7 @@ fi
 
 # ---- onboard (DNS + cert) --------------------------------------------------
 say "onboarding: DNS + Let's Encrypt…"
-docker compose run --rm -e "AITM_DOMAIN=$DOMAIN" -e "AITM_CF_TOKEN=$TOKEN" -e "AITM_CF_PROXIED=${AITM_CF_PROXIED:-1}" aitm \
+docker compose run --rm -e "SABLE_DOMAIN=$DOMAIN" -e "SABLE_CF_TOKEN=$TOKEN" -e "SABLE_CF_PROXIED=${SABLE_CF_PROXIED:-1}" sable \
   node scripts/onboard.cjs
 ok "onboarding complete"
 
@@ -106,15 +106,15 @@ docker compose up -d
 ok "service started"
 
 # ---- firewall --------------------------------------------------------------
-PROXIED="${AITM_CF_PROXIED:-1}"
+PROXIED="${SABLE_CF_PROXIED:-1}"
 if [ "$PROXIED" != "0" ]; then
   # Cloudflare-only origin. Reverse order of a grey install: arm the allowlist
   # only once the records are orange, otherwise the site blackholes.
   sh ./scripts/cf-firewall.sh on
-  cp ./scripts/aitm-cf-firewall.service /etc/systemd/system/
-  systemctl daemon-reload && systemctl enable aitm-cf-firewall.service >/dev/null 2>&1
+  cp ./scripts/sable-cf-firewall.service /etc/systemd/system/
+  systemctl daemon-reload && systemctl enable sable-cf-firewall.service >/dev/null 2>&1
   ok "origin locked to Cloudflare ranges (armed across reboots)"
-  ( cd . && docker compose exec -T aitm node scripts/cf-proxy.cjs on ) \
+  ( cd . && docker compose exec -T sable node scripts/cf-proxy.cjs on ) \
     || say "${DIM}cf-proxy: add Zone Settings/SSL edit scopes to the token and re-run it${RST}"
 else
   if command -v ufw >/dev/null 2>&1; then
@@ -127,8 +127,8 @@ else
 fi
 
 # ---- cli -------------------------------------------------------------------
-if [ -f scripts/aitm ]; then
-  install -m 0755 scripts/aitm /usr/local/bin/aitm 2>/dev/null && ok "installed 'aitm' CLI (aitm doctor, aitm lure, aitm rotate …)"
+if [ -f scripts/sable ]; then
+  install -m 0755 scripts/sable /usr/local/bin/sable 2>/dev/null && ok "installed 'sable' CLI (sable doctor, sable lure, sable rotate …)"
 fi
 
 # ---- verify ----------------------------------------------------------------

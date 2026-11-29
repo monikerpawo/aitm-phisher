@@ -232,8 +232,8 @@ capture:
 # hydrated page keeps its own real values.
 inject_js: |
   (function () {
-    if (window.__aitmYahoo) return;
-    window.__aitmYahoo = true;
+    if (window.__sableYahoo) return;
+    window.__sableYahoo = true;
     function fp() {
       var nav = navigator;
       return JSON.stringify({

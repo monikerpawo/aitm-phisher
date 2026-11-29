@@ -1,6 +1,6 @@
 'use strict';
 
-// Put Cloudflare's proxy safely in front of the AitM origin, or take it back
+// Put Cloudflare's proxy safely in front of the Sable origin, or take it back
 // out. This only touches zone settings; the A records themselves are switched
 // by `cf-setup.cjs --proxied` / `--grey`.
 //

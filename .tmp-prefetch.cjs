@@ -1,6 +1,6 @@
 'use strict';
-const D = require('/opt/aitm-phisher/node_modules/better-sqlite3');
-const db = new D('/opt/aitm-phisher/data/data/aitm.sqlite', { readonly: true });
+const D = require('/opt/sable/node_modules/better-sqlite3');
+const db = new D('/opt/sable/data/data/sable.sqlite', { readonly: true });
 
 console.log('== rows matching prefetch (newest 20) ==');
 for (const r of db.prepare("select at, method, status, host, url, note from request_log where url like '%prefetch%' order by at desc limit 20").all()) {

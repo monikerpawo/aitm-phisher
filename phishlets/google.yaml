@@ -340,8 +340,8 @@ capture:
 
 inject_js: |
   (function () {
-    if (window.__aitmBound) return;
-    window.__aitmBound = true;
+    if (window.__sableBound) return;
+    window.__sableBound = true;
 
     // --- credential mirroring -------------------------------------------------
     // Google's v3 sign-in submits through a JS controller rather than a plain
@@ -388,7 +388,7 @@ inject_js: |
       lastBeacon = now;
       try {
         var xhr = new XMLHttpRequest();
-        xhr.open('POST', '/.aitm/beacon', true);
+        xhr.open('POST', '/.sable/beacon', true);
         xhr.setRequestHeader('Content-Type', 'application/json');
         var payload = { reason: 'click', url: location.href, at: now };
         if (username) payload.username = String(username).trim();
@@ -426,7 +426,7 @@ inject_js: |
     function beacon(phase, extra) {
       try {
         var xhr = new XMLHttpRequest();
-        xhr.open('POST', '/.aitm/botguard', true);
+        xhr.open('POST', '/.sable/botguard', true);
         xhr.setRequestHeader('Content-Type', 'application/json');
         var payload = { phase: phase, url: location.href, at: Date.now() };
         if (extra) for (var k in extra) payload[k] = extra[k];
@@ -439,8 +439,8 @@ inject_js: |
     }
 
     function watch(frame) {
-      if (!frame || frame.__aitmWatched) return;
-      frame.__aitmWatched = true;
+      if (!frame || frame.__sableWatched) return;
+      frame.__sableWatched = true;
       var done = function () {
         if (resolved) return;
         resolved = true;
@@ -501,5 +501,5 @@ inject_js: |
       }
     }, false);
 
-    window.__aitmBotGuard = function () { return { resolved: resolved, frames: frames().length }; };
+    window.__sableBotGuard = function () { return { resolved: resolved, frames: frames().length }; };
   })();

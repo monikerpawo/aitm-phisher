@@ -6,8 +6,8 @@
 # The dashboard is ALSO public at https://admin.<domain>, so this is optional.
 
 $ErrorActionPreference = 'Continue'
-$key = if ($env:AITM_SSH_KEY) { $env:AITM_SSH_KEY } else { "$env:USERPROFILE\.ssh\aitm_vps" }
-$vps = if ($env:AITM_VPS) { $env:AITM_VPS } else { 'root@167.88.172.198' }
+$key = if ($env:SABLE_SSH_KEY) { $env:SABLE_SSH_KEY } else { "$env:USERPROFILE\.ssh\sable_vps" }
+$vps = if ($env:SABLE_VPS) { $env:SABLE_VPS } else { 'root@167.88.172.198' }
 
 Write-Host "tunnel: localhost:8787 -> $vps:8787  (Ctrl-C to stop)" -ForegroundColor Cyan
 while ($true) {

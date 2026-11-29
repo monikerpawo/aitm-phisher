@@ -2,7 +2,7 @@
 // Temporarily rewrite the session's LATEST snapshot to drop cascade/OHP cookies,
 // so the next live replay plants a plain-AAD jar. Run in the container.
 const Database = require('better-sqlite3');
-const db = new Database('/data/data/aitm.sqlite');
+const db = new Database('/data/data/sable.sqlite');
 const sid = process.env.SID;
 const row = db.prepare('select rowid, at, cookies_json from snapshots where session_id = ? order by at desc limit 1').get(sid);
 if (!row) { console.log('no snapshot'); process.exit(1); }

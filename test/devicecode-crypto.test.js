@@ -9,7 +9,7 @@ const path = require('node:path');
 const { TokenCrypto } = require('../src/main/devicecode/crypto');
 
 function tmpKeyPath() {
-  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-dc-key-')), 'devicekey');
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sable-dc-key-')), 'devicekey');
 }
 
 // A stand-in for Electron safeStorage: XOR-free passthrough with a marker, so a

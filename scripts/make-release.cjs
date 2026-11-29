@@ -5,7 +5,7 @@
 //   node scripts/make-release.cjs [outFile]
 //
 // Then host the .tgz anywhere and install on a fresh VPS with:
-//   sudo AITM_TARBALL=<url-or-path> ./install.sh
+//   sudo SABLE_TARBALL=<url-or-path> ./install.sh
 // (`install.sh` from the checkout also works directly.)
 
 const { spawnSync } = require('child_process');
@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..');
-const out = path.resolve(process.argv[2] || path.join(root, 'dist', 'aitm-phisher.tgz'));
+const out = path.resolve(process.argv[2] || path.join(root, 'dist', 'sable.tgz'));
 fs.mkdirSync(path.dirname(out), { recursive: true });
 
 const EXCLUDE = [

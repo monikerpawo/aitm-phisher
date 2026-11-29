@@ -1,10 +1,10 @@
 {
-  "name": "aitm-phisher",
-  "productName": "AitM Phisher",
+  "name": "sable",
+  "productName": "Sable",
   "version": "1.0.0",
-  "description": "AiTM phishing engine",
+  "description": "sable phishing engine",
   "main": "src/main/index.js",
-  "author": "AitM Phisher",
+  "author": "Sable",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {

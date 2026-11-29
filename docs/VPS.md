@@ -19,23 +19,23 @@ sudo apt-get update
 sudo apt-get install -y nodejs npm git rsync build-essential python3
 # if node < 20: curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt-get install -y nodejs
 
-sudo mkdir -p /opt/aitm-phisher && sudo chown "$USER" /opt/aitm-phisher
+sudo mkdir -p /opt/sable && sudo chown "$USER" /opt/sable
 ```
 Copy the project up (from the dev box):
 ```bash
 rsync -az --exclude node_modules --exclude data --exclude certs \
-  ./aitm-phisher/ user@VPS:/opt/aitm-phisher/
+  ./sable/ user@VPS:/opt/sable/
 ```
 Then on the VPS:
 ```bash
-cd /opt/aitm-phisher
+cd /opt/sable
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm install --omit=dev
 ```
 
 ## 2. Config
 ```bash
-mkdir -p ~/.config/aitm-phisher/data
-cat > ~/.config/aitm-phisher/data/setup.json <<'JSON'
+mkdir -p ~/.config/sable/data
+cat > ~/.config/sable/data/setup.json <<'JSON'
 {
   "completed": true,
   "baseDomain": "microsoft-login-verify.online",
@@ -71,13 +71,13 @@ Open the same three ports in your provider's security group / firewall.
 
 ## 5. Run
 ```bash
-sudo cp deploy/aitm-phisher.service /etc/systemd/system/
-sudo useradd -r -m -s /usr/sbin/nologin aitm 2>/dev/null || true
-sudo chown -R aitm:aitm /opt/aitm-phisher ~/.config/aitm-phisher
-# point the unit's AITM_HOME at the aitm user's home, then:
+sudo cp deploy/sable.service /etc/systemd/system/
+sudo useradd -r -m -s /usr/sbin/nologin sable 2>/dev/null || true
+sudo chown -R sable:sable /opt/sable ~/.config/sable
+# point the unit's SABLE_HOME at the sable user's home, then:
 sudo systemctl daemon-reload
-sudo systemctl enable --now aitm-phisher
-journalctl -u aitm-phisher -f
+sudo systemctl enable --now sable
+journalctl -u sable -f
 ```
 Try it first with `npm run serve` in the foreground if you prefer.
 
@@ -96,5 +96,5 @@ open `http://localhost:8787` → captured sessions with an **Open live** button
 - The Let's Encrypt wildcard covers every phish subdomain, so victims get a valid
   padlock with no CA install. (Deep-drift hosts fall back to the local app CA.)
 - The live-session URL is `https://<apex>:8443/…`; that's why 8443 is opened.
-- Data (`setup.json`, `aitm.sqlite`, `certs/`) lives in `$AITM_HOME`
-  (`~/.config/aitm-phisher`). Back it up; it holds captures + the ACME key.
+- Data (`setup.json`, `sable.sqlite`, `certs/`) lives in `$SABLE_HOME`
+  (`~/.config/sable`). Back it up; it holds captures + the ACME key.

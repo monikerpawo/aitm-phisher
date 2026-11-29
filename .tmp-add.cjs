@@ -2,7 +2,7 @@
 // Add (or override) cookies on the session's latest snapshot, to test what makes
 // OWA take the working (OIDC) path. Env: SID, ADD="name=value,name2=value2".
 const Database = require('better-sqlite3');
-const db = new Database('/data/data/aitm.sqlite');
+const db = new Database('/data/data/sable.sqlite');
 const sid = process.env.SID;
 const row = db.prepare('select rowid, cookies_json from snapshots where session_id = ? order by at desc limit 1').get(sid);
 if (!row) { console.log('no snapshot'); process.exit(1); }

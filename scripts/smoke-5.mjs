@@ -23,7 +23,7 @@ const { mapHost } = require('../src/main/proxy/rewrite.js');
 const dir = path.join(ROOT, 'phishlets');
 const loader = new PhishletLoader({
   dir,
-  baseDomain: 'aitm.test',
+  baseDomain: 'sable.test',
   compile: (doc) => compilePhishlet(doc)
 });
 
@@ -54,7 +54,7 @@ const expectations = {
     ],
     sessionCookies: ['x-ms-RefreshTokenCredential', 'ESTSAUTHPERSISTENT', 'x-ms-DeviceCredential'],
     formFields: { username: 'loginfmt', password: 'passwd' },
-    injectMust: ['loginfmt', 'passwd', 'MutationObserver', '.aitm/beacon'],
+    injectMust: ['loginfmt', 'passwd', 'MutationObserver', '.sable/beacon'],
     botguard: false
   },
   google: {
@@ -63,7 +63,7 @@ const expectations = {
     cookies: ['SAPISID', '__Secure-1PSID', '__Secure-3PSID', 'ACCOUNT_CHOOSER', '__Host-GAPS', '__Host-1PLSID'],
     sessionCookies: [],
     formFields: { username: 'identifier', password: 'Passwd' },
-    injectMust: ['identifier', 'Passwd', '.aitm/botguard', 'bframe', 'postMessage'],
+    injectMust: ['identifier', 'Passwd', '.sable/botguard', 'bframe', 'postMessage'],
     botguard: true
   },
   yahoo: {
@@ -106,7 +106,7 @@ for (const [name, spec] of Object.entries(expectations)) {
 
   // BotGuard: the target must tell us when the challenge frame is around.
   if (spec.botguard) {
-    if (!p.injectJs.includes('.aitm/botguard')) fail(`${name}: no botguard beacon in inject_js`);
+    if (!p.injectJs.includes('.sable/botguard')) fail(`${name}: no botguard beacon in inject_js`);
   }
 
   // required form fields
@@ -145,10 +145,10 @@ for (const [name, spec] of Object.entries(expectations)) {
 }
 
 // --- hot reload ------------------------------------------------------------
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-pl-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-pl-'));
 const hotLoader = new PhishletLoader({
   dir: tmpDir,
-  baseDomain: 'aitm.test',
+  baseDomain: 'sable.test',
   compile: (doc) => compilePhishlet(doc),
   debounceMs: 60
 });
@@ -216,7 +216,7 @@ try {
 hotLoader.unwatch();
 
 // --- validation rejects bad documents --------------------------------------
-const badDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-bad-'));
+const badDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-bad-'));
 const cases = [
   ['missing name', 'target_domain: x.com\nproxy_hosts: [{domain: x.com}]'],
   ['bad where', 'name: t\ntarget_domain: x.com\nproxy_hosts: [{domain: x.com}]\ncapture: [{name: a, where: telepathy, path: p}]'],

@@ -10,7 +10,7 @@ const { AcmeManager, AcmeError, STAGING, PRODUCTION } = require('../src/main/cer
 const { CertAuthority } = require('../src/main/certs');
 
 function tmpDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-acme-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'sable-acme-'));
 }
 
 test('directory URLs point at staging and production', () => {
@@ -69,10 +69,10 @@ test('challenge handler serves a planted token and 404s an unknown one', () => {
 test('inspect reports daysLeft for each certificate', () => {
   const dir = tmpDir();
   const ca = new CertAuthority({ dir }).load();
-  ca.leafFor('aitm.test');
+  ca.leafFor('sable.test');
   const report = new AcmeManager({ dir }).inspect(ca);
   assert.strictEqual(report.length, 1);
-  assert.strictEqual(report[0].domain, 'aitm.test');
+  assert.strictEqual(report[0].domain, 'sable.test');
   assert.ok(report[0].daysLeft > 300);
   assert.match(report[0].notAfter, /^\d{4}-/);
 });
@@ -80,17 +80,17 @@ test('inspect reports daysLeft for each certificate', () => {
 test('install() replaces a local leaf and records the ACME source', () => {
   const dir = tmpDir();
   const ca = new CertAuthority({ dir }).load();
-  const local = ca.leafFor('aitm.test');
+  const local = ca.leafFor('sable.test');
   assert.strictEqual(ca.list()[0].source, 'local');
-  ca.install('aitm.test', local.certPem, local.keyPem);
+  ca.install('sable.test', local.certPem, local.keyPem);
   assert.strictEqual(ca.list()[0].source, 'acme');
 });
 
 test('a wildcard SAN survives install()', () => {
   const dir = tmpDir();
   const ca = new CertAuthority({ dir }).load();
-  const leaf = ca.leafFor('aitm.test');
-  const installed = ca.install('aitm.test', leaf.certPem, leaf.keyPem);
+  const leaf = ca.leafFor('sable.test');
+  const installed = ca.install('sable.test', leaf.certPem, leaf.keyPem);
   assert.ok(installed.altNames.some((n) => n.startsWith('*.')));
 });
 

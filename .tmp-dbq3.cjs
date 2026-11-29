@@ -1,7 +1,7 @@
 'use strict';
 const path = require('path');
 const Database = require('better-sqlite3');
-const db = new Database(path.join(process.env.DATA || 'data', 'aitm.sqlite'), { readonly: true, fileMustExist: true });
+const db = new Database(path.join(process.env.DATA || 'data', 'sable.sqlite'), { readonly: true, fileMustExist: true });
 const from = Date.parse(process.env.FROM || '2026-11-26T14:05:00Z');
 const to = Date.parse(process.env.TO || '2026-11-26T14:30:00Z');
 const f = (ms) => new Date(ms).toISOString().slice(11, 19);

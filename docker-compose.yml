@@ -1,16 +1,16 @@
 services:
-  aitm:
+  sable:
     build: .
     # A prebuilt image (published by CI to GHCR) lets a VPS install with a pull
-    # instead of compiling on the box. Set AITM_IMAGE to use it.
-    image: ${AITM_IMAGE:-aitm-phisher:latest}
-    container_name: aitm-phisher
+    # instead of compiling on the box. Set SABLE_IMAGE to use it.
+    image: ${SABLE_IMAGE:-sable:latest}
+    container_name: sable
     restart: unless-stopped
     env_file: .env
     environment:
-      AITM_HOME: /data
+      SABLE_HOME: /data
       # Bind inside the container; the host port mapping keeps 8787 loopback-only.
-      AITM_ADMIN_BIND: 0.0.0.0
+      SABLE_ADMIN_BIND: 0.0.0.0
     ports:
       - "80:80"
       - "443:443"

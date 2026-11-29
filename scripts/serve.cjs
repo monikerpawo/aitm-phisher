@@ -5,7 +5,7 @@
 //   node scripts/serve.cjs
 //
 // Listens on the configured http/https ports (80/443) via the engine, and runs
-// an admin server on 127.0.0.1:$AITM_ADMIN_PORT (default 8787). Reach it over
+// an admin server on 127.0.0.1:$SABLE_ADMIN_PORT (default 8787). Reach it over
 // SSH:
 //
 //   ssh -L 8787:127.0.0.1:8787 user@vps
@@ -15,8 +15,8 @@
 // tunnel is needed. The dashboard is a single-page app over a small read-only
 // JSON API (all of it lives here; the engine is untouched).
 //
-// Data lives in $AITM_HOME (default ~/.config/aitm-phisher). Override the ports
-// with AITM_HTTP_PORT / AITM_HTTPS_PORT.
+// Data lives in $SABLE_HOME (default ~/.config/sable). Override the ports
+// with SABLE_HTTP_PORT / SABLE_HTTPS_PORT.
 
 const fs = require('fs');
 const path = require('path');
@@ -34,8 +34,8 @@ const { dataRoot, dataDir, certDir } = require('../src/main/paths');
 const ROOT = path.resolve(__dirname, '..');
 const DATA = dataDir();
 const SETUP_FILE = path.join(DATA, 'setup.json');
-const ADMIN_PORT = Number(process.env.AITM_ADMIN_PORT) || 8787;
-const ADMIN_BIND = process.env.AITM_ADMIN_BIND || '127.0.0.1';
+const ADMIN_PORT = Number(process.env.SABLE_ADMIN_PORT) || 8787;
+const ADMIN_BIND = process.env.SABLE_ADMIN_BIND || '127.0.0.1';
 const STARTED_AT = Date.now();
 
 // First run: write a template so the operator just edits it.
@@ -44,8 +44,8 @@ if (!fs.existsSync(SETUP_FILE)) {
   const template = {
     completed: true,
     baseDomain: 'example.com',
-    httpPort: Number(process.env.AITM_HTTP_PORT) || 80,
-    httpsPort: Number(process.env.AITM_HTTPS_PORT) || 443,
+    httpPort: Number(process.env.SABLE_HTTP_PORT) || 80,
+    httpsPort: Number(process.env.SABLE_HTTPS_PORT) || 443,
     livePort: 8443,
     certMode: 'acme',
     acmeChallenge: 'dns-01',
@@ -64,10 +64,10 @@ const setup = JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8'));
 const ADMIN_FILE = path.join(DATA, 'admin.json');
 function readAdminFile() { try { return JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); } catch (e) { return {}; } }
 const adminFile = readAdminFile();
-let ADMIN_USER = adminFile.user || process.env.AITM_ADMIN_USER || setup.adminUser || 'admin';
+let ADMIN_USER = adminFile.user || process.env.SABLE_ADMIN_USER || setup.adminUser || 'admin';
 let ADMIN_PASS = (adminFile.pass != null && adminFile.pass !== '') ? adminFile.pass
-  : (process.env.AITM_ADMIN_PASS || setup.adminPass || '');
-let ADMIN_PASS_SRC = adminFile.pass ? 'admin.json' : (process.env.AITM_ADMIN_PASS ? '.env' : (setup.adminPass ? 'setup.json' : 'none'));
+  : (process.env.SABLE_ADMIN_PASS || setup.adminPass || '');
+let ADMIN_PASS_SRC = adminFile.pass ? 'admin.json' : (process.env.SABLE_ADMIN_PASS ? '.env' : (setup.adminPass ? 'setup.json' : 'none'));
 function saveAdminCreds(user, pass) {
   fs.mkdirSync(DATA, { recursive: true });
   fs.writeFileSync(ADMIN_FILE, JSON.stringify({ user, pass }, null, 2), { mode: 0o600 });
@@ -76,8 +76,8 @@ function saveAdminCreds(user, pass) {
   ADMIN_PASS_SRC = 'admin.json';
 }
 // Tell the proxy to serve the dashboard at this host (see proxy/server.js).
-process.env.AITM_ADMIN_HOST = `admin.${setup.baseDomain}`;
-process.env.AITM_ADMIN_PORT = String(ADMIN_PORT);
+process.env.SABLE_ADMIN_HOST = `admin.${setup.baseDomain}`;
+process.env.SABLE_ADMIN_PORT = String(ADMIN_PORT);
 
 const engine = new Engine({
   root: ROOT,
@@ -85,8 +85,8 @@ const engine = new Engine({
   certDir: certDir(),
   phishletDir: path.join(ROOT, 'phishlets'),
   baseDomain: setup.baseDomain,
-  httpPort: Number(process.env.AITM_HTTP_PORT) || setup.httpPort,
-  httpsPort: Number(process.env.AITM_HTTPS_PORT) || setup.httpsPort,
+  httpPort: Number(process.env.SABLE_HTTP_PORT) || setup.httpPort,
+  httpsPort: Number(process.env.SABLE_HTTPS_PORT) || setup.httpsPort,
   openExternal: (url) => console.log(`[open-live] ${url}`),
   safeStorage: null // no OS keychain headless; device-code key falls back to raw
 });
@@ -99,7 +99,7 @@ const sb = new SessionBrowserManager({
   engine,
   dataDir: DATA,
   baseDomain: setup.baseDomain,
-  chrome: process.env.AITM_CHROME || 'chromium',
+  chrome: process.env.SABLE_CHROME || 'chromium',
   onLog: (m) => console.log(`${ts()} [sb] ${m}`)
 });
 
@@ -210,7 +210,7 @@ let rdb = null; let rdbTried = false;
 function sideDb() {
   if (rdbTried) return rdb;
   rdbTried = true;
-  try { rdb = new Database(path.join(DATA, 'aitm.sqlite'), { readonly: true, fileMustExist: true }); }
+  try { rdb = new Database(path.join(DATA, 'sable.sqlite'), { readonly: true, fileMustExist: true }); }
   catch (e) { rdb = null; }
   return rdb;
 }
@@ -313,7 +313,7 @@ function page() {
   };
 
   return `<!doctype html><html lang="en" data-theme="dark"><head>
-<meta charset="utf-8"><title>AitM Phisher</title>
+<meta charset="utf-8"><title>Sable</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%236d8cff'/><text x='16' y='22' font-size='18' font-family='sans-serif' text-anchor='middle' fill='white'>A</text></svg>">
@@ -583,7 +583,7 @@ body{-webkit-tap-highlight-color:transparent}
 <body>
 <div class="app">
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><div class="logo">A</div><div><b>AitM Phisher</b><small>headless admin</small></div><button class="iconbtn side-close" id="sideClose" title="Close"><span class="ic"></span></button></div>
+    <div class="brand"><div class="logo">A</div><div><b>Sable</b><small>headless admin</small></div><button class="iconbtn side-close" id="sideClose" title="Close"><span class="ic"></span></button></div>
     <div class="domain-chip"><span class="dot"></span><span class="t">${esc(setup.baseDomain)}</span></div>
     <div class="nav-label">Workspace</div>
     <nav id="nav"></nav>
@@ -693,11 +693,11 @@ body{-webkit-tap-highlight-color:transparent}
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fb); else fb();
     function fb() { var t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed', 'warn'); } document.body.removeChild(t); }
   }
-  function authHeader() { try { var a = localStorage.getItem('aitm_auth'); return a ? { Authorization: 'Basic ' + a } : {}; } catch (e) { return {}; } }
+  function authHeader() { try { var a = localStorage.getItem('sable_auth'); return a ? { Authorization: 'Basic ' + a } : {}; } catch (e) { return {}; } }
   // If a tab was opened as https://user:pass@host/ the document URL carries
   // credentials and fetch() refuses relative URLs against it. Remember them so
   // api() can send an explicit header (and api() resolves against location.origin).
-  try { var _um = /^[a-z]+:\\/\\/([^/?#@]+)@/i.exec(location.href); if (_um && !localStorage.getItem('aitm_auth')) localStorage.setItem('aitm_auth', b64(decodeURIComponent(_um[1]))); } catch (e) { /* */ }
+  try { var _um = /^[a-z]+:\\/\\/([^/?#@]+)@/i.exec(location.href); if (_um && !localStorage.getItem('sable_auth')) localStorage.setItem('sable_auth', b64(decodeURIComponent(_um[1]))); } catch (e) { /* */ }
   async function api(p, opt) { opt = opt || {}; opt.headers = Object.assign({}, opt.headers || {}, authHeader()); var r = await fetch(new URL(p, location.origin).href, opt); var ct = r.headers.get('content-type') || ''; if (!r.ok) { var t = await r.text(); throw new Error(t || ('HTTP ' + r.status)); } return ct.indexOf('json') >= 0 ? r.json() : r.text(); }
 
   // ---------------------------------------------------------------- state
@@ -716,21 +716,21 @@ body{-webkit-tap-highlight-color:transparent}
     sessions: [], lures: [], logs: [], certs: [], phishlets: { loaded: [] }, dc: null, status: null, claims: [],
     domains: null, rmZone: '',
     f: { q: '', phishlet: '', ready: true, creds: false, sort: 'last_seen' },
-    paused: localStorage.getItem('aitm_pause') === '1',
+    paused: localStorage.getItem('sable_pause') === '1',
     autoplay: localStorage.getItem('autoplay') === '1',
-    viewer: new URLSearchParams(location.search).get('viewer') || localStorage.getItem('aitm_viewer') || '',
+    viewer: new URLSearchParams(location.search).get('viewer') || localStorage.getItem('sable_viewer') || '',
     drawer: null, tab: 'overview'
   };
   if (!S.viewer) S.viewer = 'op-' + Math.random().toString(36).slice(2, 6);
-  localStorage.setItem('aitm_viewer', S.viewer);
+  localStorage.setItem('sable_viewer', S.viewer);
 
   (function theme(init) {
-    var t = localStorage.getItem('aitm_theme') || 'dark';
+    var t = localStorage.getItem('sable_theme') || 'dark';
     if (init) { document.documentElement.setAttribute('data-theme', t); return; }
   })(true);
   function setTheme(t) {
     document.documentElement.setAttribute('data-theme', t);
-    localStorage.setItem('aitm_theme', t);
+    localStorage.setItem('sable_theme', t);
     var lab = $('#themeLabel'); if (lab) lab.textContent = t === 'light' ? 'Light' : 'Dark';
     var ti = $('#themeIcon'); if (ti) ti.innerHTML = ic(t === 'light' ? 'sun' : 'moon', 16);
   }
@@ -1309,7 +1309,7 @@ body{-webkit-tap-highlight-color:transparent}
     if (t.closest && t.closest('#resetClaims')) { api('/claims/reset', { method: 'POST' }).then(function () { toast('Queue reset', 'ok'); refreshClaims().then(renderClaims); }); return; }
     if (t.closest && t.closest('#copyCa')) { api('/api/ca.pem').then(function (p) { copy(p, 'CA pem copied'); }); return; }
     if (t.closest && t.closest('#refreshBtn')) { bootstrapData(); toast('Refreshed', 'ok'); return; }
-    if (t.closest && t.closest('#pauseBtn')) { S.paused = !S.paused; localStorage.setItem('aitm_pause', S.paused ? '1' : '0'); renderChrome(); toast(S.paused ? 'Auto-refresh paused' : 'Auto-refresh on'); return; }
+    if (t.closest && t.closest('#pauseBtn')) { S.paused = !S.paused; localStorage.setItem('sable_pause', S.paused ? '1' : '0'); renderChrome(); toast(S.paused ? 'Auto-refresh paused' : 'Auto-refresh on'); return; }
     if (t.closest && t.closest('#themeBtn')) { var cur = document.documentElement.getAttribute('data-theme'); setTheme(cur === 'light' ? 'dark' : 'light'); return; }
     if (t.closest && t.closest('#avatarBtn')) return openCmdk();
     if (t.closest && t.closest('#menuBtn')) return toggleSidebar();
@@ -1319,7 +1319,7 @@ body{-webkit-tap-highlight-color:transparent}
       var u = ($('#auUser').value || '').trim() || 'admin'; var p = $('#auPass').value || '';
       if (!p) { toast('Enter a password', 'warn'); return; }
       api('/api/admin/creds', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ user: u, pass: p }) })
-        .then(function () { try { localStorage.setItem('aitm_auth', b64(u + ':' + p)); } catch (e) {} var s = $('#auSrc'); if (s) s.textContent = 'admin.json'; var pw = $('#auPass'); if (pw) pw.value = ''; toast('Credentials updated', 'ok'); })
+        .then(function () { try { localStorage.setItem('sable_auth', b64(u + ':' + p)); } catch (e) {} var s = $('#auSrc'); if (s) s.textContent = 'admin.json'; var pw = $('#auPass'); if (pw) pw.value = ''; toast('Credentials updated', 'ok'); })
         .catch(function (e) { toast('Save failed', 'bad', e.message); });
       return;
     }
@@ -1331,7 +1331,7 @@ body{-webkit-tap-highlight-color:transparent}
   document.addEventListener('change', function (ev) {
     var t = ev.target;
     if (t.id === 'autoChk') { S.autoplay = t.checked; localStorage.setItem('autoplay', S.autoplay ? '1' : '0'); toast(S.autoplay ? 'AUTO-LIVE armed' : 'AUTO-LIVE off'); render(); }
-    if (t.id === 'viewerIn') { S.viewer = t.value.trim() || S.viewer; localStorage.setItem('aitm_viewer', S.viewer); }
+    if (t.id === 'viewerIn') { S.viewer = t.value.trim() || S.viewer; localStorage.setItem('sable_viewer', S.viewer); }
     if (t.id === 'fPhish') { S.f.phishlet = t.value; render(); }
     if (t.id === 'fReady') { S.f.ready = t.checked; render(); }
     if (t.id === 'fCreds') { S.f.creds = t.checked; render(); }
@@ -1352,7 +1352,7 @@ body{-webkit-tap-highlight-color:transparent}
   window.addEventListener('hashchange', function () { closeSidebar(); render(); });
 
   // ---------------------------------------------------------------- go
-  setTheme(localStorage.getItem('aitm_theme') || 'dark');
+  setTheme(localStorage.getItem('sable_theme') || 'dark');
   renderChrome();
   $('#refreshBtn').innerHTML = '<span class="ic">' + ic('refresh', 16) + '</span>';
   $('#menuBtn').innerHTML = '<span class="ic">' + ic('menu', 16) + '</span>';
@@ -1384,7 +1384,7 @@ const admin = http.createServer(async (req, res) => {
     const hdr = req.headers.authorization || '';
     const expect = 'Basic ' + Buffer.from(`${ADMIN_USER}:${ADMIN_PASS}`).toString('base64');
     if (hdr !== expect) {
-      res.writeHead(401, { 'www-authenticate': 'Basic realm="AitM Phisher", charset="UTF-8"', 'content-type': 'text/plain' });
+      res.writeHead(401, { 'www-authenticate': 'Basic realm="Sable", charset="UTF-8"', 'content-type': 'text/plain' });
       return res.end('auth required');
     }
   }
@@ -1730,7 +1730,7 @@ function startCertRenewal() {
 }
 
 (async () => {
-  console.log(`AitM Phisher (headless)  home=${dataRoot()}  domain=${setup.baseDomain}`);
+  console.log(`Sable (headless)  home=${dataRoot()}  domain=${setup.baseDomain}`);
   await engine.start();
   sb.start();
   startCertRenewal();

@@ -2,7 +2,7 @@
 # One-shot host hardening for a box whose IP is public-facing only via
 # Cloudflare: key-only root SSH + fail2ban. Idempotent.
 set -e
-cd /opt/aitm-phisher || exit 1
+cd /opt/sable || exit 1
 
 [ -s /root/.ssh/authorized_keys ] || { echo '  ! no root authorized_keys, aborting'; exit 1; }
 
@@ -14,8 +14,8 @@ printf '%s\n' \
   'MaxAuthTries 3' \
   'LoginGraceTime 20' \
   'X11Forwarding no' \
-  > /etc/ssh/sshd_config.d/99-aitm.conf
-chmod 644 /etc/ssh/sshd_config.d/99-aitm.conf
+  > /etc/ssh/sshd_config.d/99-sable.conf
+chmod 644 /etc/ssh/sshd_config.d/99-sable.conf
 sshd -t
 if systemctl is-enabled --quiet ssh.socket 2>/dev/null; then systemctl restart ssh.socket; else systemctl reload ssh; fi
 echo '  ssh: key-only, root key login only'

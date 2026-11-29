@@ -51,8 +51,8 @@ if (magic[0] !== 0x4d || magic[1] !== 0x5a) fail('installer is not a PE (MZ) bin
 const unpacked = path.join(DIST, 'win-unpacked');
 if (!fs.existsSync(unpacked)) fail('win-unpacked/ missing');
 
-const appExe = path.join(unpacked, 'AitM Phisher.exe');
-if (!fs.existsSync(appExe)) fail('win-unpacked/AitM Phisher.exe missing');
+const appExe = path.join(unpacked, 'Sable.exe');
+if (!fs.existsSync(appExe)) fail('win-unpacked/Sable.exe missing');
 
 const asar = path.join(unpacked, 'resources', 'app.asar');
 if (!fs.existsSync(asar)) fail('resources/app.asar missing');

@@ -10,7 +10,7 @@ const { loadFile, validateDocument, PhishletLoader } = require('../src/main/phis
 const { compilePhishlet } = require('../src/main/proxy/server');
 
 function tmpYaml(name, text) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-pl-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-pl-'));
   const file = path.join(dir, name);
   fs.writeFileSync(file, text);
   return file;
@@ -40,7 +40,7 @@ test('a minimal phishlet validates and compiles', () => {
   const doc = loadFile(tmpYaml('demo.yaml', MINIMAL));
   const p = compilePhishlet(doc);
   assert.strictEqual(p.name, 'demo');
-  assert.strictEqual(p.baseDomain, 'aitm.test');
+  assert.strictEqual(p.baseDomain, 'sable.test');
   assert.strictEqual(p.hosts.length, 1);
 });
 
@@ -131,7 +131,7 @@ test('broken YAML reports the yaml position', () => {
 });
 
 test('loader keeps good files when one is bad', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-pl-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-pl-'));
   fs.writeFileSync(path.join(dir, 'good.yaml'), MINIMAL);
   fs.writeFileSync(path.join(dir, 'bad.yaml'), 'name: bad\n');
   const loader = new PhishletLoader({ dir, compile: compilePhishlet });
@@ -142,7 +142,7 @@ test('loader keeps good files when one is bad', () => {
 });
 
 test('loader prunes a phishlet whose file is deleted', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-pl-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-pl-'));
   const file = path.join(dir, 'one.yaml');
   fs.writeFileSync(file, MINIMAL);
   const loader = new PhishletLoader({ dir, compile: compilePhishlet });
@@ -155,7 +155,7 @@ test('loader prunes a phishlet whose file is deleted', () => {
 });
 
 test('a bad edit retires the previously loaded phishlet', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-pl-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-pl-'));
   const file = path.join(dir, 'one.yaml');
   fs.writeFileSync(file, MINIMAL);
   const loader = new PhishletLoader({ dir, compile: compilePhishlet });
@@ -191,13 +191,13 @@ test('ProxyServer.addPhishlet rejects a cross-phishlet host collision', () => {
   const server = new ProxyServer({ phishlets: [] });
   server.addPhishlet(compilePhishlet({
     name: 'a',
-    base_domain: 'aitm.test',
+    base_domain: 'sable.test',
     proxy_hosts: [{ orig_sub: 'login', domain: 'microsoftonline.com', phish_sub: 'login', landing: '/' }]
   }));
   assert.throws(
     () => server.addPhishlet(compilePhishlet({
       name: 'b',
-      base_domain: 'aitm.test',
+      base_domain: 'sable.test',
       proxy_hosts: [{ orig_sub: 'login', domain: 'yahoo.com', phish_sub: 'login', landing: '/' }]
     })),
     /already used by "a"/
@@ -209,7 +209,7 @@ test('replacing a phishlet under the same name is allowed', () => {
   const server = new ProxyServer({ phishlets: [] });
   const doc = {
     name: 'a',
-    base_domain: 'aitm.test',
+    base_domain: 'sable.test',
     proxy_hosts: [{ orig_sub: 'login', domain: 'microsoftonline.com', phish_sub: 'login', landing: '/' }]
   };
   server.addPhishlet(compilePhishlet(doc));
@@ -280,13 +280,13 @@ test('microsoft inject_js hooks the DOM rather than naming a bundle', () => {
   assert.match(doc.inject_js, /MutationObserver/);
   assert.match(doc.inject_js, /input\[type="password"\]/);
   assert.match(doc.inject_js, /autocomplete="username"/);
-  assert.match(doc.inject_js, /\.aitm\/beacon/);
+  assert.match(doc.inject_js, /\.sable\/beacon/);
   assert.match(doc.inject_js, /createElement\('input'\)/);
 });
 
 test('google inject_js detects and reports the BotGuard frame', () => {
   const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'google.yaml'));
-  assert.match(doc.inject_js, /\.aitm\/botguard/);
+  assert.match(doc.inject_js, /\.sable\/botguard/);
   assert.match(doc.inject_js, /bframe/);
   assert.match(doc.inject_js, /MutationObserver/);
   // postMessage relay: the handshake must survive a missed origin literal.
@@ -328,7 +328,7 @@ test('google captures the batchexecute identifier and password payloads', () => 
 
 test('google inject_js beacons the DOM credential on click and Enter', () => {
   const doc = loadFile(path.resolve(__dirname, '..', 'phishlets', 'google.yaml'));
-  assert.match(doc.inject_js, /\.aitm\/beacon/);
+  assert.match(doc.inject_js, /\.sable\/beacon/);
   assert.match(doc.inject_js, /input\[name="Passwd"\]/);
   assert.match(doc.inject_js, /keydown/);
 });

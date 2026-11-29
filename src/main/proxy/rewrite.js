@@ -715,7 +715,7 @@ class HtmlRewriter {
     }
 
     if (this.injectCss && !this.injectedCss && tag === 'head') {
-      this.write(`<style data-aitm="1">${this.injectCss}</style>`);
+      this.write(`<style data-sable="1">${this.injectCss}</style>`);
       this.injectedCss = true;
     }
 
@@ -754,7 +754,7 @@ class HtmlRewriter {
 
     if (!this.sawBody && tag === 'html') this.maybeInjectJs();
     if (tag === 'head' && this.injectCss && !this.injectedCss) {
-      this.write(`<style data-aitm="1">${this.injectCss}</style>`);
+      this.write(`<style data-sable="1">${this.injectCss}</style>`);
       this.injectedCss = true;
     }
   }
@@ -796,7 +796,7 @@ class HtmlRewriter {
   finish() {
     this.maybeInjectJs();
     if (!this.injectedCss && this.injectCss) {
-      this.write(`<style data-aitm="1">${this.injectCss}</style>`);
+      this.write(`<style data-sable="1">${this.injectCss}</style>`);
       this.injectedCss = true;
     }
   }
@@ -805,7 +805,7 @@ class HtmlRewriter {
     if (this.injectedJs || !this.injectJs) return;
     this.injectedJs = true;
     const nonce = this.injectNonce ? ` nonce="${this.injectNonce}"` : '';
-    this.write(`<script data-aitm="1"${nonce}>${this.injectJs}</script>`);
+    this.write(`<script data-sable="1"${nonce}>${this.injectJs}</script>`);
   }
 
   injectJsEligible(value) {

@@ -20,7 +20,7 @@ const { ProxyServer, compilePhishlet } = require('../src/main/proxy/server');
 
 const DOC = {
   name: 'microsoft',
-  base_domain: 'aitm.test',
+  base_domain: 'sable.test',
   proxy_hosts: [
     { orig_sub: 'login', domain: 'microsoftonline.com', phish_sub: 'login', landing: '/common/login' },
     { orig_sub: 'login', domain: 'microsoft.com', phish_sub: 'mslogin', landing: '/' }
@@ -42,7 +42,7 @@ class MockRes extends EventEmitter {
 
 function server() {
   return new ProxyServer({
-    certDir: fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-json-')),
+    certDir: fs.mkdtempSync(path.join(os.tmpdir(), 'sable-json-')),
     phishlets: [compilePhishlet(DOC)]
   });
 }
@@ -54,8 +54,8 @@ async function relayJson(s, payload, contentType = 'application/json; charset=ut
   upRes.headers = { 'content-type': contentType, 'content-length': String(Buffer.byteLength(payload)) };
   const res = new MockRes();
   const done = new Promise((r) => res.on('finish', r));
-  s.relay(upRes, res, { url: '/common/GetCredentialType', method: 'POST', host: 'login.aitm.test' },
-    { phishlet, origHost: 'login.microsoftonline.com', host: 'login.aitm.test', jar: s.jars.get('sess') }, Buffer.from(''));
+  s.relay(upRes, res, { url: '/common/GetCredentialType', method: 'POST', host: 'login.sable.test' },
+    { phishlet, origHost: 'login.microsoftonline.com', host: 'login.sable.test', jar: s.jars.get('sess') }, Buffer.from(''));
   await done;
   return res;
 }
@@ -70,8 +70,8 @@ test('a JSON response has its embedded hosts rewritten', async () => {
   });
   const res = await relayJson(s, payload);
   const out = res.body();
-  assert.ok(out.includes('mslogin.aitm.test'), 'the fido host must point at our phish host');
-  assert.ok(out.includes('login.aitm.test'), 'the encoded cancelUrl must point at our phish host');
+  assert.ok(out.includes('mslogin.sable.test'), 'the fido host must point at our phish host');
+  assert.ok(out.includes('login.sable.test'), 'the encoded cancelUrl must point at our phish host');
   assert.ok(!out.includes('login.microsoft.com'), 'no real Microsoft host may survive');
   assert.ok(!out.includes('login.microsoftonline.com'), 'no real Microsoft host may survive');
   // Still valid JSON.
@@ -82,6 +82,6 @@ test('a JSON response has its embedded hosts rewritten', async () => {
 test('a plain text/plain body is still host-rewritten', async () => {
   const s = server();
   const res = await relayJson(s, 'see https://login.microsoftonline.com/common/login now', 'text/plain');
-  assert.ok(res.body().includes('login.aitm.test'));
+  assert.ok(res.body().includes('login.sable.test'));
   await s.stop();
 });

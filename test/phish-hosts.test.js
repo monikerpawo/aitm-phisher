@@ -9,7 +9,7 @@ const path = require('path');
 const { phishHosts, readHosts, readCertHosts } = require('../src/main/certs/phish-hosts');
 
 function dir(files) {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-hosts-'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-hosts-'));
   for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(d, name), body);
   return d;
 }

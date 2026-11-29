@@ -18,8 +18,8 @@ RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
 COPY . .
 
 ENV NODE_ENV=production \
-    AITM_HOME=/data \
-    AITM_ADMIN_BIND=0.0.0.0
+    SABLE_HOME=/data \
+    SABLE_ADMIN_BIND=0.0.0.0
 
 EXPOSE 80 443 8443 8787
 CMD ["node", "scripts/serve.cjs"]

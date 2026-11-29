@@ -1,19 +1,19 @@
 'use strict';
 
-// `aitm` API-backed subcommands (run inside the container by the `aitm` wrapper,
+// `sable` API-backed subcommands (run inside the container by the `sable` wrapper,
 // which has node). Talks to the loopback dashboard; no engine changes.
 
 const fs = require('fs');
 const path = require('path');
 
-const DATA = process.env.AITM_DATA || '/data/data';
+const DATA = process.env.SABLE_DATA || '/data/data';
 const BASE = 'http://127.0.0.1:8787';
 const S = (n) => String(n == null ? '' : n);
 const jj = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return {}; } };
 const admin = jj(path.join(DATA, 'admin.json'));
 const setup = jj(path.join(DATA, 'setup.json'));
-const user = admin.user || process.env.AITM_ADMIN_USER || setup.adminUser || 'admin';
-const pass = (admin.pass != null && admin.pass !== '') ? admin.pass : (process.env.AITM_ADMIN_PASS || setup.adminPass || '');
+const user = admin.user || process.env.SABLE_ADMIN_USER || setup.adminUser || 'admin';
+const pass = (admin.pass != null && admin.pass !== '') ? admin.pass : (process.env.SABLE_ADMIN_PASS || setup.adminPass || '');
 const DOMAIN = setup.baseDomain || '';
 const auth = 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64');
 
@@ -79,4 +79,4 @@ async function main() {
     default: console.log('unknown: ' + cmd);
   }
 }
-main().catch((e) => { console.error('aitm: ' + e.message); process.exit(1); });
+main().catch((e) => { console.error('sable: ' + e.message); process.exit(1); });

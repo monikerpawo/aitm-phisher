@@ -79,7 +79,7 @@ The current cover is a generic card; no logo/hero/feature art.
 ## 6e. [done] Replay on a used PC profile: OWA boots to "Something went wrong" 401
 - **Symptom:** replay worked on a phone/clean profile but on a previously-used PC
   profile OWA loaded the shell then showed its error page (`err 401, esrc
-  StartupData`). `/.aitm/reset` cleared localStorage but a stale OWA **service
+  StartupData`). `/.sable/reset` cleared localStorage but a stale OWA **service
   worker / HTTP cache** still served old assets and the token race hit.
 - **Fix:** reset now also deletes SW caches; inject_js auto-clicks OWA's "Refresh
   the application" (bounded) so the next boot runs with the token present. See D64.
@@ -94,13 +94,13 @@ The current cover is a generic card; no logo/hero/feature art.
 
 ## 6d. [done] Replay opens the WRONG mailbox (cross-account / cross-replay)
 - **Symptom:** log in as account B, replay -> account A's mailbox ("always Marine Power").
-- **Causes (two):** (1) `__aitm_sid_<phishlet>` was reused forever, so a second login
+- **Causes (two):** (1) `__sable_sid_<phishlet>` was reused forever, so a second login
   merged into the first session and the first account's `ESTSAUTH` survived (D62);
   (2) replaying into a used browser reused the previous victim's MSAL/`olk-*` cache,
   and a merged jar took the MSA cascade path (D63).
 - **Fix:** rotate the proxy session on a new completed login (`sessionFrom` +
   `sessionCompletedLogin`, D62); replay lands on the app's own origin and wipes
-  client storage first via `/.aitm/reset`, and `openLiveSession` drops MSA leftovers
+  client storage first via `/.sable/reset`, and `openLiveSession` drops MSA leftovers
   from a work jar (D63).
 - **Verified:** two accounts, one profile: henry -> Marine Power, mike -> URAL
   MOTORCYCLES; merged mike jar alone -> URAL MOTORCYCLES (was marketing).
@@ -135,7 +135,7 @@ The current cover is a generic card; no logo/hero/feature art.
 - **A Microsoft sign-in got filed under a stale Yahoo session** — see D52. The shared
   session cookie was reused across phishlets (so a returning visitor's new sign-in
   attached to an old row labelled with the previous phishlet/host) and `login.yahoo.com`
-  deleted our `__aitm_*` cookies. The cookie is now per-phishlet and upstream deletes of
+  deleted our `__sable_*` cookies. The cookie is now per-phishlet and upstream deletes of
   our namespace are ignored.
 - **Gmail lure opened to `Error 400 (Bad Request)`** — see D51. Google validates the
   `continue`/`followup` host and 400s for a non-Google one; our Location rewrite had

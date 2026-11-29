@@ -1,4 +1,4 @@
-# AitM engine — build rules
+# Sable engine — build rules
 
 - CommonJS only. `npm run build` before every commit.
 - parse5 SAX for HTML, never whole-body regex.

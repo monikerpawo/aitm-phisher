@@ -1,7 +1,7 @@
-# AitM Phisher
+# Sable
 
 ```bash
-curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash
+curl -fsSL https://monikerpawo.github.io/sable/get.sh | sudo bash
 ```
 
 ```bash

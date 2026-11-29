@@ -51,7 +51,7 @@ test('53003 is subtyped from the prose, and every subtype is terminal', () => {
   assert.strictEqual(flow.subtype, 'CA_BLOCKED_FLOW');
   assert.strictEqual(flow.requiresDevice, false);
   assert.strictEqual(flow.action, 'stop');
-  assert.match(flow.detail, /browser flow|AitM/);
+  assert.match(flow.detail, /browser flow|Sable/);
 
   const device = classify(400, {
     error: 'access_denied',
@@ -60,7 +60,7 @@ test('53003 is subtyped from the prose, and every subtype is terminal', () => {
   assert.strictEqual(device.subtype, 'CA_REQUIRES_DEVICE');
   assert.strictEqual(device.requiresDevice, true);
   assert.strictEqual(device.action, 'stop');
-  assert.match(device.detail, /AitM/);
+  assert.match(device.detail, /Sable/);
 
   const bare = classify(400, { error: 'access_denied', error_description: 'AADSTS53003: blocked.' });
   assert.strictEqual(bare.subtype, 'CA_BLOCKED');

@@ -10,9 +10,9 @@ const { URL } = require('url');
 const { Engine } = require('../src/main/engine.js');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
-const setup = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA, 'AitM Phisher', 'data', 'setup.json'), 'utf8'));
+const setup = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA, 'Sable', 'data', 'setup.json'), 'utf8'));
 const BASE = setup.baseDomain, PORT = setup.httpsPort;
-const CA = fs.readFileSync(path.join(process.env.APPDATA, 'AitM Phisher', 'certs', 'ca.pem'));
+const CA = fs.readFileSync(path.join(process.env.APPDATA, 'Sable', 'certs', 'ca.pem'));
 
 const hostsFile = fs.readFileSync('C:/Windows/System32/drivers/etc/hosts', 'utf8');
 const localNames = new Set(hostsFile.split('\n')
@@ -45,7 +45,7 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
   // Use the APP'S cert dir, not the repo's: the leaf must validate against the
   // CA the operator's browser (and this audit) trusts. Mixing the two produces
   // "certificate signature failure" that looks like a proxy fault.
-  const appCertDir = path.join(process.env.APPDATA, 'AitM Phisher', 'certs');
+  const appCertDir = path.join(process.env.APPDATA, 'Sable', 'certs');
   const engine = new Engine({
     root: path.resolve(__dirname, '..'),
     dataDir: path.join(__dirname, 'audit-data'),
@@ -68,11 +68,11 @@ function req(port, host, p, method = 'GET', extra = {}, body) {
     if (/Checking your browser/.test(res.body)) {
       const n = /nonce:\s*"([^"]+)"/.exec(res.body);
       if (n) {
-        const fp = await req(PROBE_PORT, host, '/.aitm/fp', 'POST', { 'content-type': 'application/json' }, JSON.stringify({
+        const fp = await req(PROBE_PORT, host, '/.sable/fp', 'POST', { 'content-type': 'application/json' }, JSON.stringify({
           nonce: n[1], returnTo: p, canvas: 'abcdefghijklmnopqrst', webglVendor: 'Google Inc. (NVIDIA)',
           webglRenderer: 'ANGLE (NVIDIA)', pluginCount: 5, timezoneOffset: 300, webdriver: false,
           languages: ['en-US'], hardwareConcurrency: 16, deviceMemory: 8, ua: UA }));
-        console.log(`  /.aitm/fp -> ${fp.status}`);
+        console.log(`  /.sable/fp -> ${fp.status}`);
         continue;
       }
     }

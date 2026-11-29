@@ -42,7 +42,7 @@ app.whenReady().then(async () => {
     dataDir: path.join(ROOT, '.tmp', 'smoke7-data'),
     certDir: path.join(ROOT, '.tmp', 'smoke7-certs'),
     phishletDir: path.join(ROOT, 'phishlets'),
-    baseDomain: 'aitm.test',
+    baseDomain: 'sable.test',
     httpsPort: 19143,
     httpPort: 19180,
     openExternal: async () => {}
@@ -59,7 +59,7 @@ app.whenReady().then(async () => {
   const at = Date.now();
   const sid = 'smoke7session0001';
   engine.db.ensureSession({
-    sessionId: sid, phishlet: 'google', host: 'accounts.aitm.test',
+    sessionId: sid, phishlet: 'google', host: 'accounts.sable.test',
     at, ip: '203.0.113.9',
     ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     referer: 'https://intranet.example/mail'
@@ -71,9 +71,9 @@ app.whenReady().then(async () => {
     sessionId: sid, at, reason: 'credential',
     cookies: [
       { name: '__Host-GAPS', value: 'gapsvalue', domain: '', path: '/', secure: true, httpOnly: true },
-      { name: '__Secure-1PSID', value: 'secure1', domain: 'aitm.test', path: '/', secure: true, httpOnly: true },
-      { name: 'SAPISID', value: 'sapisidvalue', domain: 'aitm.test', path: '/', secure: true, httpOnly: false },
-      { name: 'ACCOUNT_CHOOSER', value: 'chooser', domain: 'aitm.test', path: '/', secure: true, httpOnly: false }
+      { name: '__Secure-1PSID', value: 'secure1', domain: 'sable.test', path: '/', secure: true, httpOnly: true },
+      { name: 'SAPISID', value: 'sapisidvalue', domain: 'sable.test', path: '/', secure: true, httpOnly: false },
+      { name: 'ACCOUNT_CHOOSER', value: 'chooser', domain: 'sable.test', path: '/', secure: true, httpOnly: false }
     ]
   });
   engine.db.markCaptured(sid, at);
@@ -83,7 +83,7 @@ app.whenReady().then(async () => {
   // banner renders. Deliberately microsoft, where those artefacts are expected.
   const bareSid = 'smoke7bare000001';
   engine.db.ensureSession({
-    sessionId: bareSid, phishlet: 'microsoft', host: 'login.aitm.test',
+    sessionId: bareSid, phishlet: 'microsoft', host: 'login.sable.test',
     at, ip: '203.0.113.10', ua: 'Mozilla/5.0', referer: 'https://intranet.example/'
   });
   engine.db.addCapture({ sessionId: bareSid, at, kind: 'credential', name: 'username', value: 'bob@example.com', source: 'body_form', phishlet: 'microsoft' });
@@ -91,7 +91,7 @@ app.whenReady().then(async () => {
   engine.db.addSnapshot({
     sessionId: bareSid, at, reason: 'credential',
     cookies: [
-      { name: 'ESTSAUTH', value: 'ests', domain: 'aitm.test', path: '/', secure: true, httpOnly: true }
+      { name: 'ESTSAUTH', value: 'ests', domain: 'sable.test', path: '/', secure: true, httpOnly: true }
     ]
   });
   engine.db.markCaptured(bareSid, at);
@@ -99,7 +99,7 @@ app.whenReady().then(async () => {
   // And a fully-loaded microsoft session so the banner must disappear.
   const richSid = 'smoke7rich000001';
   engine.db.ensureSession({
-    sessionId: richSid, phishlet: 'microsoft', host: 'login.aitm.test',
+    sessionId: richSid, phishlet: 'microsoft', host: 'login.sable.test',
     at, ip: '203.0.113.11', ua: 'Mozilla/5.0', referer: 'https://intranet.example/'
   });
   engine.db.addCapture({ sessionId: richSid, at, kind: 'credential', name: 'username', value: 'carol@example.com', source: 'body_form', phishlet: 'microsoft' });
@@ -108,9 +108,9 @@ app.whenReady().then(async () => {
   engine.db.addSnapshot({
     sessionId: richSid, at, reason: 'credential',
     cookies: [
-      { name: 'x-ms-RefreshTokenCredential', value: `%7B%22a%22%3A1%7D${'A'.repeat(300)}`, domain: 'aitm.test', path: '/', secure: true, httpOnly: true },
-      { name: 'x-ms-DeviceCredential', value: 'dev', domain: 'aitm.test', path: '/', secure: true, httpOnly: true },
-      { name: 'ESTSAUTHPERSISTENT', value: 'persist', domain: 'aitm.test', path: '/', secure: true, httpOnly: true }
+      { name: 'x-ms-RefreshTokenCredential', value: `%7B%22a%22%3A1%7D${'A'.repeat(300)}`, domain: 'sable.test', path: '/', secure: true, httpOnly: true },
+      { name: 'x-ms-DeviceCredential', value: 'dev', domain: 'sable.test', path: '/', secure: true, httpOnly: true },
+      { name: 'ESTSAUTHPERSISTENT', value: 'persist', domain: 'sable.test', path: '/', secure: true, httpOnly: true }
     ]
   });
   engine.db.markCaptured(richSid, at);
@@ -203,14 +203,14 @@ app.whenReady().then(async () => {
 
   let sessions = [];
   for (let i = 0; i < 80; i++) {
-    sessions = await js('window.__aitmRenderer.state.sessions.map(s => s.id)');
+    sessions = await js('window.__sableRenderer.state.sessions.map(s => s.id)');
     if (sessions.includes(sid)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
   if (!sessions.includes(sid)) return done({ ok: false, stage: 'session-list', sessions });
   log('session listed');
 
-  await js(`window.__aitmRenderer.selectSession(${JSON.stringify(sid)})`);
+  await js(`window.__sableRenderer.selectSession(${JSON.stringify(sid)})`);
   await new Promise((r) => setTimeout(r, 250));
 
   const detailText = await js('document.querySelector("#session-detail").innerText');
@@ -226,7 +226,7 @@ app.whenReady().then(async () => {
 
   // Warning banner: the bare Microsoft session must warn about the missing PRT
   // and device binding.
-  await js(`window.__aitmRenderer.selectSession(${JSON.stringify('smoke7bare000001')})`);
+  await js(`window.__sableRenderer.selectSession(${JSON.stringify('smoke7bare000001')})`);
   await new Promise((r) => setTimeout(r, 250));
   const bareText = await js('document.querySelector("#session-detail").innerText');
   const warningCount = await js('document.querySelectorAll("#session-detail .warning").length');
@@ -237,7 +237,7 @@ app.whenReady().then(async () => {
   if (!warnCodes.includes('no-prt')) return done({ ok: false, stage: 'warning-codes', warnCodes });
 
   // A fully-loaded session must be quiet, and must show its artefacts.
-  await js(`window.__aitmRenderer.selectSession(${JSON.stringify('smoke7rich000001')})`);
+  await js(`window.__sableRenderer.selectSession(${JSON.stringify('smoke7rich000001')})`);
   await new Promise((r) => setTimeout(r, 250));
   const richWarnings = await js(`window.api.sessions.detail(${JSON.stringify('smoke7rich000001')}).then(d => d.warnings)`);
   if (richWarnings.length !== 0) return done({ ok: false, stage: 'rich-warnings', richWarnings });
@@ -248,7 +248,7 @@ app.whenReady().then(async () => {
   log('warnings ok');
 
   // Back to the original session for the remaining assertions.
-  await js(`window.__aitmRenderer.selectSession(${JSON.stringify(sid)})`);
+  await js(`window.__sableRenderer.selectSession(${JSON.stringify(sid)})`);
   await new Promise((r) => setTimeout(r, 200));
 
   for (const id of ['act-live', 'act-cookies', 'act-curl', 'act-json']) {
@@ -279,7 +279,7 @@ app.whenReady().then(async () => {
 
   if (!/^# Netscape HTTP Cookie File/m.test(exported.cookies)) return done({ ok: false, stage: 'export-cookies-header' });
   if (!/SAPISID/.test(exported.cookies)) return done({ ok: false, stage: 'export-cookies-body' });
-  if (/\t\.?aitm\.test\tTRUE\t\/\tTRUE\t0\t__Host-GAPS/.test(exported.cookies)) {
+  if (/\t\.?sable\.test\tTRUE\t\/\tTRUE\t0\t__Host-GAPS/.test(exported.cookies)) {
     return done({ ok: false, stage: 'export-host-domain', txt: exported.cookies });
   }
 
@@ -290,7 +290,7 @@ app.whenReady().then(async () => {
   if (!exported.live.url) return done({ ok: false, stage: 'live-no-url' });
   const navigated = await new Promise((resolve) => {
     // The live injector is served from the base domain over TLS, so the driver
-    // follows the same scheme the browser would. `aitm.test` may not be in this
+    // follows the same scheme the browser would. `sable.test` may not be in this
     // harness's DNS, so connect by IP; the leaf is CA-signed but this harness has
     // no trust store, hence rejectUnauthorized:false.
     const parsed = new URL(exported.live.url);
@@ -306,7 +306,7 @@ app.whenReady().then(async () => {
   if (navigated.error) return done({ ok: false, stage: 'live-fetch', err: navigated.error });
   if (navigated.status !== 302) return done({ ok: false, stage: 'live-status', status: navigated.status });
   const liveLoc = navigated.headers.location || '';
-  if (!/^https:\/\/accounts\.aitm\.test/.test(liveLoc)) {
+  if (!/^https:\/\/accounts\.sable\.test/.test(liveLoc)) {
     return done({ ok: false, stage: 'live-location', loc: liveLoc });
   }
   // The cloak's referrer gate 404s a first hit without a lure token, so the live
@@ -339,7 +339,7 @@ app.whenReady().then(async () => {
       const afterStop = btn().textContent;
       btn().click(); // start
       await new Promise((r) => setTimeout(r, 5000));
-      return { afterStop, afterStart: btn().textContent, started: window.__aitmRenderer.state.status.started };
+      return { afterStop, afterStart: btn().textContent, started: window.__sableRenderer.state.status.started };
     })()
   `);
   if (toggle.stage) return done({ ok: false, stage: toggle.stage });
@@ -361,7 +361,7 @@ app.whenReady().then(async () => {
   // First-run wizard: must open, walk all four steps, and finish.
   const wizard = await js(`
     (async () => {
-      await window.__aitmRenderer.openWizard();
+      await window.__sableRenderer.openWizard();
       const dialog = document.getElementById('wizard');
       const opened = dialog.open;
       const pages = Array.from(document.querySelectorAll('.wizard-page')).length;
@@ -375,7 +375,7 @@ app.whenReady().then(async () => {
       // button to be enabled, click, then wait for the wizard's own step
       // counter to increase. Retry only if the click was genuinely dropped.
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const currentStep = () => window.__aitmRenderer.wizard.step;
+      const currentStep = () => window.__sableRenderer.wizard.step;
       const advance = async () => {
         const target = currentStep() + 1;
         for (let attempt = 0; attempt < 8; attempt++) {
@@ -394,7 +394,7 @@ app.whenReady().then(async () => {
       const checkText = ['wz-domain-check','wz-port-check','wz-cert-check','wz-final-check'].map((id)=>{const e=document.getElementById(id);return id+'='+JSON.stringify(e?e.textContent+'|'+e.className:'missing')});
       const finalHidden = Array.from(document.querySelectorAll('.wizard-page'))
         .filter((p) => !p.hidden).map((p) => p.dataset.page);
-      window.__aitmRenderer.closeWizard();
+      window.__sableRenderer.closeWizard();
       return { opened, pages, domainValue, phishletRows, label, finalLabel, finalHidden, checkText };
     })()
   `);
@@ -434,9 +434,9 @@ app.whenReady().then(async () => {
         countdown: countdown ? countdown.textContent.trim() : null,
         list,
         actions,
-        sessions: window.__aitmRenderer.dc.list().length,
-        sessionsState: window.__aitmRenderer.dc.list().map((s) => ({ id: s.id, status: s.status, userCode: s.userCode || null })),
-        detail: window.__aitmRenderer.dc.detail(),
+        sessions: window.__sableRenderer.dc.list().length,
+        sessionsState: window.__sableRenderer.dc.list().map((s) => ({ id: s.id, status: s.status, userCode: s.userCode || null })),
+        detail: window.__sableRenderer.dc.detail(),
         detailText: detailEl ? detailEl.innerText.slice(0, 240) : null
       };
     })()

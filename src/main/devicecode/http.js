@@ -37,7 +37,7 @@ function request(url, options = {}) {
     const headers = {
       accept: 'application/json',
       'accept-encoding': 'identity',
-      'user-agent': options.userAgent || 'aitm-phisher-devicecode/1.0',
+      'user-agent': options.userAgent || 'sable-devicecode/1.0',
       ...(options.headers || {})
     };
     if (options.form) headers['content-type'] = 'application/x-www-form-urlencoded';

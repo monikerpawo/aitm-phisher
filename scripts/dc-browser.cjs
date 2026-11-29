@@ -38,7 +38,7 @@ const DEEP = `window.__dc=(function(){function all(sel){var out=[];(function sca
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
   const engine = new Engine({
     root: path.resolve(__dirname, '..'), dataDir,
-    certDir: path.join(process.env.APPDATA, 'AitM Phisher', 'certs'),
+    certDir: path.join(process.env.APPDATA, 'Sable', 'certs'),
     phishletDir: path.resolve(__dirname, '..', 'phishlets'),
     baseDomain: 'bobelocks.com',
     httpsPort: Number(process.env.DC_HTTPS_PORT || 9445),

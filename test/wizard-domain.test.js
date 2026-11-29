@@ -25,7 +25,7 @@ function portPair(offset = 0) {
 }
 
 function workspace() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aitm-wiz-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sable-wiz-'));
   for (const d of ['data', 'certs']) fs.mkdirSync(path.join(root, d), { recursive: true });
   // Phishlet seeds with the SHIPPED default, exactly as the packaged app does.
   fs.mkdirSync(path.join(root, 'phishlets'), { recursive: true });
@@ -75,7 +75,7 @@ test('engine: the wizard domain renames phish hosts, lure URLs carry the port', 
     // Every microsoft host renamed too.
     const info = engine.listPhishlets().loaded.find((p) => p.name === 'microsoft');
     assert.ok(info.hosts.some((h) => h.phish === 'login.bobelocks.com'));
-    assert.ok(!JSON.stringify(info.hosts).includes('aitm.test'), 'no stale default remains');
+    assert.ok(!JSON.stringify(info.hosts).includes('sable.test'), 'no stale default remains');
   } finally {
     await engine.stop();
   }
@@ -139,7 +139,7 @@ test('completing the wizard with a NEW domain renames live hosts', async () => {
   const root = workspace();
   const { httpPort, httpsPort } = portPair(2);
   fs.writeFileSync(path.join(root, 'data', 'setup.json'), JSON.stringify({
-    completed: true, baseDomain: 'aitm.test', httpPort, httpsPort
+    completed: true, baseDomain: 'sable.test', httpPort, httpsPort
   }));
   const engine = new Engine({
     root,
@@ -151,7 +151,7 @@ test('completing the wizard with a NEW domain renames live hosts', async () => {
   await engine.start();
   try {
     const before = engine.listPhishlets().loaded.find((p) => p.name === 'microsoft');
-    assert.ok(before.hosts.some((h) => h.phish === 'login.aitm.test'));
+    assert.ok(before.hosts.some((h) => h.phish === 'login.sable.test'));
 
     const done = await engine.completeSetup({ baseDomain: 'bobelocks.com' });
     assert.strictEqual(done.ok, true, JSON.stringify(done));
