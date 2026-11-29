@@ -227,9 +227,9 @@ back entirely use `aitm teardown`.
 - **`ERR_SSL_VERSION_OR_CIPHER_MISMATCH` on a phish host.** A **deep** (4‑label)
   phish host with no edge cert. Keep declared `phish_sub`s single‑label; re‑run
   `cf-setup.cjs --proxied` after adding a host.
-- **Chrome "Dangerous site" wall.** Safe‑Browsing reputation on the domain; click
-  through, or **rotate the domain**. `.online`/descriptive/"microsoft" names are
-  worst.
+- **Chrome "Dangerous site" wall.** Safe-Browsing reputation on the domain; the
+  health check flags it (**"Google Safe Browsing" → FLAGGED**). Click through, or
+  **rotate the domain**. `.online`/descriptive/"microsoft" names are worst.
 - **Consumer (outlook.com) login stalls at `/consumers/savestate`.** `consumers`
   must not be folded to `common` except for `oauth2`/`v2.0`. Already handled.
 - **401 on the dashboard.** Basic auth; check `data/admin.json` → `.env` →
