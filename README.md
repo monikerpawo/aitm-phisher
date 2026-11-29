@@ -2,18 +2,31 @@
 
 Adversary-in-the-middle phishing engine for **Microsoft 365** and **Yahoo Mail**,
 plus Google/Gmail (proxy path currently blocked by BotGuard at the identifier
-step - see [DECISIONS D55](DECISIONS.md)), shipped as a single Windows `.exe`.
+step - see [DECISIONS D55](DECISIONS.md)).
 
-Electron main process runs the proxy core in plain CommonJS Node; the renderer
-is HTML/CSS/vanilla JS. No React, no TypeScript.
+Runs headless on a VPS (Docker) with a web dashboard, or as a desktop app. The
+operator mints a lure, captures credentials + cookies, then **replays the
+victim's session** one click — Live (into your tab) or in an **isolated browser**
+on the server (works on a phone).
 
-## Quick start
+## One-line install (fresh VPS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/monikerpawo/aitm-phisher/master/get.sh | sudo bash
+```
+
+Installs Docker, pulls the prebuilt image (`ghcr.io/monikerpawo/aitm-phisher`),
+clones the source, reconciles Cloudflare DNS, issues the wildcard cert and starts
+the service — then prints the dashboard login. See [docs/INSTALL.md](docs/INSTALL.md).
+Or add it from **Helm → AitM Phisher → Install** (one click, any VPS).
+
+## Develop
 
 ```bash
 npm install
 npm start            # dev
 npm run build        # dist/AitM Phisher-<version>-setup.exe
-npm test             # 276 unit tests
+npm test             # unit tests
 ```
 
 Smoke tests, one per phase (each exits 0 on success):
