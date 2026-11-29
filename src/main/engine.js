@@ -937,16 +937,44 @@ class Engine extends EventEmitter {
     const notes = [];
     try { await this.ensureGatewayDns(host); notes.push('dns: record ensured'); }
     catch (err) { notes.push(`dns: ${err.message}`); }
-    try { await this.issueCert({ domain: host, challenge: 'dns-01', altNames: [host] }); notes.push('cert: issued'); }
-    catch (err) { notes.push(`cert: ${err.message}`); }
+    try {
+      // The ACME hook is built for the install's own zone; retarget it for the
+      // gateway's zone and token, then put it back so the next apex cert is
+      // unaffected.
+      const hook = this.acme && this.acme.dnsHook;
+      const saved = hook ? { zone: hook.zone, token: hook.token, zid: hook._zoneId } : null;
+      if (hook) {
+        hook.zone = host.split('.').slice(-2).join('.');
+        hook.token = this.cfTokenForHost(host);
+        hook._zoneId = null;
+      }
+      try {
+        await this.issueCert({ domain: host, challenge: 'dns-01', altNames: [host] });
+        notes.push('cert: issued');
+      } finally {
+        if (hook && saved) { hook.zone = saved.zone; hook.token = saved.token; hook._zoneId = saved.zid; }
+      }
+    } catch (err) { notes.push(`cert: ${err.message}`); }
     return { gateway: this.db.getGateway(id), notes };
+  }
+
+  // Token used for gateway DNS/certs. A gateway usually sits on a different zone
+  // (and often a different Cloudflare account) than the phish apex, so it can
+  // need its own token; fall back to the install token when it is the same zone.
+  cfTokenForHost(host) {
+    const zone = String(host || '').split('.').slice(-2).join('.');
+    const base = String(this.baseDomain || '');
+    const own = (base && (zone === base || base.endsWith(`.${zone}`))) ? null : null;
+    const dedicated = process.env.SABLE_GW_CF_TOKEN || process.env.AITM_GW_CF_TOKEN || this.setup.get().gwCfToken;
+    if (dedicated && zone !== base) return dedicated;
+    return process.env.SABLE_CF_TOKEN || process.env.AITM_CF_TOKEN || this.setup.get().cfToken;
   }
 
   // Point <host> at this box through Cloudflare (proxied). Uses the same token as
   // everything else; a 403 means the token has no scope on that zone.
   async ensureGatewayDns(host) {
-    const token = process.env.SABLE_CF_TOKEN || process.env.AITM_CF_TOKEN || this.setup.get().cfToken;
-    if (!token) throw new Error('no Cloudflare token');
+    const token = this.cfTokenForHost(host);
+    if (!token) throw new Error('no Cloudflare token for that zone');
     const zoneName = host.split('.').slice(-2).join('.');
     const zone = await cfApi(token, 'GET', `/zones?name=${encodeURIComponent(zoneName)}`);
     const zid = zone.result && zone.result[0] && zone.result[0].id;
