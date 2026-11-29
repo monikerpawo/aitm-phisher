@@ -140,6 +140,11 @@ else
   fi
 fi
 
+# ---- cli -------------------------------------------------------------------
+if [ -f scripts/aitm ]; then
+  install -m 0755 scripts/aitm /usr/local/bin/aitm 2>/dev/null && ok "installed 'aitm' CLI (aitm doctor, aitm lure, aitm rotate …)"
+fi
+
 # ---- verify ----------------------------------------------------------------
 sleep 4
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8787/healthz" || true)"

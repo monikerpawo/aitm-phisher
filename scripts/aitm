@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# aitm — AitM Phisher control CLI (installed to /usr/local/bin/aitm by install.sh).
+#
+# Host-level commands call docker compose; API commands run inside the container
+# via scripts/aitm-cli.cjs. The engine, capture and replay are untouched.
+set -euo pipefail
+
+DIR="${AITM_DIR:-/opt/aitm-phisher}"
+cd "$DIR" 2>/dev/null || { echo "no project at $DIR (set AITM_DIR)"; exit 1; }
+B=$'\033[1m'; OK=$'\033[32m'; DIM=$'\033[2m'; R=$'\033[0m'
+dc() { docker compose exec -T aitm node scripts/aitm-cli.cjs "$@"; }
+DOMAIN=$(sed -n 's/.*"baseDomain"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' data/data/setup.json 2>/dev/null | head -1)
+VER=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json 2>/dev/null | head -1)
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  # ── API / read commands (delegate to the container) ──
+  doctor|sessions|ready|show|live|browser|export|lure|lures|revoke|certs|whoami|logs)
+    dc "$cmd" "$@" ;;
+
+  # ── host-level lifecycle ──
+  status) docker compose ps; printf 'health: '; curl -fsS http://127.0.0.1:8787/healthz || echo down; echo; echo "domain ${DOMAIN:-?}  dashboard https://admin.${DOMAIN:-?}";;
+  open)   echo "https://admin.${DOMAIN:-?}" ;;
+  version) echo "aitm ${VER:-?}" ;;
+  update) docker compose pull && docker compose up -d --force-recreate && echo "${OK}updated${R}" ;;
+  logs-f) docker compose logs --tail="${1:-200}" -f ;;
+  backup) f="${1:-aitm-backup-$(date +%F-%H%M).tgz}"; tar czf "$f" -C "$DIR" data && echo "${OK}wrote $f${R}" ;;
+  restore)
+    [ -n "${1:-}" ] || { echo "usage: aitm restore <file.tgz>"; exit 1; }
+    docker compose down; tar xzf "$1" -C "$DIR"; docker compose up -d; echo "${OK}restored${R}" ;;
+  renew)  docker compose exec -T aitm node scripts/issue-cert.cjs && echo "${OK}cert renewed${R}" ;;
+  firewall) sh ./scripts/cf-firewall.sh "${1:-status}" ;;
+  proxy)  docker compose exec -T aitm node scripts/cf-proxy.cjs "${1:-status}" ;;
+  rotate)
+    nd="${1:-}"; [ -n "$nd" ] || { echo "usage: aitm rotate <newdomain>   (point its NS at Cloudflare first)"; exit 1; }
+    tok=$(grep -E '^AITM_CF_TOKEN=' .env | cut -d= -f2-)
+    cp -a .env ".env.bak-$(date +%s)"; sed -i "s/^AITM_DOMAIN=.*/AITM_DOMAIN=$nd/" .env
+    docker compose up -d --force-recreate
+    docker compose run --rm -e "AITM_DOMAIN=$nd" -e "AITM_CF_TOKEN=$tok" -e AITM_CF_PROXIED=1 aitm node scripts/onboard.cjs
+    sh ./scripts/cf-firewall.sh on || true
+    echo "${OK}rotated to $nd — dashboard https://admin.$nd${R}" ;;
+  uninstall)
+    purge=0; [ "${1:-}" = "--purge" ] && purge=1
+    docker compose down; [ "$purge" = 1 ] && rm -rf "$DIR"; echo "${OK}${purge:+(purged) }stopped${R}" ;;
+
+  help|*)
+    cat <<EOF
+${B}aitm${R} — AitM Phisher control
+
+${B}Inspect${R}
+  aitm status | doctor | whoami
+  aitm sessions | ready | show <id>
+  aitm logs [n]            (API request log; use 'aitm logs-f' to follow container logs)
+${B}Sessions${R}
+  aitm live <id>           print a one-shot live (cookie) link
+  aitm browser <id>        start an isolated browser, print the noVNC viewer URL
+  aitm export <id> [fmt]   fmt = cookies.txt | curl | json
+${B}Lures${R}
+  aitm lure [phishlet] [label]   mint a victim link
+  aitm lures | revoke <token>
+${B}Ops${R}
+  aitm certs | renew | firewall on|off|status | proxy on|off|status
+  aitm update | backup [file] | restore <file>
+  aitm rotate <newdomain>   switch apex (NS already on Cloudflare)
+  aitm uninstall [--purge]
+EOF
+    ;;
+esac

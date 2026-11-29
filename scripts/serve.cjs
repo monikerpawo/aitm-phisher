@@ -25,6 +25,7 @@ const net = require('net');
 const crypto = require('crypto');
 const { Engine } = require('../src/main/engine');
 const { SessionBrowserManager } = require('../src/main/sessionbrowser');
+const { domainHealth } = require('../src/main/health');
 const { sessionWarnings, indicatorsFor } = require('../src/main/session-indicators');
 const Database = require('better-sqlite3');
 const { dataRoot, dataDir, certDir } = require('../src/main/paths');
@@ -1302,6 +1303,19 @@ const admin = http.createServer(async (req, res) => {
 
   // ------------------------------------------------------------- JSON API
   if (u.pathname === '/api/status.json') return json({ status: engine.status(), domainExpiry: setup.domainExpiry || null, startedAt: STARTED_AT });
+  if (u.pathname === '/api/doctor.json') {
+    const ready = withReady(engine.listSessions(500, 0)).filter((s) => s.ready).length;
+    return json(await domainHealth({
+      baseDomain: setup.baseDomain,
+      httpsPort: engine.httpsPort,
+      certDir: certDir(),
+      phishletDir: path.join(ROOT, 'phishlets'),
+      setup,
+      adminPort: ADMIN_PORT,
+      readyCount: ready,
+      sbEnabled: true
+    }));
+  }
   if (u.pathname === '/api/admin.json') return json({ user: ADMIN_USER, hasPass: !!ADMIN_PASS, source: ADMIN_PASS_SRC });
   if (u.pathname === '/api/admin/creds') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);

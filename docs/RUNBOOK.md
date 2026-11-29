@@ -151,6 +151,23 @@ isolated/on a phone.
 
 ## 7. Operations
 
+The box has an **`aitm`** CLI (installed to `/usr/local/bin/aitm`). It wraps the
+same scripts/API — the engine and replay are untouched.
+
+```bash
+aitm status | doctor | whoami            # inspect + self-check
+aitm sessions | ready | show <id>        # captures
+aitm live <id> | browser <id>            # replay (tab / isolated)
+aitm export <id> cookies.txt|curl|json
+aitm lure [phishlet] [label] | lures | revoke <token>
+aitm certs | renew | firewall on|off | proxy on|off
+aitm update | backup [file] | restore <file>
+aitm rotate <newdomain>                  # switch apex (NS already on Cloudflare)
+aitm uninstall [--purge]
+```
+
+Raw commands (equivalents):
+
 | Task | Command |
 |---|---|
 | Status | `docker compose ps` · `docker compose exec -T aitm curl -s localhost:8787/healthz` |
