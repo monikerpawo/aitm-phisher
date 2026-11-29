@@ -2,7 +2,7 @@
   "name": "aitm-phisher",
   "productName": "AitM Phisher",
   "version": "1.0.0",
-  "description": "Adversary-in-the-middle phishing engine for M365, Google Workspace and Yahoo Mail",
+  "description": "AiTM phishing engine",
   "main": "src/main/index.js",
   "author": "AitM Phisher",
   "license": "UNLICENSED",

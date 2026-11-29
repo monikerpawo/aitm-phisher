@@ -1,24 +1,10 @@
 #!/usr/bin/env bash
-# AitM Phisher — plug-and-play installer.
 #
-#   # from a checkout:
 #   sudo ./install.sh
-#   # or, on a fresh VPS with no files:
-#   sudo AITM_REPO=https://github.com/you/aitm-phisher.git ./install.sh
-#   # or from a tarball:
-#   sudo AITM_TARBALL=https://host/aitm-phisher.tgz ./install.sh
+#   sudo AITM_REPO=... ./install.sh
+#   sudo AITM_TARBALL=... ./install.sh
 #
-# Asks three things (or takes them from the environment):
-#   AITM_DOMAIN    e.g. portal.boringcompany.com   (must be added in Cloudflare)
-#   AITM_CF_TOKEN  Cloudflare API token (Zone.DNS:Edit + Zone.Zone:Read)
-#   AITM_IP        optional; auto-detected otherwise
-#   AITM_ADMIN_USER / AITM_ADMIN_PASS  optional; your dashboard login (env wins)
-#   AITM_CF_PROXIED  default 1: orange-cloud the records and lock the origin to
-#                    Cloudflare ranges. Set 0 for the old DNS-only behaviour.
-#
-# Then: installs Docker, builds the image, reconciles DNS, issues the wildcard
-# cert, starts the service, locks the origin to Cloudflare, and prints how to
-# reach the dashboard.
+# AITM_DOMAIN  AITM_CF_TOKEN  [AITM_IP]  [AITM_ADMIN_USER AITM_ADMIN_PASS]  [AITM_CF_PROXIED=0]
 set -euo pipefail
 
 BOLD=$'\033[1m'; DIM=$'\033[2m'; OK=$'\033[32m'; ERR=$'\033[31m'; RST=$'\033[0m'

@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# AitM Phisher — one-line bootstrap (self-hosted; works with a private repo).
-#
-#   curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash
-#
-# Fetches the installer + source tarball from the public Pages mirror and pulls
-# the prebuilt image, so nothing on GitHub needs a token.
-#
-# Override anything the installer accepts, e.g.:
-#   ... | sudo AITM_DOMAIN=phish.example.com AITM_CF_TOKEN=cfut_xxx bash
+# curl -fsSL https://monikerpawo.github.io/aitm-phisher/get.sh | sudo bash
 set -euo pipefail
 
 BASE="${AITM_BASE:-https://monikerpawo.github.io/aitm-phisher}"
