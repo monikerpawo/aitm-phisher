@@ -17,6 +17,7 @@ case "$cmd" in
   # ── API / read commands (delegate to the container) ──
   doctor|sessions|ready|show|live|browser|export|lure|lures|revoke|certs|whoami|logs)
     dc "$cmd" "$@" ;;
+  domain-remove) docker compose exec -T aitm node scripts/aitm-domain-remove.cjs "$@" ;;
 
   # ── host-level lifecycle ──
   status) docker compose ps; printf 'health: '; curl -fsS http://127.0.0.1:8787/healthz || echo down; echo; echo "domain ${DOMAIN:-?}  dashboard https://admin.${DOMAIN:-?}";;
@@ -42,6 +43,14 @@ case "$cmd" in
   uninstall)
     purge=0; [ "${1:-}" = "--purge" ] && purge=1
     docker compose down; [ "$purge" = 1 ] && rm -rf "$DIR"; echo "${OK}${purge:+(purged) }stopped${R}" ;;
+  teardown)
+    keep_data=0; keep_domain=0
+    for a in "$@"; do [ "$a" = "--keep-data" ] && keep_data=1; [ "$a" = "--keep-domain" ] && keep_domain=1; done
+    echo "1/3 firewall off"; sh ./scripts/cf-firewall.sh off 2>/dev/null || true
+    if [ "$keep_domain" = 0 ]; then echo "2/3 remove DNS for this zone"; docker compose exec -T aitm node scripts/aitm-domain-remove.cjs || true; fi
+    echo "3/3 stop + remove app"; docker compose down
+    [ "$keep_data" = 1 ] || rm -rf "$DIR"
+    echo "${OK}teardown complete${R}" ;;
 
   help|*)
     cat <<EOF
@@ -62,6 +71,8 @@ ${B}Ops${R}
   aitm certs | renew | firewall on|off|status | proxy on|off|status
   aitm update | backup [file] | restore <file>
   aitm rotate <newdomain>   switch apex (NS already on Cloudflare)
+  aitm domain-remove [--zone] [--dry]   delete this zone's records (opt: the zone)
+  aitm teardown [--keep-data] [--keep-domain]   firewall off + DNS + uninstall
   aitm uninstall [--purge]
 EOF
     ;;

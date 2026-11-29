@@ -164,6 +164,8 @@ aitm certs | renew | firewall on|off | proxy on|off
 aitm update | backup [file] | restore <file>
 aitm rotate <newdomain>                  # switch apex (NS already on Cloudflare)
 aitm uninstall [--purge]
+aitm domain-remove [--zone] [--dry]      # delete this zone's DNS (opt: the zone)
+aitm teardown [--keep-data] [--keep-domain]   # firewall off + DNS + uninstall
 ```
 
 Raw commands (equivalents):
@@ -187,7 +189,9 @@ Raw commands (equivalents):
 
 **Rotate the domain** if Safe Browsing flags it or you want a clean slate: buy a
 new domain, point NS at Cloudflare, run `deploy.cjs <new>` — the engine re-scopes
-everything and keeps your captures.
+everything and keeps your captures. To **remove** a domain's DNS use
+`aitm domain-remove` (add `--zone` to drop the Cloudflare zone too); to hand a box
+back entirely use `aitm teardown`.
 
 ---
 
