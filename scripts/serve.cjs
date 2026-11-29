@@ -190,6 +190,29 @@ function sessionReady(id, phishlet) {
 }
 function withReady(list) { return list.map((s) => ({ ...s, ready: sessionReady(s.id, s.phishlet) })); }
 
+// Hosts that are actually declared phish subdomains. Anything else (the admin
+// dashboard host, telemetry like browsereventsdata, deep drift hosts) can still
+// produce a session row, and those rows crowd out the real captures.
+const REAL_HOSTS = new Set();
+function buildRealHosts() {
+  for (const p of (engine.proxy && engine.proxy.phishlets) || []) {
+    if (!p.baseDomain) continue;
+    REAL_HOSTS.add(String(p.baseDomain).toLowerCase());
+    for (const h of p.hosts || []) {
+      if (h.phish_sub) REAL_HOSTS.add(`${h.phish_sub}.${p.baseDomain}`.toLowerCase());
+    }
+  }
+}
+
+// A row is junk when it is the dashboard/telemetry plumbing: an admin/AAD session,
+// or an undeclared host with neither credentials nor a sign-in cookie.
+function isNoise(s) {
+  if (s.phishlet === 'admin' || s.phishlet === 'aad') return true;
+  if (s.hasCreds || s.ready) return false;
+  const host = String(s.host || '').toLowerCase();
+  return !REAL_HOSTS.has(host);
+}
+
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 }
@@ -210,6 +233,7 @@ function sessionView(s, cred) {
     cookie_count: s.cookie_count || 0,
     hasCreds: !!s.hasCreds,
     ready: !!s.ready,
+    noise: isNoise(s),
     first_seen: s.first_seen || 0,
     last_seen: s.last_seen || 0
   };
@@ -758,7 +782,7 @@ body{-webkit-tap-highlight-color:transparent}
     view: (location.hash || '#/overview').slice(2) || 'overview',
     sessions: [], lures: [], logs: [], certs: [], phishlets: { loaded: [] }, dc: null, status: null, claims: [],
     domains: null, rmZone: '', burn: null, sel: new Set(),
-    f: { q: '', phishlet: '', ready: true, creds: false, sort: 'last_seen' },
+    f: { q: '', phishlet: '', ready: true, creds: false, noise: false, sort: 'last_seen' },
     paused: localStorage.getItem('sable_pause') === '1',
     autoplay: localStorage.getItem('autoplay') === '1',
     viewer: new URLSearchParams(location.search).get('viewer') || localStorage.getItem('sable_viewer') || '',
@@ -868,6 +892,7 @@ body{-webkit-tap-highlight-color:transparent}
   function filtered() {
     var q = S.f.q.toLowerCase();
     var out = S.sessions.filter(function (s) {
+      if (!S.f.noise && s.noise) return false;
       if (S.f.phishlet && s.phishlet !== S.f.phishlet) return false;
       if (S.f.ready && !s.ready) return false;
       if (S.f.creds && !s.hasCreds) return false;
@@ -921,6 +946,7 @@ body{-webkit-tap-highlight-color:transparent}
         '<select id="fPhish"><option value="">All phishlets</option>' + phs.map(function (p) { return '<option ' + (S.f.phishlet === p ? 'selected' : '') + '>' + escx(p) + '</option>'; }).join('') + '</select>' +
         '<label class="chk"><input type="checkbox" id="fReady" ' + (S.f.ready ? 'checked' : '') + '> Ready</label>' +
         '<label class="chk"><input type="checkbox" id="fCreds" ' + (S.f.creds ? 'checked' : '') + '> Creds</label>' +
+        '<label class="chk" title="Show dashboard/telemetry sessions with no login and no cookies"><input type="checkbox" id="fNoise" ' + (S.f.noise ? 'checked' : '') + '> Junk</label>' +
         '<select id="fSort"><option value="last_seen"' + (S.f.sort === 'last_seen' ? ' selected' : '') + '>Newest</option><option value="creds_count"' + (S.f.sort === 'creds_count' ? ' selected' : '') + '>Most creds</option><option value="cookie_count"' + (S.f.sort === 'cookie_count' ? ' selected' : '') + '>Most cookies</option></select>' +
         '<button class="btn ghost sm" data-clear-all title="Delete every stored cookie jar">' + ic('cookie', 13) + 'Clear all cookies</button>' +
         '<span id="bulkBar"></span>' +
@@ -1592,6 +1618,7 @@ body{-webkit-tap-highlight-color:transparent}
     if (t.id === 'fPhish') { S.f.phishlet = t.value; render(); }
     if (t.id === 'fReady') { S.f.ready = t.checked; render(); }
     if (t.id === 'fCreds') { S.f.creds = t.checked; render(); }
+    if (t.id === 'fNoise') { S.f.noise = t.checked; render(); }
     if (t.id === 'fSort') { S.f.sort = t.value; render(); }
   });
   document.addEventListener('input', function (ev) {
@@ -2093,6 +2120,7 @@ function startCertRenewal() {
 (async () => {
   console.log(`Sable (headless)  home=${dataRoot()}  domain=${setup.baseDomain}`);
   await engine.start();
+  buildRealHosts();
   sb.start();
   startCertRenewal();
   console.log(`${ts()} [boot] proxy listening :${engine.httpsPort} (https) and :${engine.httpPort} (http)`);
