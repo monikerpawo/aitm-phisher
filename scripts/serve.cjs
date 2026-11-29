@@ -1197,11 +1197,25 @@ body{-webkit-tap-highlight-color:transparent}
         ((d.warnings || []).length ? '<div class="sec-h">' + ic('shield', 13) + 'Warnings</div>' + (d.warnings || []).map(function (w) { return '<div class="warnline">' + ic('shield', 14) + '<div><b>' + escx(w.title || w.code || w) + '</b>' + (w.detail ? '<div class="tiny">' + escx(w.detail) + '</div>' : '') + '</div></div>'; }).join('') : '') +
         '<div class="sec-h">' + ic('clock', 13) + 'Timeline</div><div class="kv"><span class="k">first seen</span><span class="v">' + clock(d.first_seen) + '</span><span class="k">last seen</span><span class="v">' + clock(d.last_seen) + '</span></div>';
     } else if (S.tab === 'cookies') {
+      // Split the jar: the SSO cookies are what actually logs you in; the rest
+      // (ClientId, telemetry, per-request nonces) are things the app or Microsoft
+      // issue on their own, and a replay adds a few of them each time. Grouping
+      // them stops a working session looking like it is filling up with garbage.
+      // SSO cookie names per provider; everything else is app-issued.
+      var SSO = /^(ESTSAUTH|MSPAuth|MSPProf|RPSSecAuth|RpsAuth|A1S?$|T$|Y$|SAPISID|__Secure-|__Host-|fpc$|stsservicecookie$|x-ms-gateway-slice$)/i;
+      var isAuth = function (c) { return SSO.test(c.name); };
+      var auth = cookies.filter(isAuth);
+      var other = cookies.filter(function (c) { return !isAuth(c); });
+      var row2 = function (c) {
+        var flags = [c.httpOnly && 'HttpOnly', c.secure && 'Secure', c.sameSite && 'SameSite=' + c.sameSite].filter(Boolean).map(function (f) { return '<span class="badge">' + escx(f) + '</span>'; }).join('');
+        return '<div class="cookie"><b>' + escx(c.name) + '</b> = ' + escx(c.value) + '<div style="margin-top:6px">' + flags + ' <span class="badge dim" title="set by ' + escx(c.origHost || '') + '">' + escx(c.domain || 'host-only') + ' · ' + escx(c.path || '/') + '</span> <button class="btn ghost sm" data-copy="' + escx(c.name + '=' + c.value) + '">' + ic('copy', 12) + '</button></div></div>';
+      };
       body = '<div class="sec-h">' + ic('cookie', 13) + 'Cookie jar' + (d.user ? ' · ' + escx(d.user) : '') + (jar ? ' · ' + clock(jar.at) : '') + '</div>' +
-        (cookies.length ? cookies.map(function (c) {
-          var flags = [c.httpOnly && 'HttpOnly', c.secure && 'Secure', c.sameSite && 'SameSite=' + c.sameSite].filter(Boolean).map(function (f) { return '<span class="badge">' + escx(f) + '</span>'; }).join('');
-          return '<div class="cookie"><b>' + escx(c.name) + '</b> = ' + escx(c.value) + '<div style="margin-top:6px">' + flags + ' <span class="badge dim">' + escx(c.domain || 'host-only') + ' · ' + escx(c.path || '/') + '</span> <button class="btn ghost sm" data-copy="' + escx(c.name + '=' + c.value) + '">' + ic('copy', 12) + '</button></div></div>';
-        }).join('') : '<div class="dim tiny">No cookie snapshot yet.</div>');
+        (cookies.length
+          ? '<div class="tiny dim" style="margin:-2px 0 10px">' + auth.length + ' sign-in cookie(s), ' + other.length + ' issued by the app. New ones appearing after a replay is normal - Microsoft re-issues its own.' + (jar && /response/.test(jar.reason || '') ? ' The latest jar was touched by a replay.' : '') + '</div>' +
+            (auth.length ? auth.map(row2).join('') : '<div class="dim tiny">No sign-in cookies (this session cannot replay yet).</div>') +
+            (other.length ? '<details style="margin-top:12px"><summary class="tiny dim" style="cursor:pointer">Other cookies (' + other.length + ')</summary>' + other.map(row2).join('') + '</details>' : '')
+          : '<div class="dim tiny">No cookie snapshot yet.</div>');
     } else {
       body = '<div class="sec-h">' + ic('sessions', 13) + 'Session</div><div class="kv">' +
         '<span class="k">id</span><span class="v mono">' + escx(d.id) + '</span>' +
