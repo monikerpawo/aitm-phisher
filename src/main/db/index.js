@@ -549,7 +549,7 @@ class SqliteStore {
       dest_url: g.destUrl || null,
       ttl_ms: g.ttlMs || 0,
       active: g.active === false ? 0 : 1,
-      reauth: g.reauth ? 1 : 0,
+      reauth: g.reauth === false ? 0 : 1,
       created_at: g.createdAt || Date.now(),
       hits: 0
     };

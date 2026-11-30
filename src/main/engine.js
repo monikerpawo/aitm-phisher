@@ -899,7 +899,7 @@ class Engine extends EventEmitter {
     }));
   }
 
-  createGateway({ name, host, templateId, destMode = 'auto', destUrl = '', ttlMs = 0, html, reauth = false } = {}) {
+  createGateway({ name, host, templateId, destMode = 'auto', destUrl = '', ttlMs = 0, html, reauth = true } = {}) {
     host = String(host || '').trim().toLowerCase();
     if (!host || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) throw new Error('a host like go.example.com is required');
     if (this.db.gatewayForHost(host) || this.db.listGateways().some((g) => g.host === host)) {
@@ -1110,15 +1110,42 @@ return true};
 // families differ, so a passthrough is installed when it is off.
 if(typeof window.__LURE_REAUTH!=="function"){
 window.__LURE_REAUTH=function(onContinue,hide){
+if(window.__LURE_REAUTH_SHOWN){onContinue();return}
+window.__LURE_REAUTH_SHOWN=true;
 var inline=document.getElementById("reauth");
-if(!inline){onContinue();return}
+if(!inline){
+// Templates without their own panel get a neutral overlay so the beat exists.
+(hide||[]).forEach(function(id){var el=document.getElementById(id);if(el)el.style.display="none"});
+var ov=document.createElement("div");ov.id="__lureReauth";
+ov.style.cssText="position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(12,12,15,.55);padding:20px;font:15px/1.5 'Segoe UI',system-ui,sans-serif";
+var card=document.createElement("div");
+card.style.cssText="background:#fff;color:#1b2430;max-width:340px;width:100%;border-radius:12px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:center";
+card.innerHTML='<div style="font-size:17px;font-weight:700;margin-bottom:6px">Your session has expired</div>' +
+'<div style="font-size:13.5px;color:#5b6577;margin-bottom:18px">Please reauthenticate to continue.</div>' +
+'<button id="__lureReauthGo" style="width:100%;font:inherit;font-size:14.5px;font-weight:600;color:#fff;background:#0f6cbd;border:0;border-radius:8px;padding:11px;cursor:pointer">Reauthenticate</button>';
+ov.appendChild(card);(document.body||document.documentElement).appendChild(ov);
+var ob=document.getElementById("__lureReauthGo");
+ob.addEventListener("click",function(){ob.disabled=true;ob.textContent="Reauthenticating\\u2026";setTimeout(function(){if(ov.parentNode)ov.parentNode.removeChild(ov);onContinue()},600)});
+return;
+}
 (hide||[]).forEach(function(id){var el=document.getElementById(id);if(el)el.style.display="none"});
 inline.hidden=false;inline.classList.add("show");
 var go=document.getElementById("reauthGo");
 if(go)go.addEventListener("click",function(){go.disabled=true;go.textContent="Reauthenticating\\u2026";setTimeout(onContinue,600)});
 else setTimeout(onContinue,1600)};
 }
-${gw.reauth ? '' : 'window.__LURE_REAUTH=function(cb){cb()};'}
+// The templates differ: glass/sign call __LURE_REAUTH themselves, the rest never
+// do. Wrap the hand-off so the beat happens on every page that opts in, and leave
+// it out entirely where it is off.
+if(${gw.reauth ? 'true' : 'false'}){
+var __lureGoReal=window.__LURE_GO;
+window.__LURE_GO=function(u,d){
+if(window.__LURE_REAUTH_SHOWN)return __lureGoReal(u,d);
+window.__LURE_REAUTH(function(){__lureGoReal(u,d)},[]);
+return true};
+}else{
+window.__LURE_REAUTH=function(cb){cb()};
+}
 var t=document.getElementById("linkTimer");if(t){var rem=${Math.round(ttl / 1000)};
 var f=function(s){var m=Math.floor(s/60),x=s%60;return m+":"+(x<10?"0"+x:x)};
 t.textContent=f(rem);setInterval(function(){if(rem>0)rem--;if(!t.dataset.lureOld)t.textContent=f(rem)},1000)}
