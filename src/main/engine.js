@@ -894,7 +894,7 @@ class Engine extends EventEmitter {
   listGateways() {
     return this.db.listGateways().map((g) => ({
       id: g.id, name: g.name, host: g.host, destMode: g.dest_mode, destUrl: g.dest_url,
-      ttlMs: g.ttl_ms, active: !!g.active, hits: g.hits, createdAt: g.created_at,
+      ttlMs: g.ttl_ms, active: !!g.active, reauth: !!g.reauth, html: g.html, hits: g.hits, createdAt: g.created_at,
       url: this.gatewayPublicUrl(g)
     }));
   }
