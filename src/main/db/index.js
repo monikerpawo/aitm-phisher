@@ -456,6 +456,8 @@ class SqliteStore {
         db.exec(`ALTER TABLE sessions ADD COLUMN ${name} ${decl}`);
       }
     }
+    // Gateways gained an opt-in "session expired" beat after the first release.
+    if (!hasColumn('gateways', 'reauth')) db.exec('ALTER TABLE gateways ADD COLUMN reauth INTEGER NOT NULL DEFAULT 0');
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS identities (
@@ -547,11 +549,12 @@ class SqliteStore {
       dest_url: g.destUrl || null,
       ttl_ms: g.ttlMs || 0,
       active: g.active === false ? 0 : 1,
+      reauth: g.reauth ? 1 : 0,
       created_at: g.createdAt || Date.now(),
       hits: 0
     };
-    this.db.prepare(`INSERT INTO gateways (id,name,host,html,dest_mode,dest_url,ttl_ms,active,created_at,hits)
-      VALUES (@id,@name,@host,@html,@dest_mode,@dest_url,@ttl_ms,@active,@created_at,@hits)`).run(row);
+    this.db.prepare(`INSERT INTO gateways (id,name,host,html,dest_mode,dest_url,ttl_ms,active,reauth,created_at,hits)
+      VALUES (@id,@name,@host,@html,@dest_mode,@dest_url,@ttl_ms,@active,@reauth,@created_at,@hits)`).run(row);
     return this.getGateway(row.id);
   }
 
@@ -560,7 +563,7 @@ class SqliteStore {
     if (!cur) return null;
     const next = { ...cur, ...patch };
     this.db.prepare(`UPDATE gateways SET name=@name, host=@host, html=@html, dest_mode=@dest_mode,
-      dest_url=@dest_url, ttl_ms=@ttl_ms, active=@active WHERE id=@id`).run({
+      dest_url=@dest_url, ttl_ms=@ttl_ms, active=@active, reauth=@reauth WHERE id=@id`).run({
       id,
       name: next.name,
       host: String(next.host).toLowerCase(),
@@ -568,7 +571,8 @@ class SqliteStore {
       dest_mode: next.dest_mode,
       dest_url: next.dest_url,
       ttl_ms: Number(next.ttl_ms) || 0,
-      active: next.active ? 1 : 0
+      active: next.active ? 1 : 0,
+      reauth: next.reauth ? 1 : 0
     });
     return this.getGateway(id);
   }

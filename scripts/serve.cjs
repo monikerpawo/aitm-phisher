@@ -1389,6 +1389,7 @@ body{-webkit-tap-highlight-color:transparent}
       '<div class="field" style="margin-bottom:12px"><label>fixed URL (used when destination = fixed)</label><input id="gwEUrl" value="' + escx(g.destUrl || '') + '" placeholder="https://login.example/?l=..."></div>' +
       '<div class="field" style="margin-bottom:12px"><label>link lifetime (minutes)</label><input id="gwETtl" type="number" min="1" value="' + Math.max(1, Math.round((g.ttlMs || 300000) / 60000)) + '"></div>' +
       '<label class="chk" style="margin-bottom:12px;display:block"><input type="checkbox" id="gwEActive" ' + (g.active ? 'checked' : '') + '> enabled</label>' +
+      '<label class="chk" style="margin-bottom:12px;display:block"><input type="checkbox" id="gwEReauth" ' + (g.reauth ? 'checked' : '') + '> "session expired" step before opening</label>' +
       '<div class="field" style="margin-bottom:12px"><label>page HTML</label><textarea id="gwEHtml" rows="14" class="mono" style="width:100%">' + escx(g.html) + '</textarea></div>' +
       '<div class="row" style="flex-wrap:wrap"><button class="btn ghost" data-close>Cancel</button>' +
         '<a class="btn ghost" href="/api/gateway/preview/' + escx(g.id) + '" target="_blank" rel="noreferrer">Preview</a>' +
@@ -1402,7 +1403,7 @@ body{-webkit-tap-highlight-color:transparent}
           body: JSON.stringify({
             name: $('#gwEName').value, html: $('#gwEHtml').value, destMode: $('#gwEMode').value,
             destUrl: $('#gwEUrl').value, ttlMs: (Number($('#gwETtl').value) || 5) * 60000,
-            active: $('#gwEActive').checked
+            active: $('#gwEActive').checked, reauth: $('#gwEReauth').checked
           })
         });
         closeModal(); toast('Saved', 'ok');

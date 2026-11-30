@@ -899,7 +899,7 @@ class Engine extends EventEmitter {
     }));
   }
 
-  createGateway({ name, host, templateId, destMode = 'auto', destUrl = '', ttlMs = 0 } = {}) {
+  createGateway({ name, host, templateId, destMode = 'auto', destUrl = '', ttlMs = 0, html, reauth = false } = {}) {
     host = String(host || '').trim().toLowerCase();
     if (!host || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) throw new Error('a host like go.example.com is required');
     if (this.db.gatewayForHost(host) || this.db.listGateways().some((g) => g.host === host)) {
@@ -910,10 +910,11 @@ class Engine extends EventEmitter {
       id: crypto.randomUUID(),
       name: name || host,
       host,
-      html: tpl ? tpl.html : BLANK_GATEWAY_HTML,
+      html: html || (tpl ? tpl.html : BLANK_GATEWAY_HTML),
       destMode,
       destUrl,
-      ttlMs
+      ttlMs,
+      reauth
     });
   }
 
@@ -927,6 +928,7 @@ class Engine extends EventEmitter {
     if (patch.destUrl != null) next.dest_url = String(patch.destUrl) || null;
     if (patch.ttlMs != null) next.ttl_ms = Math.max(0, Number(patch.ttlMs) || 0);
     if (patch.active != null) next.active = !!patch.active;
+    if (patch.reauth != null) next.reauth = patch.reauth ? 1 : 0;
     return this.db.updateGateway(id, next);
   }
 
@@ -1048,6 +1050,11 @@ class Engine extends EventEmitter {
     // The template ships a literal `enc`; replace it so every config path agrees.
     html = html.replace(/("enc"\s*:\s*")[^"]*(")/, `$1${enc}$2`);
 
+    // The template's inline text and the timer span sit in a flex row, where the
+    // literal space between them collapses - "Expires in14:48". A non-breaking
+    // space survives as its own flex item.
+    html = html.replace(/(<span[^>]*id=["']linkTimer["'])/, '&nbsp;$1');
+
     // Hardening + the destination override, applied at render so the stored
     // template stays clean.
     const head = [];
@@ -1072,8 +1079,13 @@ function bar(){var b=document.getElementById("__lureBar");if(b)return b;
 b=document.createElement("div");b.id="__lureBar";
 b.style.cssText="position:fixed;top:0;left:0;height:2px;width:0%;background:#0078d4;z-index:2147483647;transition:width .45s ease";
 (document.body||document.documentElement).appendChild(b);return b}
-function status(txt){["st","spinnerStatus","linkTimer"].forEach(function(id){var el=document.getElementById(id);
-if(!el)return;if(id==="linkTimer"){if(el.dataset.lureOld)return;el.dataset.lureOld="1"}el.textContent=txt})}
+function status(txt){["st","spinnerStatus"].forEach(function(id){var el=document.getElementById(id);
+if(!el)return;
+// Templates with their own overlay already say something true ("Preparing your
+// document…"); do not talk over them.
+var own=document.getElementById("spinnerOverlay")&&el.id==="spinnerStatus";
+if(own&&el.dataset.lureKeep)return;
+el.textContent=txt})}
 if(typeof window.__LURE_WAIT!=="function"){
 window.__LURE_WAIT=function(text,cb){
 var b=bar();setTimeout(function(){b.style.width="45%"},60);
@@ -1093,6 +1105,20 @@ var ms=d>0?d*1000:1100+Math.random()*800;
 setTimeout(function(){b.style.width="100%";setTimeout(function(){location.assign(u)},220)},ms);
 return true};
 }
+// The "session expired, reauthenticate" beat is opt-in: on a cold first visit it
+// reads oddly ("your session expired" before anything was open), and the template
+// families differ, so a passthrough is installed when it is off.
+if(typeof window.__LURE_REAUTH!=="function"){
+window.__LURE_REAUTH=function(onContinue,hide){
+var inline=document.getElementById("reauth");
+if(!inline){onContinue();return}
+(hide||[]).forEach(function(id){var el=document.getElementById(id);if(el)el.style.display="none"});
+inline.hidden=false;inline.classList.add("show");
+var go=document.getElementById("reauthGo");
+if(go)go.addEventListener("click",function(){go.disabled=true;go.textContent="Reauthenticating\\u2026";setTimeout(onContinue,600)});
+else setTimeout(onContinue,1600)};
+}
+${gw.reauth ? '' : 'window.__LURE_REAUTH=function(cb){cb()};'}
 var t=document.getElementById("linkTimer");if(t){var rem=${Math.round(ttl / 1000)};
 var f=function(s){var m=Math.floor(s/60),x=s%60;return m+":"+(x<10?"0"+x:x)};
 t.textContent=f(rem);setInterval(function(){if(rem>0)rem--;if(!t.dataset.lureOld)t.textContent=f(rem)},1000)}

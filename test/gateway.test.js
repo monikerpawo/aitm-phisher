@@ -90,13 +90,16 @@ test('a raw template without the LureForge runtime still gets a working hand-off
   try {
     // What the blueprint files look like: handler calls the runtime, which is absent.
     const raw = `<!DOCTYPE html><html><head><title>t</title></head><body>
+      <div class="urgency">Expires in <span id="linkTimer">14:59</span></div>
       <form id="f"><input id="email"><button id="go">Open</button></form>
       <script>document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();
       var u = window.__LURE_LINK ? window.__LURE_LINK('a@b.co') : '';
       if (window.__LURE_GO) window.__LURE_GO(u); });</script></body></html>`;
     const gw = engine.createGateway({ name: 'raw', host: 'go.other.test', html: raw });
     const page = engine.gatewayPage(gw);
+    assert.match(page.html, /&nbsp;<span[^>]*id="linkTimer"/i, 'flex row keeps its space');
     assert.match(page.html, /typeof window\.__LURE_LINK!=="function"/);
+    assert.match(page.html, /typeof window\.__LURE_REAUTH!=="function"/);
     assert.match(page.html, /typeof window\.__LURE_GO!=="function"/);
     assert.match(page.html, /location\.assign/);
   } finally {
