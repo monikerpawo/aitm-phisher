@@ -112,6 +112,40 @@ test('a revoked live lure is replaced, not reused', async () => {
   }
 });
 
+test('gateway tokens are pruned but operator lures are kept', async () => {
+  const { engine } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
+  try {
+    engine.createLure({ phishlet: 'microsoft', label: 'campaign' });
+    const gw = engine.createGateway({ name: 'g', host: 'go.other.test' });
+    for (let i = 0; i < 12; i++) engine.gatewayPage(gw);
+    const n = engine.pruneGatewayLures(5);
+    assert.ok(n >= 6, 'older gateway tokens go');
+    const left = engine.lures.list();
+    assert.strictEqual(left.filter((l) => l.label === 'campaign').length, 1, 'operator lure survives');
+    assert.ok(left.filter((l) => String(l.label).startsWith('gw:')).length <= 5);
+  } finally {
+    await engine.stop();
+  }
+});
+
+test('clearing all lures revokes every token but gateways keep minting', async () => {
+  const { engine } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
+  try {
+    engine.createLure({ phishlet: 'microsoft', label: 'a' });
+    engine.createLure({ phishlet: 'microsoft', label: 'b' });
+    const gw = engine.createGateway({ name: 'g', host: 'go.other.test' });
+    assert.ok(engine.lures.list().length >= 2);
+    const r = engine.clearLures();
+    assert.ok(r.revoked >= 2);
+    assert.strictEqual(engine.lures.list().length, 0);
+    // A gateway visit still hands off, because it mints after the clear.
+    const page = engine.gatewayPage(gw);
+    assert.match(page.dest, /\?l=[A-Za-z0-9_-]+/);
+  } finally {
+    await engine.stop();
+  }
+});
+
 test('clearing cookies empties the jar but keeps the session and creds', async () => {
   const { engine, sid } = await booted(async () => ({ status: 200, headers: {}, setCookie: [] }));
   try {

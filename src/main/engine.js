@@ -517,6 +517,17 @@ class Engine extends EventEmitter {
     return this.burnReport();
   }
 
+  // Every open lure at once. Unlike burn this does not decoy new visitors or start
+  // a drain - it only kills the tokens, so anything already mailed stops working.
+  // Gateways keep working: their token is minted at click time.
+  clearLures() {
+    const all = this.lures.list();
+    for (const l of all) this.lures.revoke(l.token);
+    this.persistLures();
+    this.emit('log', { type: 'lures', message: `cleared ${all.length} lure(s)` });
+    return { revoked: all.length };
+  }
+
   // Stop burning: re-admit new visitors on the current apex (does not restore
   // the revoked lures — mint a new one to hand out).
   endBurn() {
@@ -1029,6 +1040,7 @@ class Engine extends EventEmitter {
       const primary = this.primaryHost('microsoft');
       const lure = this.createLure({ phishlet: 'microsoft', path: '/', label: `gw:${gw.name}`, ttlMs: ttl });
       dest = `https://${primary}/?l=${lure.token}`;
+      this.pruneGatewayLures();
     }
     const enc = Buffer.from(dest, 'utf8').toString('base64');
     let html = String(gw.html || BLANK_GATEWAY_HTML);
@@ -1064,6 +1076,20 @@ t.textContent=f(rem);setInterval(function(){if(rem>0)rem--;t.textContent=f(rem)}
 This page needs JavaScript. Continue at <a href="${dest.replace(/"/g, '&quot;')}">${dest.replace(/</g, '&lt;')}</a>.</p></noscript>`;
     html = html.replace(/<\/body>/i, `${tail}</body>`);
     return { html, dest };
+  }
+
+  // Auto-minted tokens pile up: one per visit, unbounded. Keep the newest 300
+  // gateway tokens so the lures list and the persisted meta stay small. Only
+  // `gw:` lures are touched - operator-minted ones are never pruned.
+  pruneGatewayLures(keep = 300) {
+    const own = this.lures.list()
+      .filter((l) => String(l.label || '').startsWith('gw:'))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    if (own.length <= keep) return 0;
+    let n = 0;
+    for (const l of own.slice(keep)) { this.lures.revoke(l.token); n++; }
+    this.persistLures();
+    return n;
   }
 
   // Resolve a fixed destination that itself contains {{LURE}} into a real lure.

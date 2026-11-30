@@ -986,9 +986,11 @@ body{-webkit-tap-highlight-color:transparent}
 
   function viewLures() {
     return '' +
-      '<section class="panel"><div class="ph">' + ic('lures', 16) + '<h2>Lures</h2><span class="pill">' + S.lures.length + '</span><span class="spacer"></span><button class="btn" id="mintBtn">' + ic('plus', 15) + 'New lure</button></div><div class="pb"><table><thead><tr><th>label</th><th>phishlet</th><th>victim URL</th><th>uses</th><th>created</th><th></th></tr></thead><tbody>' +
+      '<section class="panel"><div class="ph">' + ic('lures', 16) + '<h2>Lures</h2><span class="pill">' + S.lures.length + '</span><span class="spacer"></span>' +
+        (S.lures.length ? '<button class="btn ghost sm" data-clear-lures>' + ic('trash', 13) + 'Clear all</button>' : '') +
+        '<button class="btn" id="mintBtn">' + ic('plus', 15) + 'New lure</button></div><div class="pb"><table><thead><tr><th>label</th><th>phishlet</th><th>victim URL</th><th>uses</th><th>created</th><th></th></tr></thead><tbody>' +
         (S.lures.length ? S.lures.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); }).map(function (l) {
-          return '<tr><td><b>' + escx(l.label || '—') + '</b></td><td>' + escx(l.phishlet) + '</td>' +
+          return '<tr><td><b style="white-space:nowrap">' + escx(l.label || '—') + '</b></td><td>' + escx(l.phishlet) + '</td>' +
             '<td class="mono" style="word-break:break-all"><a href="' + escx(l.url) + '" target="_blank">' + escx(l.url) + '</a></td>' +
             '<td class="tnum dim">' + (l.uses != null ? l.uses : 0) + (l.maxUses ? ' / ' + l.maxUses : '') + '</td>' +
             '<td class="dim mono">' + relAgo(l.createdAt) + '</td>' +
@@ -1368,6 +1370,9 @@ body{-webkit-tap-highlight-color:transparent}
         await api('/api/gateways/new', {
           method: 'POST', headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ name: $('#gwName').value, host: $('#gwHost').value, templateId: $('#gwTpl').value || null, destMode: $('#gwMode').value, ttlMs: (Number($('#gwTtl').value) || 5) * 60000 })
+        }).then(function (g) {
+          var bad = (g.notes || []).filter(function (n) { return /^dns: /.test(n) || /^cert: /.test(n); });
+          toast('Gateway created', bad.length ? 'warn' : 'ok', bad.join(' · ') || g.host);
         });
         closeModal(); toast('Gateway created', 'ok');
         await refreshGateways(); lastSig = ''; render(true);
@@ -1706,6 +1711,16 @@ body{-webkit-tap-highlight-color:transparent}
         .then(refreshTemplates).then(function () { lastSig = ''; render(true); templatesModal(); })
         .catch(function (e) { toast('Delete failed', 'bad', e.message); });
     }
+    var cl = t.closest && t.closest('[data-clear-lures]'); if (cl) {
+      ev.preventDefault();
+      return confirmModal('Clear all lures?', 'Every open lure link stops working immediately. Gateways are unaffected (their token is minted on click). Sessions and jars are untouched.', async function () {
+        try {
+          var r = await api('/api/lures/clear', { method: 'POST' });
+          toast('Lures cleared', 'ok', (r.revoked || 0) + ' revoked');
+          S.lures = []; await refreshLures(); lastSig = ''; render(true);
+        } catch (e) { toast('Clear failed', 'bad', e.message); }
+      });
+    }
     var ca = t.closest && t.closest('[data-clear-cookies]'); if (ca) {      ev.preventDefault(); var cid = ca.dataset.clearCookies;
       return confirmModal('Clear all cookies?', 'Deletes every stored cookie snapshot for this session. Credentials and the session row stay; replays stop working until it is recaptured.', async function () {
         try {
@@ -1982,7 +1997,10 @@ const admin = http.createServer(async (req, res) => {
     try {
       const g = engine.createGateway({ name: b.name, host: b.host, templateId: b.templateId, destMode: b.destMode, destUrl: b.destUrl, ttlMs: b.ttlMs });
       console.log(`${ts()} [admin] gateway ${g.host}`);
-      return json(g);
+      // Provision straight away: a gateway whose host has no record is a dead
+      // link, and it is not obvious that a separate Move is required.
+      const moved = await engine.moveGateway(g.id, g.host);
+      return json({ ...moved.gateway, notes: moved.notes });
     } catch (err) { return json({ error: err.message }, 400); }
   }
   if (u.pathname.startsWith('/api/gateway/preview/')) {
@@ -2099,6 +2117,11 @@ const admin = http.createServer(async (req, res) => {
       console.log(`${ts()} [admin] lure created for ${phishlet}: ${lure.url}`);
       return json(lure);
     } catch (err) { return json({ error: err.message }, 400); }
+  }
+  if (u.pathname === '/api/lures/clear') {
+    const r = engine.clearLures();
+    console.log(`${ts()} [admin] cleared ${r.revoked} lure(s)`);
+    return json(r);
   }
   if (u.pathname === '/api/lure/revoke') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
