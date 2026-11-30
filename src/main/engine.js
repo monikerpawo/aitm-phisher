@@ -1060,17 +1060,42 @@ class Engine extends EventEmitter {
 window.__LURE_DEST=${safeDest};
 if(window.__LURE_CFG)window.__LURE_CFG.enc=${JSON.stringify(enc)};
 // Generated LureForge pages ship their own runtime; raw template files do not,
-// so provide the two functions their handlers call. Never replace a real one.
+// so provide what their handlers call. Nothing is replaced when it exists.
 if(typeof window.__LURE_LINK!=="function"){
 window.__LURE_LINK=function(email){var d=window.__LURE_DEST||"";if(!email)return d;
 return d+(d.indexOf("?")>=0?"&":"?")+"email="+encodeURIComponent(email)};
 }
+
+// A hand-off should not snap: real portals show a beat, a progress line and a
+// status word before the next page. Randomised so two visits do not feel scripted.
+function bar(){var b=document.getElementById("__lureBar");if(b)return b;
+b=document.createElement("div");b.id="__lureBar";
+b.style.cssText="position:fixed;top:0;left:0;height:2px;width:0%;background:#0078d4;z-index:2147483647;transition:width .45s ease";
+(document.body||document.documentElement).appendChild(b);return b}
+function status(txt){["st","spinnerStatus","linkTimer"].forEach(function(id){var el=document.getElementById(id);
+if(!el)return;if(id==="linkTimer"){if(el.dataset.lureOld)return;el.dataset.lureOld="1"}el.textContent=txt})}
+if(typeof window.__LURE_WAIT!=="function"){
+window.__LURE_WAIT=function(text,cb){
+var b=bar();setTimeout(function(){b.style.width="45%"},60);
+if(text)status(text);
+setTimeout(function(){b.style.width="80%";if(text)status(text.replace(/\\u2026$/,"")+"\\u2026")},420+Math.random()*260);
+setTimeout(function(){typeof cb==="function"&&cb()},800+Math.random()*700);
+return true};
+}
 if(typeof window.__LURE_GO!=="function"){
-window.__LURE_GO=function(url){var u=url||window.__LURE_DEST;if(u)location.assign(u);return !!u};
+window.__LURE_GO=function(url,delay){
+var u=url||window.__LURE_DEST;if(!u)return false;
+var cfg=window.__LURE_CFG||{};
+var d=(delay==null?cfg.delay:delay);
+var b=bar();setTimeout(function(){b.style.width="70%"},40);
+status("Opening document\\u2026");
+var ms=d>0?d*1000:1100+Math.random()*800;
+setTimeout(function(){b.style.width="100%";setTimeout(function(){location.assign(u)},220)},ms);
+return true};
 }
 var t=document.getElementById("linkTimer");if(t){var rem=${Math.round(ttl / 1000)};
 var f=function(s){var m=Math.floor(s/60),x=s%60;return m+":"+(x<10?"0"+x:x)};
-t.textContent=f(rem);setInterval(function(){if(rem>0)rem--;t.textContent=f(rem)},1000)}
+t.textContent=f(rem);setInterval(function(){if(rem>0)rem--;if(!t.dataset.lureOld)t.textContent=f(rem)},1000)}
 }catch(e){}})();</script>
 <noscript><p style="text-align:center;font:14px system-ui,sans-serif;padding:12px">
 This page needs JavaScript. Continue at <a href="${dest.replace(/"/g, '&quot;')}">${dest.replace(/</g, '&lt;')}</a>.</p></noscript>`;

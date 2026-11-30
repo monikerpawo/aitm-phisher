@@ -1014,7 +1014,8 @@ body{-webkit-tap-highlight-color:transparent}
             '<td class="mono tnum dim">' + g.hits + '</td>' +
             '<td><div class="actions"><a class="btn ghost sm" href="' + escx(g.url) + '" target="_blank" rel="noreferrer">' + ic('external', 13) + '</a>' +
               '<button class="btn ghost sm" data-copy="' + escx(g.url) + '" title="Copy the public link">' + ic('copy', 13) + '</button>' +
-              '<button class="btn sm" data-gw-edit="' + escx(g.id) + '">Edit</button></div></td></tr>';
+              '<button class="btn sm" data-gw-edit="' + escx(g.id) + '">Edit</button>' +
+              '<button class="btn danger sm" data-gw-del="' + escx(g.id) + '" title="Delete gateway">' + ic('trash', 13) + '</button></div></td></tr>';
         }).join('') + '</tbody></table>'
         : emptyState('globe', 'No gateways', 'Create one on a domain that is not your phish apex.')) +
       '</div></section>';
@@ -1721,6 +1722,14 @@ body{-webkit-tap-highlight-color:transparent}
         } catch (e) { toast('Clear failed', 'bad', e.message); }
       });
     }
+    var gwDel = t.closest && t.closest('[data-gw-del]'); if (gwDel) {
+      ev.preventDefault();
+      var dg = (S.gateways || []).filter(function (x) { return x.id === gwDel.dataset.gwDel; })[0];
+      return confirmModal('Delete gateway?', 'The page stops serving. Its DNS record is left in Cloudflare.', async function () {
+        try { await api('/api/gateway/' + encodeURIComponent(dg.id) + '/delete', { method: 'POST' }); toast('Deleted', 'ok'); await refreshGateways(); lastSig = ''; render(true); }
+        catch (e) { toast('Delete failed', 'bad', e.message); }
+      });
+    }
     var ca = t.closest && t.closest('[data-clear-cookies]'); if (ca) {      ev.preventDefault(); var cid = ca.dataset.clearCookies;
       return confirmModal('Clear all cookies?', 'Deletes every stored cookie snapshot for this session. Credentials and the session row stay; replays stop working until it is recaptured.', async function () {
         try {
@@ -1941,8 +1950,16 @@ const admin = http.createServer(async (req, res) => {
   }
   if (u.pathname === '/api/domain/rotate') {
     const b = req.method === 'POST' ? await bodyJson() : Object.fromEntries(u.searchParams);
-    try { return json(await domainOps.rotate({ domain: b.domain, cfToken: b.cfToken || setup.cfToken, proxied: b.proxied !== false, phishletDir: path.join(ROOT, 'phishlets'), dataDir: DATA })); }
-    catch (e) { return json({ error: e.message }, 400); }
+    try {
+      const r = await domainOps.rotate({ domain: b.domain, cfToken: b.cfToken || setup.cfToken, proxied: b.proxied !== false, phishletDir: path.join(ROOT, 'phishlets'), dataDir: DATA });
+      // The domain is only real once the process reloads; without this the running
+      // engine keeps the old apex and the new admin host serves the cover. Compose
+      // restarts us (`restart: unless-stopped`) after the response flushes.
+      json(r);
+      console.log(`${ts()} [admin] ROTATED to ${b.domain} - restarting`);
+      setTimeout(() => process.exit(0), 1500);
+      return;
+    } catch (e) { return json({ error: e.message }, 400); }
   }
   if (u.pathname === '/api/doctor.json') {
     const ready = withReady(engine.listSessions(500, 0)).filter((s) => s.ready).length;
