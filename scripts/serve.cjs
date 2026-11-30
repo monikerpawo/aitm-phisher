@@ -1342,10 +1342,23 @@ body{-webkit-tap-highlight-color:transparent}
     }).join('');
   }
 
+  // Suggest a free label on the last used gateway domain, so a replacement host is
+  // one click rather than retyping a domain.
+  function suggestHost() {
+    var last = (S.gateways[0] || {}).host || '';
+    if (!last) return '';
+    var parts = last.split('.');
+    var rest = parts.slice(1).join('.');
+    var exists = function (h) { return (S.gateways || []).some(function (g) { return g.host === h; }); };
+    if (!parts[0].indexOf || parts[0].indexOf('go') !== 0) return 'go.' + rest;
+    for (var n = 2; n < 10; n++) if (!exists('go' + n + '.' + rest)) return 'go' + n + '.' + rest;
+    return 'go.' + rest;
+  }
+
   function gwNewModal() {
-    modal('<h3>New gateway</h3><div class="desc">A page on a domain that is <b>not</b> your phish apex.</div>' +
+    modal('<h3>New gateway</h3><div class="desc">A page on a domain that is <b>not</b> your phish apex. Rotating the apex does not change this host — only where it sends people.</div>' +
       '<div class="field" style="margin-bottom:12px"><label>name</label><input id="gwName" placeholder="Invoice run A"></div>' +
-      '<div class="field" style="margin-bottom:12px"><label>host</label><input id="gwHost" placeholder="go.example.com"></div>' +
+      '<div class="field" style="margin-bottom:12px"><label>host</label><input id="gwHost" value="' + escx(suggestHost()) + '" placeholder="go.example.com"><div class="tiny dim">Any host, on any domain. Change the label to sit on a different domain.</div></div>' +
       '<div class="field" style="margin-bottom:12px"><label>template</label><select id="gwTpl">' + tplOptions() + '</select></div>' +
       '<div class="field" style="margin-bottom:12px"><label>destination</label><select id="gwMode"><option value="auto">auto-mint a fresh lure per visit</option><option value="fixed">fixed URL</option></select></div>' +
       '<div class="field" style="margin-bottom:12px"><label>link lifetime (minutes, for the countdown)</label><input id="gwTtl" type="number" min="1" value="5"></div>' +
@@ -1364,6 +1377,7 @@ body{-webkit-tap-highlight-color:transparent}
 
   function gwEditModal(g) {
     modal('<h3>' + escx(g.name) + '</h3><div class="desc">Public link <a href="' + escx(g.url) + '" target="_blank" rel="noreferrer">' + escx(g.url) + '</a></div>' +
+      '<div class="tiny dim" style="margin:-4px 0 12px">Rotating the phish apex re-points <b>where this sends people</b> (auto-mint). It never changes this host. To move the link itself to another domain use <b>Move to new domain</b>.</div>' +
       '<div class="field" style="margin-bottom:12px"><label>name</label><input id="gwEName" value="' + escx(g.name) + '"></div>' +
       '<div class="field" style="margin-bottom:12px"><label>destination</label><select id="gwEMode"><option value="auto"' + (g.destMode === 'fixed' ? '' : ' selected') + '>auto-mint a fresh lure per visit</option><option value="fixed"' + (g.destMode === 'fixed' ? ' selected' : '') + '>fixed URL</option></select></div>' +
       '<div class="field" style="margin-bottom:12px"><label>fixed URL (used when destination = fixed)</label><input id="gwEUrl" value="' + escx(g.destUrl || '') + '" placeholder="https://login.example/?l=..."></div>' +
@@ -1372,7 +1386,7 @@ body{-webkit-tap-highlight-color:transparent}
       '<div class="field" style="margin-bottom:12px"><label>page HTML</label><textarea id="gwEHtml" rows="14" class="mono" style="width:100%">' + escx(g.html) + '</textarea></div>' +
       '<div class="row" style="flex-wrap:wrap"><button class="btn ghost" data-close>Cancel</button>' +
         '<a class="btn ghost" href="/api/gateway/preview/' + escx(g.id) + '" target="_blank" rel="noreferrer">Preview</a>' +
-        '<button class="btn ghost" id="gwMoveBtn">' + ic('globe', 14) + 'Move host</button>' +
+        '<button class="btn ghost" id="gwMoveBtn">' + ic('globe', 14) + 'Move to new domain</button>' +
         '<button class="btn danger" id="gwDelBtn">' + ic('trash', 14) + '</button>' +
         '<button class="btn" id="gwSave">Save</button></div>');
     $('#gwSave').addEventListener('click', async function () {
