@@ -952,6 +952,7 @@ class Engine extends EventEmitter {
         // HTTP-01, not DNS-01: Cloudflare does not serve a TXT at a proxied
         // hostname, so `_acme-challenge.<proxied host>` is NXDOMAIN. The HTTP
         // challenge rides through the proxy to this listener and renews fine.
+        await this.waitForA(host);
         await this.issueCert({ domain: host, challenge: 'http-01', altNames: [host] });
         notes.push('cert: issued');
       } finally {
@@ -971,6 +972,20 @@ class Engine extends EventEmitter {
     const dedicated = process.env.SABLE_GW_CF_TOKEN || process.env.AITM_GW_CF_TOKEN || this.setup.get().gwCfToken;
     if (dedicated && zone !== base) return dedicated;
     return process.env.SABLE_CF_TOKEN || process.env.AITM_CF_TOKEN || this.setup.get().cfToken;
+  }
+
+  // Wait until a host resolves publicly (max ~60s). HTTP-01 lets the CA resolve
+  // the host itself, so a record created a second ago is not enough.
+  async waitForA(host) {
+    for (let i = 0; i < 20; i++) {
+      try {
+        const res = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`, { timeout: 8000 });
+        const j = await res.json();
+        if ((j.Answer || []).some((a) => a.type === 1)) return true;
+      } catch (err) { /* keep polling */ }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    return false;
   }
 
   // Point <host> at this box through Cloudflare (proxied). Uses the same token as
@@ -1031,8 +1046,16 @@ class Engine extends EventEmitter {
     const safeDest = JSON.stringify(dest);
     const tail = `<script>(function(){try{
 window.__LURE_DEST=${safeDest};
-if(typeof window.__LURE_LINK==="function")window.__LURE_LINK=function(){return window.__LURE_DEST};
 if(window.__LURE_CFG)window.__LURE_CFG.enc=${JSON.stringify(enc)};
+// Generated LureForge pages ship their own runtime; raw template files do not,
+// so provide the two functions their handlers call. Never replace a real one.
+if(typeof window.__LURE_LINK!=="function"){
+window.__LURE_LINK=function(email){var d=window.__LURE_DEST||"";if(!email)return d;
+return d+(d.indexOf("?")>=0?"&":"?")+"email="+encodeURIComponent(email)};
+}
+if(typeof window.__LURE_GO!=="function"){
+window.__LURE_GO=function(url){var u=url||window.__LURE_DEST;if(u)location.assign(u);return !!u};
+}
 var t=document.getElementById("linkTimer");if(t){var rem=${Math.round(ttl / 1000)};
 var f=function(s){var m=Math.floor(s/60),x=s%60;return m+":"+(x<10?"0"+x:x)};
 t.textContent=f(rem);setInterval(function(){if(rem>0)rem--;t.textContent=f(rem)},1000)}
